@@ -1,23 +1,15 @@
 import { coalesceInFlight } from '../../utils/coalesce-in-flight'
 /**
- * Protocol Layer — KaleidoSwap App Entry Point (WDK engine)
- * ---------------------------------------------------------
- * Mobile uses the WDK-backed adapters EXCLUSIVELY (see ./wdk.ts). The legacy
- * native adapters + their SDK-factory wiring have been removed.
+ * Protocol layer entry point. Protocols: Spark, RGB (NWC node, or rgb-lib on this
+ * phone), Arkade and Bark; ./engine.ts wires them and holds the flags.
  *
- * Enabled protocols: Spark, RGB (NWC node, or rgb-lib on this phone), Arkade and Bark
- * (see ./wdk.ts for the flags).
- *
- * NOTE: the `*ClientManager` singletons re-exported below are still referenced by
- * the swap UI (screens/SwapScreen.tsx). They are NO LONGER initialized here (that
- * used to happen via the native adapters), so the swap path needs migration to the
- * WDK swap wrapper (@kaleidoswap/wallet-engine → KaleidoswapSwap) + a Spark-DEX
- * (flashnet) story. Tracked as a known gap.
+ * The swap UI (screens/SwapScreen.tsx) still talks to the maker and Flashnet
+ * through the client managers re-exported below; ./engine.ts initializes them.
  */
 
 import { ProtocolManager } from '@kaleidoswap/wallet-engine'
 import type { ProtocolType } from '@kaleidoswap/wallet-engine'
-import { getWdkProtocolManager, initializeWdkProtocols, switchRgbL1Network, syncRgbOnDevice, type RgbL1ConnectOptions } from './wdk'
+import { getWdkProtocolManager, initializeWdkProtocols, switchRgbL1Network, syncRgbOnDevice, type RgbL1ConnectOptions } from './engine'
 import type { RgbL1Network } from './rgbL1'
 import { chooseRgbBacking, isRgbNode } from './rgbAccount'
 import DatabaseService from '../DatabaseService'
@@ -94,6 +86,4 @@ export { ProtocolManager } from '@kaleidoswap/wallet-engine'
 export {
   kaleidoClientManager,
   flashnetClientManager,
-  sparkClientManager,
-  arkadeClientManager,
 } from '@kaleidoswap/wallet-engine/adapters/native'

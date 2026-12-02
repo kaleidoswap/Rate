@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Wallet, ExitPackage, ExitQuote, NetworkName, ExecutorEvent } from '@arkade-os/sdk';
 import { arkadeScope } from './arkadeJournal';
+import { requireArkadeWallet } from './arkadeWallet';
 
 export interface ExitRecord { package: ExitPackage; started: boolean; completed: boolean; updatedAt: number; event?: Pick<ExecutorEvent, 'stepIndex' | 'status' | 'maturesAtHeight' | 'maturesAtTime'> }
 export interface ExitPreview { quote: ExitQuote; destination: string; excludedAssets: number }
@@ -100,13 +101,14 @@ export function withArkadeExitGuard<T>(adapter: T): T {
   for (const name of ['sendPayment', 'sendAsset', 'sendBtcOnchain', 'offboard', 'onboard', 'runVtxoLifecycle']) {
     if (typeof a[name] !== 'function') continue;
     const original = a[name].bind(a);
-    a[name] = async (...args: any[]) => { await assertNoArkadeExit(a.rawWallet); return original(...args); };
+    a[name] = async (...args: any[]) => { await assertNoArkadeExit(requireArkadeWallet(a)); return original(...args); };
   }
   const connect = a.connect?.bind(a);
   if (connect) a.connect = async (...args: any[]) => {
     const result = await connect(...args);
-    const record = await readArkadeExit(a.rawWallet);
-    if (record?.started && !record.completed) { await (await a.rawWallet.getVtxoManager()).dispose(); pausedRenewal.add(a.rawWallet); }
+    const wallet = requireArkadeWallet(a);
+    const record = await readArkadeExit(wallet);
+    if (record?.started && !record.completed) { await (await wallet.getVtxoManager()).dispose(); pausedRenewal.add(wallet); }
     return result;
   };
   return adapter;

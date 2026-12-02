@@ -2,7 +2,7 @@ import { AppState } from 'react-native';
 import { getStore } from '../../store/storeProvider';
 import { isAppUnlocked } from '../appLockState';
 import { protocolManager, rgbAccountIsOnDevice } from '../protocols';
-import { isRgbConnecting } from '../protocols/wdk';
+import { isRgbConnecting } from '../protocols/engine';
 import { rgbL1WalletKey } from '../protocols/rgbL1WalletKey';
 import type { RgbLibRnAccount } from '../protocols/rgbLibRn';
 

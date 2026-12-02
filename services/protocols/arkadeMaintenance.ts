@@ -3,6 +3,7 @@ import { arkadeBalance, ArkadeBalance } from './arkadeBalance';
 import { readDelegateReceipts, saveDelegateReceipts } from './arkadeJournal';
 import type { Wallet } from '@arkade-os/sdk';
 import { protocolManager } from './index';
+import { requireArkadeWallet } from './arkadeWallet';
 
 export type MaintenanceAction = 'renew' | 'recover' | 'delegate';
 export interface ArkadeHealth {
@@ -27,7 +28,7 @@ const unspent = (v: any) => !v.isUnrolled && !(require('@arkade-os/sdk') as type
 function connected() {
   const adapter: any = protocolManager.getAdapterIfAvailable('ARKADE');
   if (!adapter?.isConnected()) throw new Error('Connect Arkade to check your funds.');
-  return { adapter, wallet: adapter.rawWallet as Wallet };
+  return { adapter, wallet: requireArkadeWallet(adapter, 'Connect Arkade to check your funds.') };
 }
 async function delegateContext(wallet: Wallet) {
   const manager = await wallet.getDelegateManager();

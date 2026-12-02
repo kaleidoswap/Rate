@@ -28,10 +28,10 @@ module.exports = {
   // and never checked.
   coverageThreshold: {
     global: {
-      statements: 57,
-      branches: 53,
-      functions: 53,
-      lines: 59
+      statements: 62,
+      branches: 59,
+      functions: 58,
+      lines: 64
     }
   },
   // Sibling packages (universal-bolt12) fall back to this app's node_modules for babel helpers.

@@ -9,7 +9,7 @@ const mockAccount = { ownerKey: '', network: 'signet' };
 jest.mock('react-native', () => ({ get AppState() { return mockApp; } }));
 jest.mock('../../store/storeProvider', () => ({ getStore: () => ({ getState: () => ({ wallet: mockWallet }) }) }));
 jest.mock('../appLockState', () => ({ isAppUnlocked: () => mockUnlocked }));
-jest.mock('../protocols/wdk', () => ({ isRgbConnecting: () => mockConnecting }));
+jest.mock('../protocols/engine', () => ({ isRgbConnecting: () => mockConnecting }));
 jest.mock('../protocols', () => ({ rgbAccountIsOnDevice: () => true, protocolManager: {
   getAdapterIfAvailable: () => ({ isConnected: () => true, account: mockAccount }),
 } }));

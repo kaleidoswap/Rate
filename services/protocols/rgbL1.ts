@@ -265,7 +265,7 @@ export async function lockedRgbL1Network(mnemonic: string): Promise<RgbL1Network
 
 /**
  * Turns RGB on this phone on (on `network`) or off (null). Choosing another
- * network switches to that network's own RGB wallet (see ./wdk.ts,
+ * network switches to that network's own RGB wallet (see ./engine.ts,
  * `switchRgbL1Network`); a native build that can't switch refuses.
  */
 export async function saveRgbL1Network(mnemonic: string, network: RgbL1Network | null): Promise<void> {

@@ -32,7 +32,7 @@ import { RootState } from '../store';
 import { protocolManager, rgbAccountAdapter, rgbAccountIsOnDevice } from '../services/protocols';
 import { buildUnifiedReceiveURI } from '@kaleidoswap/wallet-engine';
 import { selectDisclosureLevel, setLastBtcReceiveRoute } from '../store/slices/settingsSlice';
-import { isRgbConnecting, subscribeRgbConnecting } from '../services/protocols/wdk';
+import { isRgbConnecting, subscribeRgbConnecting } from '../services/protocols/engine';
 import { rgbBackupStatus, onRgbBackupStatus, runRgbBackup } from '../services/protocols/rgbBackup';
 import { useRefreshableProtocolStatus } from '../hooks/useProtocol';
 import { useAssetInventory } from '../hooks/useAssetInventory';

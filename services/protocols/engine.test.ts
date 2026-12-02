@@ -75,7 +75,7 @@ jest.mock('./rgbBackup', () => ({
   setRgbBackupContext: jest.fn(),
 }));
 
-import { isRgbConnecting, subscribeRgbConnecting, initializeWdkProtocols, switchRgbL1Network, syncRgbOnDevice } from './wdk';
+import { isRgbConnecting, subscribeRgbConnecting, initializeWdkProtocols, switchRgbL1Network, syncRgbOnDevice } from './engine';
 
 const configs = (...types: string[]) => types.map((type) => ({ type, enabled: true, config: '{}' }));
 
