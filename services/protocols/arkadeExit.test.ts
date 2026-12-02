@@ -4,7 +4,7 @@ jest.mock('@react-native-async-storage/async-storage', () => require('@react-nat
 const mockFunding = jest.fn();
 const mockEstimate = jest.fn(); const mockPrepare = jest.fn(); const mockExecute = jest.fn();
 jest.mock('@arkade-os/sdk', () => ({
-  hasTerminalSpend: (v: any) => !!v.isSpent,
+  isVtxoSpent: (v: any) => !!v.isSpent,
   OnchainWallet: { create: async () => ({ address: 'bc1-own-wallet', getBalance: async () => 1000, getCoins: () => mockFunding() }) },
   deserializeExitPackage: (json: string) => JSON.parse(json),
   UnilateralExit: { estimate: (...args: any[]) => mockEstimate(...args), prepare: (...args: any[]) => mockPrepare(...args), execute: (...args: any[]) => mockExecute(...args) },

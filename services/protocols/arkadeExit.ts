@@ -33,7 +33,7 @@ export async function prepareArkadeExitPreview(wallet: Wallet, network: NetworkN
   const onchainWallet = await sdk.OnchainWallet.create(wallet.identity, network, wallet.onchainProvider);
   const all = await wallet.getVtxos();
   // The SDK exit transport carries BTC only; never destroy an asset-bearing VTXO.
-  const coins = all.filter(v => !v.isUnrolled && !sdk.hasTerminalSpend(v) && !(v.assets?.length));
+  const coins = all.filter(v => !v.isUnrolled && !sdk.isVtxoSpent(v) && !(v.assets?.length));
   if (!coins.length) throw new Error('No BTC-only VTXOs available for an emergency exit.');
   const options = { wallet, onchainWallet, sweepAddress: destination, mode: 'graph' as const, networkName: network, vtxos: coins.map(({ txid, vout }) => ({ txid, vout })) };
   const estimate = await sdk.UnilateralExit.estimate(options);
@@ -73,7 +73,7 @@ export async function resumeArkadeExit(wallet: Wallet, signal: AbortSignal, onEv
     if (!record.started) {
       const current = await wallet.getVtxos();
       const included = record.package.vtxos.filter(v => !v.skipped);
-      if (!included.length || included.some(v => !current.some(c => `${c.txid}:${c.vout}` === v.outpoint && !c.assets?.length && !c.isUnrolled && !sdk.hasTerminalSpend(c)))) throw new Error('VTXOs changed. Regenerate the exit backup before starting.');
+      if (!included.length || included.some(v => !current.some(c => `${c.txid}:${c.vout}` === v.outpoint && !c.assets?.length && !c.isUnrolled && !sdk.isVtxoSpent(c)))) throw new Error('VTXOs changed. Regenerate the exit backup before starting.');
     }
     const feeWallet = await sdk.OnchainWallet.create(wallet.identity, record.package.network, wallet.onchainProvider);
     const confirmedFunding = (await feeWallet.getCoins()).filter(c => c.status.confirmed).reduce((sum, c) => sum + c.value, 0);

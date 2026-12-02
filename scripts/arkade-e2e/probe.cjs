@@ -52,8 +52,8 @@ async function main() {
   if(!option?.quote||option.quote.totalSat>10200)throw Error(option?.unavailable||'Refund test spend cap');
   const attempt={id:'maker-live-refund-1',invoice,hash,totalApproved:option.quote.totalSat,started:true};
   fs.writeFileSync(sendFile,JSON.stringify(attempt),{flag:'wx',mode:0o600});
-  const send=wallet.sendBitcoin.bind(wallet);
-  wallet.sendBitcoin=async(params)=>{
+  const send=wallet.send.bind(wallet);
+  wallet.send=async(params)=>{
    const records=await store.listPending();const r=records.find(r=>r.address===params.address);
    if(!r||params.amount>10200||r.quote.refund_locktime>Date.now()/1000+26*3600)throw Error('Refund lock exceeds test limits');
    attempt.rfqId=r.id;attempt.refundAt=r.quote.refund_locktime;attempt.relativeRefundDelay=r.scriptOptions.unilateralRefundWithoutReceiverDelay;
@@ -71,7 +71,7 @@ async function main() {
   const attempt=JSON.parse(fs.readFileSync(sendFile));emit('refund-status',{...await swap.status(attempt.id),refundAt:attempt.refundAt});
  }else if(mode==='send-retry'){
   const attempt=JSON.parse(fs.readFileSync(sendFile));
-  wallet.sendBitcoin=async()=>{throw Error('Duplicate funding forbidden')};
+  wallet.send=async()=>{throw Error('Duplicate funding forbidden')};
   const result=await swap.execute({}, {}, {}, attempt.id);
   if(result.status!=='completed')throw Error('Settled attempt did not restore');
   emit('duplicate-execute-after-restart',result);
@@ -95,8 +95,8 @@ async function main() {
   if(option.quote.totalSat>10200)throw Error('Test spend cap exceeded');
   const attempt={id:mode==='send-lost-ack'?'maker-live-lost-ack-1':'maker-live-lost-ack-2',invoice,quote:option.quote};
   fs.writeFileSync(sendFile,JSON.stringify(attempt),{flag:'wx',mode:0o600});
-  const send=wallet.sendBitcoin.bind(wallet);
-  wallet.sendBitcoin=async(params)=>{const txid=await send(params);fs.writeFileSync(path.join(dir,'broadcast.json'),JSON.stringify({txid,amount:params.amount}),{mode:0o600});throw Error('TEST: lost connection after real broadcast');};
+  const send=wallet.send.bind(wallet);
+  wallet.send=async(params)=>{const txid=await send(params);fs.writeFileSync(path.join(dir,'broadcast.json'),JSON.stringify({txid,amount:params.amount}),{mode:0o600});throw Error('TEST: lost connection after real broadcast');};
   emit('approved-test-send',{amount:10000,total:option.quote.totalSat});
   try{emit('send-result',await swap.execute(preview,route,option.quote,attempt.id));}catch(e){emit('interrupted-send',{message:e.message});}
  }else if(mode==='receive'||mode==='receive-funded'){
@@ -107,11 +107,11 @@ async function main() {
   const receipt=JSON.parse(fs.readFileSync(receiptFile));const record=await store.get(receipt.rfqId);
   if(record.phase!=='prepared')throw Error('Only the unfunded expiry fixture may be time-shifted');
   const realExpiry=intents.invoiceFacts(record.invoice).expiresAt;
-  const {ArkadeIntentsVenue}=require('@kaleidorg/swap-sdk/arkade');
+  const {ArkadeIntentsVenue}=require('kaleidoswap/arkade');
   for(const [label,now,expected]of [['invoice-valid',realExpiry-1,'prepared'],['invoice-and-grace-ended',realExpiry+901,'cancelled']]){
    let copy={...record,invoiceExpiresAt:realExpiry};
    const isolated={put:async r=>{copy=r},get:async id=>id===copy.id?copy:undefined,listPending:async()=>['prepared','funded'].includes(copy.phase)?[copy]:[]};
-   wallet.sendBitcoin=async()=>{throw Error('Expiry probe must never send')};
+   wallet.send=async()=>{throw Error('Expiry probe must never send')};
    const venue=new ArkadeIntentsVenue({wallet,arkServerUrl:server,store:isolated,now:()=>now,transport:{requestQuote:async()=>{throw Error('No RFQ allowed')},status:async()=>null,close:async()=>{}}});
    await venue.reconcile();if(copy.phase!==expected)throw Error(`${label}: ${copy.phase}`);
    emit('real-sdk-controlled-clock',{label,phase:copy.phase,liveChainRead:true,productionRecordUnchanged:(await store.get(record.id)).phase});

@@ -2,7 +2,7 @@ import type { Wallet } from '@arkade-os/sdk';
 /** Match official exitHistory: one row per still-owned unrolled output, never its spent ancestors. */
 export async function arkadeExitHistory(wallet: Wallet): Promise<any[]> {
   const sdk = require('@arkade-os/sdk') as typeof import('@arkade-os/sdk');
-  const coins = (await wallet.getVtxos({ withUnrolled: true })).filter(v => v.isUnrolled && !sdk.hasTerminalSpend(v));
+  const coins = (await wallet.getVtxos({ withUnrolled: true })).filter(v => v.isUnrolled && !sdk.isVtxoSpent(v));
   return Promise.all(coins.map(async coin => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let confirmation: { confirmed: boolean; blockTime?: number } | undefined;
