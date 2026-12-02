@@ -1,88 +1,87 @@
 # AGENTS.md
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+Guidance for coding agents working in this repository. `CLAUDE.md` imports this file, so keep this one current.
 
 ## Commands
 
 ```bash
-# Development
-expo start              # Start Expo dev server
-expo run:ios            # Run on iOS simulator
-expo run:android        # Run on Android emulator
+pnpm install            # postinstall prepares Bark, rgb-lib (iOS), the QVAC worker bundle and Mind skills
+pnpm run setup:siblings # clones ../universal-bolt12 (KaleidoPay imports @universal-bolt12/* from source)
 
-# Testing
-npm test                # Run all tests
-npm run test:watch      # Run tests in watch mode
-npm run test:coverage   # Run tests with coverage report
+expo start              # Expo dev server
+expo run:ios            # Run on the iOS simulator
+expo run:android        # Run on the Android emulator
 
-# Run a single test file
-npx jest path/to/file.test.ts
+pnpm test               # All Jest tests
+pnpm exec jest path/to/file.test.ts
+pnpm exec tsc --noEmit && pnpm check:test-types
+pnpm lint
 ```
 
-Coverage floor (jest.config.js, enforced in CI via `jest --coverage`): current coverage (~57% statements/lines, ~53% functions, ~53% branches) — raise it when you add tests, never lower it.
+Use Node 24 (CI and release run Node 24). Coverage floor: `jest.config.js` (62% statements, 64% lines, 59% branches, 58% functions), enforced in CI by `jest --coverage`. Raise it when you add tests, never lower it.
+
+`qvac/worker.bundle.js` and `qvac/addons.manifest.json` are generated on install and prebuild and are not tracked.
 
 ## Architecture
 
-**KaleidoSwap Wallet** (codename `rate`) is a non-custodial Bitcoin & RGB asset wallet built with React Native (Expo). It supports Lightning Network, atomic swaps (Kaleidoswap), Nostr social features, and an AI assistant.
+**KaleidoSwap Wallet** (codename `rate`) is a non-custodial Bitcoin and RGB wallet built with React Native (Expo SDK 54). It covers Spark, Lightning, Arkade, Bark and RGB, swaps (KaleidoSwap maker and Flashnet), Nostr social features and an on-device AI assistant (KaleidoMind / Prismo).
 
-### Entry Flow
+### Entry flow
 
-`index.ts` → polyfills (Buffer, crypto) → `App.tsx` → Redux Provider + PersistGate + ThemeProvider + ErrorBoundary → `navigation/index.tsx`
+`index.ts` (polyfills: Buffer, crypto, EventSource; background payment check) → `App.tsx` (Redux Provider, PersistGate, theme providers, navigation). Navigation lives in `App.tsx`: pre-auth screens (setup, restore) and the main app with bottom tabs (Wallet, Activity, and Contacts / Prismo when enabled in Labs) plus modal screens.
 
-Navigation has two modes: pre-auth screens (wallet setup/restore) and the main app with bottom tabs (Dashboard, Contacts, Scan, Map, AI Chat) plus modal screens.
+### State (Redux Toolkit + redux-persist)
 
-### State Management (Redux Toolkit + Redux Persist)
+Slices in `store/slices/`: `wallet`, `node`, `assets`, `transactions`, `settings`, `ui`, `contacts`, `swap`, `nostr`, `chat`.
 
-9 slices in `store/slices/`:
-- **walletSlice** – active wallet, BTC balance, Bitcoin price, wallet list
-- **nodeSlice** – RGB/Lightning node status
-- **assetsSlice** – RGB assets with balances
-- **transactionsSlice** – transaction history
-- **settingsSlice** – network config, node URL, preferences
-- **uiSlice** – modal states, loading flags, toast notifications
-- **contactsSlice** – local contacts
-- **swapSlice** – atomic swap orders
-- **nostrSlice** – Nostr profile, contacts, messages
+Persisted: `settings`, `ui`, `contacts`, `nostr`, `chat` (unread counts and paid markers only, never message content), and `swap.swapHistory`. Everything else is rebuilt at runtime.
 
-Persisted slices: `settings`, `ui`, `contacts`, `nostr`. Blacklisted (not persisted): `wallet`, `node`, `assets`, `transactions`, `swap`.
+Use the typed hooks from `store/hooks.ts`: `useAppDispatch()`, `useAppSelector()`, and domain hooks such as `useWallet()` and `useSettings()`.
 
-Always use the typed hooks from `store/hooks.ts`: `useAppDispatch()`, `useAppSelector()`, and domain selectors like `useWallet()`, `useSettings()`, `useAssetActions()`, etc.
+### Services
 
-### Service Layer
+`services/` holds the business logic; screens and components don't call APIs directly.
+- `protocols/index.ts`: the `protocolManager` singleton (`@kaleidorg/wallet-engine`) and account helpers. `protocols/engine.ts` registers and connects every adapter, holds the build-time protocol switches (`EXPO_PUBLIC_*`) and registers the WDK module loaders.
+- `kaleidoPay/`: Send's ways to pay (Spark, Lightning, Arkade Intents swaps, Bark, RGB, merchant offers, recovery).
+- `DatabaseService.ts`: SQLite (expo-sqlite). The file is **not** encrypted, so it must never hold secrets: seeds live in SecureStore via `SecurityService`, and `setSetting(..., encrypted=true)` throws unless a key is set.
+- `NostrService.ts` / `NWCService.ts`: Nostr and NIP-47 Wallet Connect. `nwc/` holds the NWC-backed RGB node adapter and the phone-wallet host.
+- `SecurityService.ts`: biometric auth and SecureStore.
+- `QVACService.ts`: on-device model lifecycle (LLM and Whisper via `@qvac/sdk`); the catalog is `qvacModels.ts`.
+- `mindAgent.ts`: the one KaleidoMind agent runner (fast path → recipe → agentic), shared by chat and voice. `walletTools.ts`, `merchantTools.ts`, `aiMemory.ts` and `aiKnowledge.ts` are its tool sources.
 
-`services/` contains all business logic, keeping screens/components free of direct API calls:
-- `protocols/index.ts` – **ProtocolManager** singleton from `@kaleidorg/wallet-engine` shared lib; adapters for Spark, Arkade, RGB (kaleido-sdk). Entry point: `protocolManager`
-- `NostrService.ts` / `NWCService.ts` – Nostr protocol + NIP-47 Wallet Connect
-- `SecurityService.ts` – biometric auth, SecureStore encryption
-- `QVACService.ts` – on-device AI model lifecycle (LLM + Whisper via @qvac/sdk)
-- `qvacTools.ts` – QVAC tool definitions mapping to AIAssistantFunctions
+### Protocol layer (`@kaleidorg/wallet-engine`)
 
-### Protocol Layer (shared library)
+Adapters registered in `services/protocols/engine.ts`:
+- **Spark**: `MobileSparkAdapter` (`@tetherto/wdk-wallet-spark`).
+- **RGB node**: `NwcRgbAdapter` (a remote RGB Lightning node over Nostr Wallet Connect) by default, or `RlnWdkAdapter` over HTTP with `EXPO_PUBLIC_RGB_VIA_NWC=0`.
+- **Arkade**: `ArkadeWdkAdapter` on `@arkade-os/sdk`, with SQLite VTXO storage (`arkadeStorage.ts`). Lightning goes through Arkade Intents swaps (`kaleidoswap/arkade`, see `services/kaleidoPay/arkadeIntents.ts`).
+- **Bark**: `BarkReactNativeAdapter` (`@secondts/bark-react-native`, needs a dev build).
+- **RGB on this phone** (`RGB_L1`): `RgbLibWdkAdapter` over RGB-Tools' rgb-lib (rgb-lib-android from Maven Central; rgb-lib-swift's xcframework fetched and checksum-verified on install, plus its vendored `RgbLib.swift`) through the app's Expo module `modules/kaleido-rgb` (autolinked from `modules/`; one serial thread per open wallet; errors as `ERR_RGB_*` codes), bridged in `services/protocols/rgbLibRn.ts`. Config is in `services/protocols/rgbL1.ts`.
+  - Mainnet or Mutinynet, switchable. Each network is its own RGB wallet with its own ready flag and cloud backup. Mainnet keeps rgb-lib's original data folder when it is the seed's home network, else `rgb-mainnet`. Mutinynet is rgb-lib's custom signet (`SIGNET_CUSTOM`) and opens in `rgb-mutinynet-signetcustom` (`rgbL1DataId`). SIGNET wallets from earlier builds are left untouched (`rgbL1DataFolder`, `switchRgbL1Network` in `engine.ts`).
+  - A wallet folder without rgb-lib's `wallet_manifest.json` was last opened before BDK 3: the module moves its `bdk_db` aside (`bdk_db.pre-beta7`, never deleted) and `goOnline`'s full scan rebuilds it (`legacyBdkCacheAction`).
+  - Wallets open with IFA among their schemas except on mainnet, where rgb-lib refuses it (`rgbLibSchemas`). All rgb-lib calls of a wallet go through `RgbLibRnAccount`'s serial queue.
+  - The app's single `'RGB'` account is the paired RGB node when connected (a plain NWC Lightning wallet is not one: `rgbNodeConnected()`), else this wallet. After the node changes call `reconcileRgbOnDevice()`. Resolve the account with `rgbAccountAdapter()` / `toEngineProtocol('RGB')`, never by hard-coding `'RGB_LN'` (keep that for node-only features: Lightning, channels, maker swaps).
+- **Swaps**: `screens/SwapScreen.tsx` uses `kaleidoClientManager` (maker) and `flashnetClientManager` (Spark AMM), initialized in `engine.ts`.
 
-The app uses `@kaleidorg/wallet-engine` (at `../wallet-engine/`) for multi-protocol wallet support:
-- **SparkAdapter** – `@buildonspark/spark-sdk` (Spark L2 Bitcoin)
-- **ArkadeAdapter** – `@arkade-os/sdk` with Expo providers (Arkade VTXOs)
-- **RgbAdapter** – `kaleido-sdk` for RGB Lightning node + KaleidoSwap maker API
-- **FlashnetClientManager** – `@flashnet/sdk` for Spark DEX swaps (piggybacks on SparkWallet)
-- **ProtocolManager** – central orchestrator, routes operations to active adapter
+Utilities: `hooks/useProtocol.ts` (`useProtocolManager()`, `useActiveProtocol()`, `useProtocolStatus()`), `utils/account-routing.ts` (asset families, routes, destination detection), `utils/swap-model.ts` (pairs, venue detection, HTLC capacity).
 
-Utility files:
-- `hooks/useProtocol.ts` – React hooks: `useProtocolManager()`, `useActiveProtocol()`, `useProtocolStatus()`
-- `utils/account-routing.ts` – asset family classification, route resolution, destination detection
-- `utils/swap-model.ts` – swap pair management, venue detection (KaleidoSwap vs Flashnet), HTLC capacity
+`metro.config.js` stubs the engine's optional peers the app doesn't ship (`@utexo/*`, `@kaleidorg/wdk-wallet-liquid`, the wasm root of `kaleidoswap`), resolves `@arkade-os/sdk` from the app root, and maps `@universal-bolt12/*` to the sibling checkout.
 
 ### Theming
 
-`theme/index.ts` exports design tokens (colors, typography, spacing). Use `ThemeProvider.tsx` context via the `useTheme()` hook — do not hardcode colors or spacing.
+`theme/index.ts` exports the design tokens; don't hardcode colors or spacing. Read them through `useAppTheme()` (`theme/ThemeProvider.tsx`), which most components already do; about 60 files still import the static `theme`.
 
-### Key Patterns
+**Dark-only for now.** `App.tsx` never passes `lightTheme` to `AppThemeProvider`, so the Settings theme picker is intentionally omitted. Light mode needs every screen on `useAppTheme()` and a provider that switches themes.
 
-- Async operations use Redux Toolkit `createAsyncThunk`; dispatch thunks from screens via action hooks
-- `metro.config.js` includes Node.js polyfills (crypto, stream, buffer) required for Bitcoin libs
-- Multi-protocol wallet via `protocolManager` (Spark, Arkade, RGB); screens use `protocolManager.getAdapter('PROTOCOL')` — the deprecated `RGBApiService` and `WalletManager` facades are gone
-- RGB Lightning node accessed via kaleido-sdk through the shared `@kaleidorg/wallet-engine` library
-- Swaps support two venues: KaleidoSwap (maker-based atomic swaps) and Flashnet (Spark AMM pools)
-- AI assistant uses QVAC SDK for on-device LLM (Qwen3.5 0.8B / 2B by device RAM, catalog in `services/qvacModels.ts`) and Whisper transcription — see `services/QVACService.ts`, `services/qvacTools.ts`, and `services/aiAssistantFunctions.ts`
-- Voice input uses `components/VoiceInput.tsx` (QVAC Whisper) instead of WebView-based speech recognition
-- QVAC models require physical devices (no emulator support); first launch downloads models (~0.5–1.3 GB LLM + ~80 MB Whisper)
-- Sensitive keys use `expo-secure-store`; environment variables via `react-native-dotenv` from `.env`
+Token helpers:
+- `protocolColor(p)` / `protocolTint(p, alpha)`: per-protocol accents (`theme.colors.protocol`). Never re-hardcode protocol hexes.
+- `theme.colors.networks`: per-network colors for Send/Receive destinations. `theme.colors.brand.violet` is the secondary brand accent.
+- `leading(fontSize, multiplier)`: converts a `typography.lineHeight` multiplier to the absolute px RN needs (the raw tokens are CSS-style multipliers).
+
+Shared UI primitives are exported from `components/index.ts` (`Button`, `Card`, `Input`, `Badge`, `SegmentedTabs`, `CopyButton`, `SectionHeader`, `Divider`, `Sheet`, `Callout`, `AmountText`, `EmptyState`, …). Prefer them over hand-rolled pills, tabs, dividers and copy buttons.
+
+### Other patterns
+
+- Async work uses `createAsyncThunk`; screens dispatch thunks through the action hooks.
+- The AI assistant runs QVAC on device (Qwen 0.8B / 2B by device RAM) through `@kaleidorg/mind`; models need a physical device and download on first use (~0.5–1.3 GB LLM, ~80 MB Whisper). Voice input is `components/VoiceInput.tsx` (QVAC Whisper).
+- Secrets live in `expo-secure-store`. Configuration comes from `EXPO_PUBLIC_*` environment variables.

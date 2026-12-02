@@ -51,7 +51,7 @@ jest.mock('../services/protocols', () => ({
     RGB_LN: { isConnected: () => mockConnected.RGB && mockRemoteRgb, createInvoice: mockRgbLightningInvoice, listChannels: async () => [{ is_usable: true }] },
   })[key as 'SPARK' | 'ARKADE' | 'RGB_LN'] },
 }));
-jest.mock('../services/protocols/wdk', () => ({ isRgbConnecting: () => false, subscribeRgbConnecting: () => () => {} }));
+jest.mock('../services/protocols/engine', () => ({ isRgbConnecting: () => false, subscribeRgbConnecting: () => () => {} }));
 jest.mock('../services/protocols/rgbL1', () => ({ rgbLibModule: () => ({ supportsBfa: () => mockBfa }) }));
 jest.mock('../services/protocols/rgbBackup', () => {
   const status = { state: 'idle' };
