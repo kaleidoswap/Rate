@@ -51,7 +51,7 @@ Always use the typed hooks from `store/hooks.ts`: `useAppDispatch()`, `useAppSel
 ### Service Layer
 
 `services/` contains all business logic, keeping screens/components free of direct API calls:
-- `protocols/index.ts` – **ProtocolManager** singleton from `@kaleidorg/wallet-engine` shared lib; adapters for Spark, Arkade, RGB (kaleido-sdk). Entry point: `protocolManager`
+- `protocols/index.ts` – **ProtocolManager** singleton from `@kaleidoswap/wallet-engine` shared lib; adapters for Spark, Arkade, RGB (kaleido-sdk). Entry point: `protocolManager`
 - `RGBApiService.ts` – **DEPRECATED** legacy RGB node REST API (being replaced by ProtocolManager)
 - `WalletManager.ts` – **DEPRECATED** thin facade over ProtocolManager
 - `DatabaseService.ts` – SQLite (expo-sqlite). The file is **not** encrypted (no SQLCipher yet), so it must never hold secrets: seeds live in SecureStore via `SecurityService`, and `setSetting(..., encrypted=true)` throws unless a key is set
@@ -62,7 +62,7 @@ Always use the typed hooks from `store/hooks.ts`: `useAppDispatch()`, `useAppSel
 
 ### Protocol Layer (shared library)
 
-The app uses `@kaleidorg/wallet-engine` (at `../wallet-engine/`) for multi-protocol wallet support:
+The app uses `@kaleidoswap/wallet-engine` (at `../wallet-engine/`) for multi-protocol wallet support:
 - **SparkAdapter** – `@buildonspark/spark-sdk` (Spark L2 Bitcoin)
 - **ArkadeAdapter** – `@arkade-os/sdk` with Expo providers (Arkade VTXOs)
 - **RgbAdapter** – `kaleido-sdk` for RGB Lightning node + KaleidoSwap maker API
@@ -93,9 +93,9 @@ Shared UI primitives live in `components/` and are exported from `components/ind
 - Async operations use Redux Toolkit `createAsyncThunk`; dispatch thunks from screens via action hooks
 - `metro.config.js` includes Node.js polyfills (crypto, stream, buffer) required for Bitcoin libs
 - Multi-protocol wallet via `protocolManager` (Spark, Arkade, RGB); screens use `protocolManager.getAdapter('PROTOCOL')` with legacy `RGBApiService` fallback
-- RGB Lightning node accessed via kaleido-sdk through the shared `@kaleidorg/wallet-engine` library
+- RGB Lightning node accessed via kaleido-sdk through the shared `@kaleidoswap/wallet-engine` library
 - Swaps support two venues: KaleidoSwap (maker-based atomic swaps) and Flashnet (Spark AMM pools)
-- AI assistant uses QVAC SDK for on-device LLM (Qwen3.5 0.8B / 2B by device RAM, catalog in `services/qvacModels.ts`) and Whisper transcription, driven through the shared `@kaleidorg/mind` engine — see `services/mindAgent.ts` (single runner for chat + voice), `services/QVACService.ts` (model lifecycle), and `services/walletTools.ts` (wallet tool contract binding, unit-tested in `walletTools.test.ts`)
+- AI assistant uses QVAC SDK for on-device LLM (Qwen3.5 0.8B / 2B by device RAM, catalog in `services/qvacModels.ts`) and Whisper transcription, driven through the shared `@kaleidoswap/mind` engine — see `services/mindAgent.ts` (single runner for chat + voice), `services/QVACService.ts` (model lifecycle), and `services/walletTools.ts` (wallet tool contract binding, unit-tested in `walletTools.test.ts`)
 - Voice input uses `components/VoiceInput.tsx` (QVAC Whisper) instead of WebView-based speech recognition
 - QVAC models require physical devices (no emulator support); first launch downloads models (~0.5–1.3 GB LLM + ~80 MB Whisper)
 - Sensitive keys use `expo-secure-store`; environment variables via `react-native-dotenv` from `.env`

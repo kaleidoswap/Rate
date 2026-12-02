@@ -3,7 +3,7 @@ import { localizePrismoReply } from './prismoReplies';
 //
 // The tier routing (T0 fast-path → T2 recipe → T1 skill-scoped agentic), the
 // confirm gate, history trimming, persona/ambient-tool settings — all live in
-// @kaleidorg/mind's Funnel, shared with desktop. This file only supplies what
+// @kaleidoswap/mind's Funnel, shared with desktop. This file only supplies what
 // is mobile-specific:
 //   - the QVAC LLM provider (with per-turn temperature/maxTokens + thinking)
 //   - the tool sources (wallet/WDK, merchant, memory, RAG, skill references)
@@ -30,8 +30,8 @@ import {
   type ToolSource,
   type FastIntent,
   WALLET_FAST_INTENTS,
-} from '@kaleidorg/mind';
-import type { QvacTurnStats } from '@kaleidorg/mind/qvac';
+} from '@kaleidoswap/mind';
+import type { QvacTurnStats } from '@kaleidoswap/mind/qvac';
 import skillBundle from '../skills.bundle.json';
 import { buildWalletToolSource } from './walletTools';
 import { buildMerchantToolSource } from './merchantTools';
@@ -187,7 +187,7 @@ export function buildMindToolSources(qvac: QVACService): ToolSource[] {
 }
 
 /**
- * Build the shared agent. Drives @kaleidorg/mind's Funnel so mobile runs the
+ * Build the shared agent. Drives @kaleidoswap/mind's Funnel so mobile runs the
  * SAME tiered routing as desktop: deterministic fast-path and recipes first
  * (reliable on a 0.6B), skill-scoped agentic loop for the rest, with the
  * spend-confirmation gate enforced by the contract.

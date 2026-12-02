@@ -5,7 +5,7 @@
 // remembers about you" on the device, across app restarts.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { MemoryIO, MemoryItem } from '@kaleidorg/mind';
+import type { MemoryIO, MemoryItem } from '@kaleidoswap/mind';
 
 export const MEMORY_KEY = 'kaleidomind.memory.v1';
 const KEY = MEMORY_KEY;

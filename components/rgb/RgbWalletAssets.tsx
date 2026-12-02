@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import type { IProtocolAdapter, UnifiedAsset } from '@kaleidorg/wallet-engine';
+import type { IProtocolAdapter, UnifiedAsset } from '@kaleidoswap/wallet-engine';
 import { protocolManager } from '../../services/protocols';
 import { getRgbAssetMetadata } from '../../services/rgbWallet';
 import { normalizeRgbAssetMetadata, RGB_SCHEMA_LABEL, type RgbAssetMetadata } from '../../utils/rgb-wallet';

@@ -3,8 +3,8 @@ import { CONCEPT_DOCS } from './knowledge/concepts';
 const mockIngest = jest.fn();
 const mockExecute = jest.fn();
 const mockSearch = jest.fn(async () => [{ text: 'RGB is a protocol' }]);
-jest.mock('@kaleidorg/mind', () => ({ Retriever: jest.fn().mockImplementation(() => ({ ingest: mockIngest, search: mockSearch })), createRagToolSource: () => ({ listTools: () => [], has: () => true, execute: mockExecute }) }));
-jest.mock('@kaleidorg/mind/knowledge', () => ({ BITCOIN_COPILOT_DOCS: [] }));
+jest.mock('@kaleidoswap/mind', () => ({ Retriever: jest.fn().mockImplementation(() => ({ ingest: mockIngest, search: mockSearch })), createRagToolSource: () => ({ listTools: () => [], has: () => true, execute: mockExecute }) }));
+jest.mock('@kaleidoswap/mind/knowledge', () => ({ BITCOIN_COPILOT_DOCS: [] }));
 it('reports failed ingestion and retries instead of keeping an empty index', async () => {
   mockIngest.mockRejectedValueOnce(new Error('Download failed')).mockResolvedValueOnce(undefined);
   mockExecute.mockResolvedValue({ hits: ['Bitcoin'] });

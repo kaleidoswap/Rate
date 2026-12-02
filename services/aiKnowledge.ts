@@ -11,8 +11,8 @@ import {
   createRagToolSource,
   type EmbeddingProvider,
   type ToolSource,
-} from '@kaleidorg/mind';
-import { BITCOIN_COPILOT_DOCS } from '@kaleidorg/mind/knowledge';
+} from '@kaleidoswap/mind';
+import { BITCOIN_COPILOT_DOCS } from '@kaleidoswap/mind/knowledge';
 import { CONCEPT_DOCS } from './knowledge/concepts';
 import type QVACService from './QVACService';
 

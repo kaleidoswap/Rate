@@ -1,4 +1,4 @@
-import { SparkWdkAdapter } from '@kaleidorg/wallet-engine/adapters/wdk';
+import { SparkWdkAdapter } from '@kaleidoswap/wallet-engine/adapters/wdk';
 import { validFeeSats, type PaymentFeeRequest } from '../paymentReview';
 
 import { createSparkPayAccount } from '../kaleidoPay/sparkAccount';

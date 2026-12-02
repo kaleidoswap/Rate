@@ -14,7 +14,7 @@
  *   - fromEngineProtocol('RGB_LN' | 'RGB_L1') → 'RGB'  (engine → app)
  * All other protocols pass through unchanged.
  */
-import type { ProtocolType } from '@kaleidorg/wallet-engine'
+import type { ProtocolType } from '@kaleidoswap/wallet-engine'
 
 /** The app's account-family identifiers (kept stable across the beta.55 rename). */
 export type AppProtocol = 'RGB' | 'SPARK' | 'ARKADE' | 'BARK' | 'BTC'

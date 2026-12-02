@@ -1,7 +1,7 @@
 import {
   buildUnifiedReceiveURI,
   parseUnifiedReceiveURI,
-} from '../node_modules/@kaleidorg/wallet-engine/dist/receive/unifiedReceive.js';
+} from '../node_modules/@kaleidoswap/wallet-engine/dist/receive/unifiedReceive.js';
 
 import { classifyWithdrawDestination } from '../utils/account-routing';
 

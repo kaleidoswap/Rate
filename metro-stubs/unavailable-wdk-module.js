@@ -1,6 +1,6 @@
 // Metro alias target for optional WDK peer packages the app doesn't use.
 //
-// @kaleidorg/wallet-engine's `adapters/wdk` barrel re-exports RgbLibWdkAdapter
+// @kaleidoswap/wallet-engine's `adapters/wdk` barrel re-exports RgbLibWdkAdapter
 // and RgbLibWasmAdapter alongside the adapters this app actually registers
 // (Spark/Rln/Arkade — see services/protocols/wdk.ts). Metro bundles a
 // single file and doesn't tree-shake unused named exports from a barrel, so

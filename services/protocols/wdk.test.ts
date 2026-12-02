@@ -27,19 +27,19 @@ const mockManager = {
   disconnect: async (p: string) => { mockConnected.delete(p); mockEvents.push(`disconnect ${p}`); },
 };
 
-jest.mock('@kaleidorg/wallet-engine', () => ({
+jest.mock('@kaleidoswap/wallet-engine', () => ({
   ProtocolManager: jest.fn(() => mockManager),
   networkTypeToProtocol: (t: string) => ({ spark: 'SPARK', arkade: 'ARKADE', rgb: 'RGB_LN' } as Record<string, string>)[t],
 }));
-jest.mock('@kaleidorg/wallet-engine/adapters/wdk', () => ({
+jest.mock('@kaleidoswap/wallet-engine/adapters/wdk', () => ({
   registerWdkModule: jest.fn(), sealWdkModuleRegistry: jest.fn(), RlnWdkAdapter: jest.fn(), ArkadeWdkAdapter: jest.fn(), RgbLibWdkAdapter: jest.fn(),
 }));
 const mockFlashnetInit = jest.fn(() => new Promise<void>(() => { /* never settles */ }));
-jest.mock('@kaleidorg/wallet-engine/adapters/native', () => ({
+jest.mock('@kaleidoswap/wallet-engine/adapters/native', () => ({
   kaleidoClientManager: { initialize: jest.fn() },
   flashnetClientManager: { initialize: () => mockFlashnetInit() },
 }));
-jest.mock('@kaleidorg/wallet-engine/adapters/bark-react-native', () => ({ BarkReactNativeAdapter: jest.fn() }));
+jest.mock('@kaleidoswap/wallet-engine/adapters/bark-react-native', () => ({ BarkReactNativeAdapter: jest.fn() }));
 jest.mock('expo-secure-store', () => ({ getItemAsync: async () => 'nostr+walletconnect://test' }));
 jest.mock('./MobileSparkAdapter', () => ({ MobileSparkAdapter: jest.fn() }));
 jest.mock('../nwc/NwcRgbAdapter', () => ({ NwcRgbAdapter: jest.fn(), NWC_CONNECTION_KEY: 'nwc' }));

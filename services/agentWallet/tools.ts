@@ -4,7 +4,7 @@
 // service sends back is untrusted: it only ever reaches the payment gate as an
 // invoice and an announced amount, never as rules.
 
-import type { ToolDef, ToolSource } from '@kaleidorg/mind';
+import type { ToolDef, ToolSource } from '@kaleidoswap/mind';
 import { payFromAgentWallet, type AgentPayConfirmation, type AgentPayDeps } from './agentPay';
 import { normalizeService } from './policy';
 import type { AgentWalletStore } from './store';

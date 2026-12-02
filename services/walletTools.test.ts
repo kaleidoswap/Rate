@@ -1,6 +1,6 @@
 // services/walletTools.test.ts
 //
-// Tests for the money-moving binding: the canonical @kaleidorg/mind wallet
+// Tests for the money-moving binding: the canonical @kaleidoswap/mind wallet
 // contract bound to the WDK adapters. This is the layer the agent uses to
 // actually read balances and send sats, so the routing, contact resolution,
 // and guardrails are exercised against a mocked protocolManager.

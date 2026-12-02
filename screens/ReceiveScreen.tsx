@@ -30,7 +30,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { RootState } from '../store';
 import { protocolManager, rgbAccountAdapter, rgbAccountIsOnDevice } from '../services/protocols';
-import { buildUnifiedReceiveURI } from '@kaleidorg/wallet-engine';
+import { buildUnifiedReceiveURI } from '@kaleidoswap/wallet-engine';
 import { selectDisclosureLevel, setLastBtcReceiveRoute } from '../store/slices/settingsSlice';
 import { isRgbConnecting, subscribeRgbConnecting } from '../services/protocols/wdk';
 import { rgbBackupStatus, onRgbBackupStatus, runRgbBackup } from '../services/protocols/rgbBackup';

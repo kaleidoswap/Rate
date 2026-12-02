@@ -21,7 +21,7 @@ import type { DepositDetectionEvent } from './useDepositDetection';
 import { runReceiveOperation } from '../utils/receive-session';
 
 // The new optional claim/sweep surface on the Spark adapter. Typed locally
-// because rate resolves @kaleidorg/wallet-engine's *published* types (which may
+// because rate resolves @kaleidoswap/wallet-engine's *published* types (which may
 // lag the local build that actually runs); the methods exist at runtime.
 type SparkClaimAdapter = {
   isConnected?: () => boolean;

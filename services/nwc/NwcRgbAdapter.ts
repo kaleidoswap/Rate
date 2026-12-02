@@ -32,9 +32,9 @@ import type {
   Address,
   ConnectionInfo,
   TransactionFilter,
-} from '@kaleidorg/wallet-engine';
+} from '@kaleidoswap/wallet-engine';
 // beta.55: IProtocolAdapter now requires a `capabilities` manifest.
-import { PROTOCOL_OPERATIONS } from '@kaleidorg/wallet-engine';
+import { PROTOCOL_OPERATIONS } from '@kaleidoswap/wallet-engine';
 
 import { NWCClient, parseNwcUri } from './NWCExternalClient';
 import { ACTIVE_NWC_CONNECTION_KEY } from './connectionStore';

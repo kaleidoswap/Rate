@@ -11,12 +11,12 @@ import { coalesceInFlight } from '../../utils/coalesce-in-flight'
  * NOTE: the `*ClientManager` singletons re-exported below are still referenced by
  * the swap UI (screens/SwapScreen.tsx). They are NO LONGER initialized here (that
  * used to happen via the native adapters), so the swap path needs migration to the
- * WDK swap wrapper (@kaleidorg/wallet-engine → KaleidoswapSwap) + a Spark-DEX
+ * WDK swap wrapper (@kaleidoswap/wallet-engine → KaleidoswapSwap) + a Spark-DEX
  * (flashnet) story. Tracked as a known gap.
  */
 
-import { ProtocolManager } from '@kaleidorg/wallet-engine'
-import type { ProtocolType } from '@kaleidorg/wallet-engine'
+import { ProtocolManager } from '@kaleidoswap/wallet-engine'
+import type { ProtocolType } from '@kaleidoswap/wallet-engine'
 import { getWdkProtocolManager, initializeWdkProtocols, switchRgbL1Network, syncRgbOnDevice, type RgbL1ConnectOptions } from './wdk'
 import type { RgbL1Network } from './rgbL1'
 import { chooseRgbBacking, isRgbNode } from './rgbAccount'
@@ -87,8 +87,8 @@ export async function initializeProtocols(
 }
 
 // Re-export everything consumers need from the shared lib.
-export type { ProtocolType, IProtocolAdapter, SparkConfig, ArkadeConfig, RgbConfig } from '@kaleidorg/wallet-engine'
-export { ProtocolManager } from '@kaleidorg/wallet-engine'
+export type { ProtocolType, IProtocolAdapter, SparkConfig, ArkadeConfig, RgbConfig } from '@kaleidoswap/wallet-engine'
+export { ProtocolManager } from '@kaleidoswap/wallet-engine'
 // beta.55: the legacy client managers moved behind the /adapters/native subpath
 // (protocol SDKs are now optional peers; the root barrel is SDK-free).
 export {
@@ -96,4 +96,4 @@ export {
   flashnetClientManager,
   sparkClientManager,
   arkadeClientManager,
-} from '@kaleidorg/wallet-engine/adapters/native'
+} from '@kaleidoswap/wallet-engine/adapters/native'

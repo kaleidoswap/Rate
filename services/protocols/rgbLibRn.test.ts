@@ -1,7 +1,7 @@
 const mockNative: Record<string, jest.Mock> = {};
 jest.mock('../../modules/kaleido-rgb/src/native', () => ({ getNativeModule: () => mockNative }));
 
-import { RgbLibWdkAdapter, registerWdkModule } from '@kaleidorg/wallet-engine/adapters/wdk';
+import { RgbLibWdkAdapter, registerWdkModule } from '@kaleidoswap/wallet-engine/adapters/wdk';
 import * as KaleidoRgb from '../../modules/kaleido-rgb';
 import { createRgbLibRnModule, libNetwork, rgbLibSchemas, rgbLibSubdir } from './rgbLibRn';
 import { rgbOnlineOptions } from './rgbOnlineOptions';

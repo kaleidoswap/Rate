@@ -83,18 +83,18 @@ importers:
       '@kaleidorg/kaleido-ui':
         specifier: npm:kaleido-ui@^0.1.119
         version: kaleido-ui@0.1.119(react-dom@19.1.4(react@19.1.4))(react-native-svg@15.15.5(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)
-      '@kaleidorg/mind':
-        specifier: 0.11.0
-        version: 0.11.0(@qvac/sdk@0.21.0(870e029b05c8e740abd72cfad143dbc2))
-      '@kaleidorg/wallet-engine':
-        specifier: 1.0.0-beta.102
-        version: 1.0.0-beta.102(853ee092d44affed75f3753a556a84eb)
       '@kaleidorg/wdk-protocol-swap-kaleidoswap':
         specifier: 1.0.0-beta.3
         version: 1.0.0-beta.3(@tetherto/wdk-wallet@1.0.0-beta.10(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(bare-tcp@2.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))))(typescript@5.9.3)
       '@kaleidorg/wdk-wallet-rln':
         specifier: 1.0.0-beta.5
         version: 1.0.0-beta.5(@tetherto/wdk-wallet@1.0.0-beta.10(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(bare-tcp@2.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))))(typescript@5.9.3)
+      '@kaleidoswap/mind':
+        specifier: 0.11.1
+        version: 0.11.1(@qvac/sdk@0.21.0(870e029b05c8e740abd72cfad143dbc2))
+      '@kaleidoswap/wallet-engine':
+        specifier: 1.0.0-beta.103
+        version: 1.0.0-beta.103(853ee092d44affed75f3753a556a84eb)
       '@levischuck/tiny-cbor':
         specifier: ^0.3.6
         version: 0.3.6
@@ -1439,23 +1439,33 @@ packages:
   '@js-sdsl/ordered-map@4.4.2':
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
 
-  '@kaleidorg/mind@0.11.0':
-    resolution: {integrity: sha512-pazcLBljfXgUDWOIGZjM91nSJ1Z5YjF0NIiKDreywCFwXSpSucZuqNr9U5DiBzdqZhp+C46KsqRWdYKKnDqKsA==}
+  '@kaleidorg/wdk-protocol-swap-kaleidoswap@1.0.0-beta.3':
+    resolution: {integrity: sha512-bSFvV/i5obI2yzQS3sgb6dxLhPL8dURGzG6VCrCHSGm5F23CH0o+kjQaheD5+QPpCF74guP5LhRzvkO1+QqR2Q==}
+    peerDependencies:
+      '@tetherto/wdk-wallet': ^1.0.0-beta.6
+
+  '@kaleidorg/wdk-wallet-rln@1.0.0-beta.5':
+    resolution: {integrity: sha512-5u9AzKpMHRMtp0EoHammRA6LUJ0MfHIdbSMqhRtqWF4o8+31sykCNvlUJk7tP40bm04g2FQ9wOiVKUOdrpYdBA==}
+    peerDependencies:
+      '@tetherto/wdk-wallet': ^1.0.0-beta.6
+
+  '@kaleidoswap/mind@0.11.1':
+    resolution: {integrity: sha512-iyqyFo1IHNWBkOXBDuEHz/RcA30Ub+sXjxdlUAUJRO9W0dX/eveY57QJvnlD7U/uyjhj/PYQjRfgWmO2B4YGLw==}
     peerDependencies:
       '@qvac/sdk': '>=0.20.0'
     peerDependenciesMeta:
       '@qvac/sdk':
         optional: true
 
-  '@kaleidorg/wallet-engine@1.0.0-beta.102':
-    resolution: {integrity: sha512-o2CyoipXFy/T3vY/ohe4jp5MXcAar5ljmIrLOL7fQh04ubPRR5CCI3aaHqiCydSPAxRSIViabcLUZJuP1eSuGw==}
+  '@kaleidoswap/wallet-engine@1.0.0-beta.103':
+    resolution: {integrity: sha512-LYPP/iie1h1FRVeGd0iiB0ZJtpnuYmpdG8MIK8nSQVfSwgJsqk+frltlvd+ScBprEdqqdv4QRhuHmOwBE8ytcg==}
     peerDependencies:
       '@arkade-os/sdk': ^0.5.0
       '@buildonspark/spark-sdk': ^0.15.0
       '@flashnet/sdk': ^0.5.7
       '@kaleidorg/wdk-protocol-swap-kaleidoswap': ^1.0.0-beta.3
-      '@kaleidorg/wdk-wallet-liquid': ^1.0.0-beta.11
       '@kaleidorg/wdk-wallet-rln': ^1.0.0-beta.5
+      '@kaleidoswap/wdk-wallet-liquid': ^1.0.0-beta.12
       '@secondts/bark': ^0.27.0
       '@secondts/bark-react-native': 0.27.0
       '@tetherto/wdk-wallet-spark': ^1.0.0-beta.17
@@ -1471,9 +1481,9 @@ packages:
         optional: true
       '@kaleidorg/wdk-protocol-swap-kaleidoswap':
         optional: true
-      '@kaleidorg/wdk-wallet-liquid':
-        optional: true
       '@kaleidorg/wdk-wallet-rln':
+        optional: true
+      '@kaleidoswap/wdk-wallet-liquid':
         optional: true
       '@secondts/bark':
         optional: true
@@ -1487,16 +1497,6 @@ packages:
         optional: true
       kaleidoswap:
         optional: true
-
-  '@kaleidorg/wdk-protocol-swap-kaleidoswap@1.0.0-beta.3':
-    resolution: {integrity: sha512-bSFvV/i5obI2yzQS3sgb6dxLhPL8dURGzG6VCrCHSGm5F23CH0o+kjQaheD5+QPpCF74guP5LhRzvkO1+QqR2Q==}
-    peerDependencies:
-      '@tetherto/wdk-wallet': ^1.0.0-beta.6
-
-  '@kaleidorg/wdk-wallet-rln@1.0.0-beta.5':
-    resolution: {integrity: sha512-5u9AzKpMHRMtp0EoHammRA6LUJ0MfHIdbSMqhRtqWF4o8+31sykCNvlUJk7tP40bm04g2FQ9wOiVKUOdrpYdBA==}
-    peerDependencies:
-      '@tetherto/wdk-wallet': ^1.0.0-beta.6
 
   '@keyv/bigmap@1.3.1':
     resolution: {integrity: sha512-WbzE9sdmQtKy8vrNPa9BRnwZh5UF4s1KTmSK0KUVLo3eff5BlQNNWDnFOouNpKfPKDnms9xynJjsMYjMaT/aFQ==}
@@ -1529,10 +1529,6 @@ packages:
 
   '@noble/curves@2.0.1':
     resolution: {integrity: sha512-vs1Az2OOTBiP4q0pwjW5aF0xp9n4MxVrmkFBxc6EKZc6ddYx5gaZiAsZoq0uRRXWbi3AT/sBqn05eRPtn1JCPw==}
-    engines: {node: '>= 20.19.0'}
-
-  '@noble/curves@2.2.0':
-    resolution: {integrity: sha512-T/BoHgFXirb0ENSPBquzX0rcjXeM6Lo892a2jlYJkqk83LqZx0l1Of7DzlKJ6jkpvMrkHSnAcgb5JegL8SeIkQ==}
     engines: {node: '>= 20.19.0'}
 
   '@noble/curves@2.4.0':
@@ -2133,9 +2129,6 @@ packages:
   '@scure/base@2.0.0':
     resolution: {integrity: sha512-3E1kpuZginKkek01ovG8krQ0Z44E3DHPjc5S2rjJw9lZn3KSQOs8S7wqikF/AH7iRanHypj85uGyxk0XAyC37w==}
 
-  '@scure/base@2.2.0':
-    resolution: {integrity: sha512-b8XEupJibegiXV+tDUseI8oLQc8ei3d/4Jkb2RpbHh3MfE054ov3uIz2dhFkB3FI8iwYkEh0gGCApkrYggkPNg==}
-
   '@scure/base@2.4.0':
     resolution: {integrity: sha512-thZ1TuJwFwBblOhgsjDKvvGirBxNp+wSvY/DR6tJBJOTDhdAAcHJ8Vbr2eFnqaxeca4+t0i9KBf+uHYGWwZORg==}
 
@@ -2159,9 +2152,6 @@ packages:
 
   '@scure/btc-signer@1.8.1':
     resolution: {integrity: sha512-8nX9T++dFyKpvqksNHfSi9CgRsGnHAQtCdIQ1y1GmbCGLpV97v4MUyemUUT6uDumKL3oo3m4niyY6A32nmdLuQ==}
-
-  '@scure/btc-signer@2.2.0':
-    resolution: {integrity: sha512-ZXZ08sZqSZKEcOuEQnxTF66ouHtl6+UA6U/QfQM06K9WiOlEkXF4LviZCaSgkdiFh9cyMt9+xdup7JtEv3p0fw==}
 
   '@scure/btc-signer@2.4.1':
     resolution: {integrity: sha512-ch6h66o9nPhEoe/KciMMUJeH2MBPB8UAJI1if35Fxl6885lKTsc9YoCRqTW0/RjI0Vv9GSg1tmKtHHODyAw81g==}
@@ -5367,10 +5357,6 @@ packages:
   micro-packed@0.7.3:
     resolution: {integrity: sha512-2Milxs+WNC00TRlem41oRswvw31146GiSaoCT7s3Xi2gMUglW5QBeqlQaZeHr5tJx9nm3i57LNXPqxOOaWtTYg==}
 
-  micro-packed@0.9.0:
-    resolution: {integrity: sha512-gFdaWTxEXOwtSOcpxulO4AuXVtp3HWIRmB8eq8+3m1Zku0ubgva0UGpi03YhcvsTJasHngG9gTIUK5kHNKdesg==}
-    engines: {node: '>= 20.19.0'}
-
   micromark-util-character@2.1.1:
     resolution: {integrity: sha512-wv8tdUTJ3thSFFFJKtpYKOYiGP2+v96Hvk4Tu8KpCAsTMs6yi+nVmGh1syvSCsaxz45J6Jbw+9DD6g97+NV67Q==}
 
@@ -8540,29 +8526,6 @@ snapshots:
 
   '@js-sdsl/ordered-map@4.4.2': {}
 
-  '@kaleidorg/mind@0.11.0(@qvac/sdk@0.21.0(870e029b05c8e740abd72cfad143dbc2))':
-    optionalDependencies:
-      '@qvac/sdk': 0.21.0(870e029b05c8e740abd72cfad143dbc2)
-
-  '@kaleidorg/wallet-engine@1.0.0-beta.102(853ee092d44affed75f3753a556a84eb)':
-    dependencies:
-      '@noble/curves': 2.4.0
-      '@noble/hashes': 2.4.0
-      '@scure/base': 2.4.0
-      '@scure/bip32': 2.4.0
-      '@scure/bip39': 2.4.0
-      '@scure/btc-signer': 2.2.0
-    optionalDependencies:
-      '@arkade-os/sdk': 0.5.15(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)
-      '@buildonspark/spark-sdk': 0.15.0(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(react-native-get-random-values@1.11.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(ws@8.21.0)
-      '@flashnet/sdk': 0.5.10(@buildonspark/spark-sdk@0.15.0(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(react-native-get-random-values@1.11.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(ws@8.21.0))(react-native-get-random-values@1.11.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(typescript@5.9.3)
-      '@kaleidorg/wdk-protocol-swap-kaleidoswap': 1.0.0-beta.3(@tetherto/wdk-wallet@1.0.0-beta.10(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(bare-tcp@2.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))))(typescript@5.9.3)
-      '@kaleidorg/wdk-wallet-rln': 1.0.0-beta.5(@tetherto/wdk-wallet@1.0.0-beta.10(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(bare-tcp@2.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))))(typescript@5.9.3)
-      '@secondts/bark-react-native': 0.27.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)
-      '@tetherto/wdk-wallet-spark': 1.0.0-beta.17(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(bare-tcp@2.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)))(bare-url@2.5.4)(react-native-get-random-values@1.11.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(sodium-javascript@0.8.0)(ws@8.21.0)
-      kaleido-sdk: 0.1.23(typescript@5.9.3)
-      kaleidoswap: 0.17.0(da5f220f4009d92bba070ee39c1ae4ba)
-
   '@kaleidorg/wdk-protocol-swap-kaleidoswap@1.0.0-beta.3(@tetherto/wdk-wallet@1.0.0-beta.10(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(bare-tcp@2.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))))(typescript@5.9.3)':
     dependencies:
       '@tetherto/wdk-wallet': 1.0.0-beta.10(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(bare-tcp@2.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)))
@@ -8576,6 +8539,29 @@ snapshots:
       kaleido-sdk: 0.1.23(typescript@5.9.3)
     transitivePeerDependencies:
       - typescript
+
+  '@kaleidoswap/mind@0.11.1(@qvac/sdk@0.21.0(870e029b05c8e740abd72cfad143dbc2))':
+    optionalDependencies:
+      '@qvac/sdk': 0.21.0(870e029b05c8e740abd72cfad143dbc2)
+
+  '@kaleidoswap/wallet-engine@1.0.0-beta.103(853ee092d44affed75f3753a556a84eb)':
+    dependencies:
+      '@noble/curves': 2.4.0
+      '@noble/hashes': 2.4.0
+      '@scure/base': 2.4.0
+      '@scure/bip32': 2.4.0
+      '@scure/bip39': 2.4.0
+      '@scure/btc-signer': 2.4.1
+    optionalDependencies:
+      '@arkade-os/sdk': 0.5.15(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)
+      '@buildonspark/spark-sdk': 0.15.0(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(react-native-get-random-values@1.11.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(ws@8.21.0)
+      '@flashnet/sdk': 0.5.10(@buildonspark/spark-sdk@0.15.0(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(react-native-get-random-values@1.11.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(ws@8.21.0))(react-native-get-random-values@1.11.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(typescript@5.9.3)
+      '@kaleidorg/wdk-protocol-swap-kaleidoswap': 1.0.0-beta.3(@tetherto/wdk-wallet@1.0.0-beta.10(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(bare-tcp@2.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))))(typescript@5.9.3)
+      '@kaleidorg/wdk-wallet-rln': 1.0.0-beta.5(@tetherto/wdk-wallet@1.0.0-beta.10(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(bare-tcp@2.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))))(typescript@5.9.3)
+      '@secondts/bark-react-native': 0.27.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)
+      '@tetherto/wdk-wallet-spark': 1.0.0-beta.17(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(bare-tcp@2.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)))(bare-url@2.5.4)(react-native-get-random-values@1.11.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(sodium-javascript@0.8.0)(ws@8.21.0)
+      kaleido-sdk: 0.1.23(typescript@5.9.3)
+      kaleidoswap: 0.17.0(da5f220f4009d92bba070ee39c1ae4ba)
 
   '@keyv/bigmap@1.3.1(keyv@5.6.0)':
     dependencies:
@@ -8610,10 +8596,6 @@ snapshots:
   '@noble/curves@2.0.1':
     dependencies:
       '@noble/hashes': 2.0.1
-
-  '@noble/curves@2.2.0':
-    dependencies:
-      '@noble/hashes': 2.2.0
 
   '@noble/curves@2.4.0':
     dependencies:
@@ -9445,8 +9427,6 @@ snapshots:
 
   '@scure/base@2.0.0': {}
 
-  '@scure/base@2.2.0': {}
-
   '@scure/base@2.4.0': {}
 
   '@scure/bip32@1.7.0':
@@ -9487,13 +9467,6 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/base': 1.2.6
       micro-packed: 0.7.3
-
-  '@scure/btc-signer@2.2.0':
-    dependencies:
-      '@noble/curves': 2.2.0
-      '@noble/hashes': 2.2.0
-      '@scure/base': 2.2.0
-      micro-packed: 0.9.0
 
   '@scure/btc-signer@2.4.1':
     dependencies:
@@ -14497,10 +14470,6 @@ snapshots:
   micro-packed@0.7.3:
     dependencies:
       '@scure/base': 1.2.6
-
-  micro-packed@0.9.0:
-    dependencies:
-      '@scure/base': 2.2.0
 
   micromark-util-character@2.1.1:
     dependencies:

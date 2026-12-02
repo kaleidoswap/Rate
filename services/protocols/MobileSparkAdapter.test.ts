@@ -1,7 +1,7 @@
 import { MobileSparkAdapter, sparkTransferStatus } from './MobileSparkAdapter';
 
 let mockSuperStatus: any = { status: 'pending' };
-jest.mock('@kaleidorg/wallet-engine/adapters/wdk', () => ({
+jest.mock('@kaleidoswap/wallet-engine/adapters/wdk', () => ({
   SparkWdkAdapter: class { assertConnected() {} async getBtcBalance() { return { confirmed: 5000, unconfirmed: 0, total: 5000 }; } async getPaymentStatus(id: string) { return { paymentHash: id, ...mockSuperStatus }; } },
 }));
 

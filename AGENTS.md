@@ -51,7 +51,7 @@ Always use the typed hooks from `store/hooks.ts`: `useAppDispatch()`, `useAppSel
 ### Service Layer
 
 `services/` contains all business logic, keeping screens/components free of direct API calls:
-- `protocols/index.ts` – **ProtocolManager** singleton from `@kaleidorg/wallet-engine` shared lib; adapters for Spark, Arkade, RGB (kaleido-sdk). Entry point: `protocolManager`
+- `protocols/index.ts` – **ProtocolManager** singleton from `@kaleidoswap/wallet-engine` shared lib; adapters for Spark, Arkade, RGB (kaleido-sdk). Entry point: `protocolManager`
 - `NostrService.ts` / `NWCService.ts` – Nostr protocol + NIP-47 Wallet Connect
 - `SecurityService.ts` – biometric auth, SecureStore encryption
 - `QVACService.ts` – on-device AI model lifecycle (LLM + Whisper via @qvac/sdk)
@@ -59,7 +59,7 @@ Always use the typed hooks from `store/hooks.ts`: `useAppDispatch()`, `useAppSel
 
 ### Protocol Layer (shared library)
 
-The app uses `@kaleidorg/wallet-engine` (at `../wallet-engine/`) for multi-protocol wallet support:
+The app uses `@kaleidoswap/wallet-engine` (at `../wallet-engine/`) for multi-protocol wallet support:
 - **SparkAdapter** – `@buildonspark/spark-sdk` (Spark L2 Bitcoin)
 - **ArkadeAdapter** – `@arkade-os/sdk` with Expo providers (Arkade VTXOs)
 - **RgbAdapter** – `kaleido-sdk` for RGB Lightning node + KaleidoSwap maker API
@@ -80,7 +80,7 @@ Utility files:
 - Async operations use Redux Toolkit `createAsyncThunk`; dispatch thunks from screens via action hooks
 - `metro.config.js` includes Node.js polyfills (crypto, stream, buffer) required for Bitcoin libs
 - Multi-protocol wallet via `protocolManager` (Spark, Arkade, RGB); screens use `protocolManager.getAdapter('PROTOCOL')` — the deprecated `RGBApiService` and `WalletManager` facades are gone
-- RGB Lightning node accessed via kaleido-sdk through the shared `@kaleidorg/wallet-engine` library
+- RGB Lightning node accessed via kaleido-sdk through the shared `@kaleidoswap/wallet-engine` library
 - Swaps support two venues: KaleidoSwap (maker-based atomic swaps) and Flashnet (Spark AMM pools)
 - AI assistant uses QVAC SDK for on-device LLM (Qwen3.5 0.8B / 2B by device RAM, catalog in `services/qvacModels.ts`) and Whisper transcription — see `services/QVACService.ts`, `services/qvacTools.ts`, and `services/aiAssistantFunctions.ts`
 - Voice input uses `components/VoiceInput.tsx` (QVAC Whisper) instead of WebView-based speech recognition

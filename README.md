@@ -35,7 +35,7 @@ payments. Your keys, your assets, and your AI all stay on your phone.
 
 ## Supported protocols
 
-KaleidoSwap is built on a shared multi-protocol engine (`@kaleidorg/wallet-engine`)
+KaleidoSwap is built on a shared multi-protocol engine (`@kaleidoswap/wallet-engine`)
 that routes operations to the active protocol adapter:
 
 | Protocol | What it covers | Backed by |
@@ -65,7 +65,7 @@ speaks and reacts in the Agent tab, in chat and in Talk.
   [QVAC SDK](https://www.npmjs.com/package/@qvac/sdk). Conversations and transcription
   don't leave your phone.
 - **One agent for chat and Talk.** A single runner (`services/mindAgent.ts`) powers both
-  text chat and the hands-free Talk mode, built on the shared `@kaleidorg/mind` engine.
+  text chat and the hands-free Talk mode, built on the shared `@kaleidoswap/mind` engine.
   Payments from chat or voice still go through a confirmation sheet.
 - **Explains Bitcoin, Lightning and RGB.** Concept questions ("what is a Lightning
   channel?") are answered from an on-device knowledge base (`services/aiKnowledge.ts`,
@@ -109,9 +109,9 @@ speaks and reacts in the Agent tab, in chat and in Talk.
 - **App** — React Native 0.81 + Expo SDK 54 (New Architecture), TypeScript
 - **State** — Redux Toolkit, Redux Persist
 - **Storage** — `expo-sqlite` for wallet metadata; `expo-secure-store` for seeds and keys
-- **AI / voice** — `@qvac/sdk` (on-device LLM, Whisper, Supertonic 3 TTS), `@kaleidorg/mind`
+- **AI / voice** — `@qvac/sdk` (on-device LLM, Whisper, Supertonic 3 TTS), `@kaleidoswap/mind`
 - **UI** — `@kaleidorg/kaleido-ui` shared components
-- **Wallet engine** — `@kaleidorg/wallet-engine` + protocol SDKs (Spark, Arkade, RGB, Flashnet)
+- **Wallet engine** — `@kaleidoswap/wallet-engine` + protocol SDKs (Spark, Arkade, RGB, Flashnet)
 - **Nostr** — `@nostr-dev-kit/ndk`, `nostr-tools`
 - **Maps** — BTC Map in `react-native-webview` + BTC Map API
 
@@ -244,7 +244,7 @@ Notes:
 - Models are **not** bundled — they download on first launch on a physical device
   (~0.5–1.3 GB LLM + ~80 MB Whisper + ~127 MB Supertonic 3 voice).
 - Agent skills are bundled separately: `pnpm run bundle-skills` regenerates
-  `skills.bundle.json` from the shared `@kaleidorg/mind` skills plus the
+  `skills.bundle.json` from the shared `@kaleidoswap/mind` skills plus the
   app-specific ones in `skills/`.
 
 ---
@@ -474,7 +474,7 @@ Utexo Mint’s current wallet picker supports WalletConnect v2 and selected brow
 
 ### AI library baseline
 
-The app pins `@kaleidorg/mind` to `0.11.0` and uses the in-process wallet bindings,
+The app pins `@kaleidoswap/mind` to `0.11.0` and uses the in-process wallet bindings,
 not the desktop Node provider. Normal installs use the published package. For
 local engine development, build the sibling core and run
 `SYNC_MIND_LOCAL=1 pnpm sync-mind`; launch Metro with the same flag to watch it.

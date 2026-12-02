@@ -1,4 +1,4 @@
-import { BarkReactNativeAdapter } from '@kaleidorg/wallet-engine/adapters/bark-react-native';
+import { BarkReactNativeAdapter } from '@kaleidoswap/wallet-engine/adapters/bark-react-native';
 
 // Guards the published wallet-engine integration: Bark pays BOLT12 offers through payLightningOffer.
 test('the Bark adapter sends a BOLT12 offer to payLightningOffer', async () => {

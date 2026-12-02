@@ -1,7 +1,7 @@
 /**
  * Bark (Second's on-device Ark wallet) — KaleidoSwap App
  * ------------------------------------------------------
- * Host-side config for `BarkReactNativeAdapter` (@kaleidorg/wallet-engine
+ * Host-side config for `BarkReactNativeAdapter` (@kaleidoswap/wallet-engine
  * `adapters/bark-react-native`, registered in ./wdk.ts as BARK). The adapter owns
  * the wallet; the host owns what the engine leaves to it:
  *  - the app-private data directory (created here, one per seed + network);
@@ -21,7 +21,7 @@ import { TurboModuleRegistry } from 'react-native'
 import { Directory, Paths } from 'expo-file-system'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
-import type { BarkConfig } from '@kaleidorg/wallet-engine'
+import type { BarkConfig } from '@kaleidoswap/wallet-engine'
 
 /** OTA/JS updates may run on a dev client built before Bark was added. */
 export function isBarkNativeAvailable(): boolean {

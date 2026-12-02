@@ -36,11 +36,11 @@ import {
   type QVACModel,
   type TtsEngine,
 } from './qvacModels';
-import type { TurnInput, TurnOutput } from '@kaleidorg/mind';
+import type { TurnInput, TurnOutput } from '@kaleidoswap/mind';
 import {
   createQvacProvider,
   createQvacVoice,
-} from '@kaleidorg/mind/qvac';
+} from '@kaleidoswap/mind/qvac';
 import { recordVoiceDiagnostic, diagnosticError, waitForVoice, type VoiceStage } from './voiceDiagnostics';
 import { getAppLanguage } from '../localization/language';
 import { sanitizeForSupertonic } from './supertonicText';
@@ -242,7 +242,7 @@ class QVACService {
   // worklet can never start until the user explicitly opts in.
   private enabled = false;
 
-  // All completion + tool-call parsing lives in @kaleidorg/mind-qvac (shared with
+  // All completion + tool-call parsing lives in @kaleidoswap/mind-qvac (shared with
   // desktop). We inject the raw SDK fns + a model-id resolver; this host keeps
   // model lifecycle (load/unload, GPU/CPU) below. Defaults mirror the prior
   // inline turn (0.6 temperature, 512-token cap), overridable per turn.
@@ -1004,7 +1004,7 @@ class QVACService {
   async runProviderTurn(
     input: TurnInput & {
       onThinking?: (token: string) => void;
-      onStats?: (stats: import('@kaleidorg/mind/qvac').QvacTurnStats) => void;
+      onStats?: (stats: import('@kaleidoswap/mind/qvac').QvacTurnStats) => void;
       temperature?: number;
       maxTokens?: number;
     },
@@ -1032,7 +1032,7 @@ class QVACService {
   /**
    * Open a hands-free VAD transcription session for continuous voice. The caller
    * feeds raw PCM via `session.write()` and drives it with `runVoiceAssistant`
-   * (both from @kaleidorg/mind/qvac). Requires the Whisper model loaded and
+   * (both from @kaleidoswap/mind/qvac). Requires the Whisper model loaded and
    * the VAD conversation session in @qvac/sdk.
    */
   async openVoiceSession() {

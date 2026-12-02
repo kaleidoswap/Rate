@@ -3,7 +3,7 @@ import { requestRecordingPermissionsAsync } from 'expo-audio';
 const mockInit = jest.fn(), mockOpen = jest.fn(), mockMic = jest.fn(), mockLoop = jest.fn();
 jest.mock('./QVACService', () => ({ __esModule: true, default: { getInstance: () => ({ initializeWhisper: mockInit, openVoiceSession: mockOpen, getState: () => ({ whisperStatus: 'ready' }) }) } }));
 jest.mock('./micStream', () => ({ startMicStream: (...args: any[]) => mockMic(...args) }));
-jest.mock('@kaleidorg/mind/qvac', () => ({ runVoiceAssistant: (...args: any[]) => mockLoop(...args) }));
+jest.mock('@kaleidoswap/mind/qvac', () => ({ runVoiceAssistant: (...args: any[]) => mockLoop(...args) }));
 jest.mock('expo-audio', () => ({ requestRecordingPermissionsAsync: jest.fn(), setAudioModeAsync: jest.fn() }));
 const deferred = () => { let resolve!: (value?: any) => void; const promise = new Promise<any>(r => { resolve = r; }); return { promise, resolve }; };
 const handlers = { respond: jest.fn(), speak: jest.fn(), onState: jest.fn() };

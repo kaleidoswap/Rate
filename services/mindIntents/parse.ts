@@ -3,7 +3,7 @@
 // not downloaded. Falls back to the shared Funnel's recipe extractors for
 // English phrasings these rules don't cover.
 
-import { extractPayment, extractReceive, extractSwap, WALLET_FAST_INTENTS } from '@kaleidorg/mind';
+import { extractPayment, extractReceive, extractSwap, WALLET_FAST_INTENTS } from '@kaleidoswap/mind';
 import { numberWordsToDigits } from '../../utils/numberWords';
 import {
   normalizeAsset,

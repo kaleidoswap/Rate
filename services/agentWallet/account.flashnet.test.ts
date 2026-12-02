@@ -5,7 +5,7 @@ import { sparkIdentityPubkey } from './derivation';
 
 jest.mock('@buildonspark/spark-sdk', () => ({ SparkWallet: {}, SparkReadonlyClient: {} }), { virtual: true });
 
-const { sparkClientManager } = require(path.join(__dirname, '../../node_modules/@kaleidorg/wallet-engine/dist/lib/spark-client-manager.js'));
+const { sparkClientManager } = require(path.join(__dirname, '../../node_modules/@kaleidoswap/wallet-engine/dist/lib/spark-client-manager.js'));
 const PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const tick = () => new Promise((r) => setTimeout(r, 0));
 

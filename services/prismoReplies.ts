@@ -1,6 +1,6 @@
 import { getAppLanguage } from '../localization/language';
 import { prismoText } from '../localization/prismo';
-import type { FunnelResult } from '@kaleidorg/mind';
+import type { FunnelResult } from '@kaleidoswap/mind';
 
 /** Translate only core-generated templates. Never rewrite model output, addresses or tool payloads. */
 export function localizePrismoReply(result: FunnelResult): FunnelResult {
