@@ -17,8 +17,9 @@ import type { AccountQuoteOption, Network, PayAccount, PaymentResult, Preview, Q
 import { PaymentNotSentError } from './errors';
 import { ARKADE_INTENTS_SWAP_ID, createArkadeIntentsSwap } from './arkadeIntents';
 import type { ArkadeSwapStore } from 'kaleidoswap/arkade';
+import { arkadeServerUrlOf, arkadeWalletOf } from '../protocols/arkadeWallet';
 
-/** The ArkadeWdkAdapter surface used here. `arkInfo`, `arkSdk` and `rawWallet` are adapter internals. */
+/** The ArkadeWdkAdapter surface used here. `arkInfo` and `arkSdk` are adapter internals. */
 export interface ArkadePayAdapter {
   sendPayment(request: { invoice: string; amount?: number }): Promise<any>;
   getPaymentStatus?(reference: string): Promise<{ status?: string; amount?: number }>;
@@ -29,7 +30,6 @@ export interface ArkadePayAdapter {
 interface ArkadeInternals {
   arkInfo?: { signerPubkey?: string; deprecatedSigners?: { pubkey: string; cutoffDate: bigint }[]; network?: string; fees?: { txFeeRate?: string; intentFee?: Record<string, string | undefined> } } | null;
   arkSdk?: { classifyContractSigner?: (key: string, info: any) => { status: string }; ArkAddress?: { decode(address: string): { serverPubKey: Uint8Array } }; Estimator?: new (config: Record<string, unknown>) => { evalOnchainOutput(o: { amount: bigint; script: string }): { satoshis: number } } } | null;
-  rawWallet?: any;
 }
 
 const QUOTE_TTL_S = 120;
@@ -91,9 +91,6 @@ async function spendableSats(adapter: ArkadePayAdapter): Promise<number | null> 
   } catch { return null; }
 }
 
-function rawWallet(adapter: ArkadePayAdapter): any {
-  try { return internals(adapter).rawWallet ?? null; } catch { return null; }
-}
 
 /**
  * Whether `address` is an Ark address of this wallet's Ark server. Throws a message saying
@@ -151,8 +148,8 @@ export function createArkadeAccount(adapter: ArkadePayAdapter, network: Network,
   const name = 'To their Ark address';
   const intents = createArkadeIntentsSwap({
     sourceId: source.id, rail: source.rail, network,
-    wallet: () => rawWallet(adapter),
-    arkServerUrl: () => options.arkServerUrl ?? rawWallet(adapter)?.arkProvider?.serverUrl,
+    wallet: () => arkadeWalletOf(adapter),
+    arkServerUrl: () => options.arkServerUrl ?? arkadeServerUrlOf(adapter),
     arkNetwork: () => internals(adapter).arkInfo?.network,
     fundingFee: () => arkadeOffchainFee(adapter),
     balance: () => spendableSats(adapter),
@@ -306,7 +303,7 @@ export function connectArkadePayAccounts(adapter: ArkadePayAdapter, network: Net
   const account = createArkadeAccount(adapter, network, options);
   const unregister = [registerKaleidoPayAccount(account), registerKaleidoPayAccount(createArkadeOnchainAccount(adapter, network))];
   void account.recover().catch(() => undefined);
-  const wallet = rawWallet(adapter);
+  const wallet = arkadeWalletOf(adapter);
   if (wallet?.finalizePendingTxs) void recoverArkadePending(wallet).catch(() => undefined);
   return () => unregister.forEach(u => u());
 }

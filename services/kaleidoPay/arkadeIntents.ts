@@ -17,6 +17,7 @@ import { decode as decodeBolt11Raw } from 'light-bolt11-decoder';
 import type {
   ArkadeIntentsVenue, ArkadeSwapPhase, ArkadeSwapRecord, ArkadeSwapStore, ReconcileReport,
 } from 'kaleidoswap/arkade';
+import type { Wallet } from '@arkade-os/sdk';
 import type { InvoiceFacts } from '@arkade-os/swap';
 import type { RfqTransport } from '@arkade-os/swap/protocol';
 import type { AccountQuoteOption, Network, PaymentResult, Preview, Quote, Route, SwapCapability } from './index';
@@ -292,7 +293,7 @@ export interface ArkadeIntentsOptions {
   rail: string;
   network: Network;
   /** The connected Arkade SDK wallet (`ArkadeWdkAdapter.rawWallet`); throws or returns null when disconnected. */
-  wallet: () => any;
+  wallet: () => Wallet | null;
   arkServerUrl: () => string | undefined;
   /** The Ark server's network name (getInfo().network), for the solver registry. */
   arkNetwork: () => string | undefined;
@@ -375,13 +376,13 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
   }
 
   /** One reconcile pass over every stored swap; the transport is never used by reconcile. */
-  let recovery: { venue: ArkadeIntentsVenue; wallet: any } | null = null;
+  let recovery: { venue: ArkadeIntentsVenue; wallet: Wallet } | null = null;
   function recoveryVenue(): ArkadeIntentsVenue | null {
-    let wallet: any;
+    let wallet: Wallet | null;
     try { wallet = opts.wallet(); } catch { return null; }
     const arkServerUrl = opts.arkServerUrl();
     if (!wallet || !arkServerUrl) return null;
-    const current = recovery as { venue: ArkadeIntentsVenue; wallet: any } | null;
+    const current = recovery as { venue: ArkadeIntentsVenue; wallet: Wallet } | null;
     if (current && current.wallet === wallet) return current.venue;
     const venue = new (load().venue.ArkadeIntentsVenue)({ wallet, arkServerUrl, store, transport: idleTransport });
     recovery = { wallet, venue };
@@ -407,7 +408,7 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
   async function executeOnce(preview: Preview, route: Route, quote: Quote, attemptId: string): Promise<PaymentResult> {
     const prior = await AsyncStorage.getItem(attemptKey(attemptId));
     if (prior) return status(attemptId); // never fund an attempt twice
-    let approval: Approval, facts: InvoiceFacts, provider: IntentsProvider, wallet: any, arkServerUrl: string;
+    let approval: Approval, facts: InvoiceFacts, provider: IntentsProvider, wallet: Wallet | null, arkServerUrl: string;
     try {
       approval = approved.get(quote)!;
       if (!approval || approval.terms !== terms(preview, route)) {
@@ -538,7 +539,7 @@ export interface ArkadeLightningReceiveOptions {
   providerId?: string;
   network: Network;
   /** The connected Arkade SDK wallet (`ArkadeWdkAdapter.rawWallet`). */
-  wallet: any;
+  wallet: Wallet;
   arkServerUrl: string;
   /** The Ark server's network name (getInfo().network), for the solver registry. */
   arkNetwork?: string;
@@ -637,7 +638,7 @@ interface ClaimContext { venue: ArkadeIntentsVenue; flight?: Promise<ArkadeSwapP
 const claimVenues = new WeakMap<object, Map<ArkadeSwapStore, Map<string, ClaimContext>>>();
 /** One idempotent recovery pass, scoped to this wallet, store, server and receipt. */
 export async function claimArkadeLightningReceive(
-  wallet: any, arkServerUrl: string, rfqId: string, store: ArkadeSwapStore = arkadeIntentsStore,
+  wallet: Wallet, arkServerUrl: string, rfqId: string, store: ArkadeSwapStore = arkadeIntentsStore,
 ): Promise<ArkadeSwapPhase | undefined> {
   if (!wallet || !arkServerUrl) return undefined;
   let stores = claimVenues.get(wallet);
