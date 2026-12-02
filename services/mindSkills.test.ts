@@ -11,7 +11,7 @@
 // This is what would have caught `paid-data` pointing at `fetch_paid_resource`
 // before the L402 source was wired.
 
-import { ToolRegistry, SkillRegistry, skillsFromBundle, type SkillBundle } from '@kaleidorg/mind';
+import { ToolRegistry, SkillRegistry, skillsFromBundle, type SkillBundle } from '@kaleidoswap/mind';
 import { buildMindToolSources, MIND_FAST_INTENTS, SOUL } from './mindAgent';
 import skillBundle from '../skills.bundle.json';
 
@@ -68,7 +68,7 @@ describe('skill ↔ tool connection', () => {
   it('every skill can act with the tools the app mounts', async () => {
     const available = await mountedToolNames();
     available.add(READ_REFERENCE_TOOL);
-    // Shared skills from @kaleidorg/mind also name tools other hosts provide
+    // Shared skills from @kaleidoswap/mind also name tools other hosts provide
     // (e.g. kaleido-mcp); the engine hides the ones the app does not mount.
     // A skill must still have every `requires-tools` entry and at least one
     // of its tools mounted here.

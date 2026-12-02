@@ -5,7 +5,7 @@ import { loadBarkHost, barkConnectionMatches, recordBarkConnection, clearBarkCon
 import { withPaymentProofs } from '../paymentProofs'
 /**
  * Wallet engine wiring: registers every protocol adapter with the
- * @kaleidorg/wallet-engine ProtocolManager and connects them.
+ * @kaleidoswap/wallet-engine ProtocolManager and connects them.
  *
  *  1. Module loading: adapters call `loadWdkModule()`, satisfied here with a
  *     STATIC `require()` per package (Metro can't follow dynamic import of these).
@@ -14,7 +14,7 @@ import { withPaymentProofs } from '../paymentProofs'
  */
 
 import { MobileSparkAdapter } from './MobileSparkAdapter'
-import { ProtocolManager, networkTypeToProtocol } from '@kaleidorg/wallet-engine'
+import { ProtocolManager, networkTypeToProtocol } from '@kaleidoswap/wallet-engine'
 // beta.55: adapters + WDK helpers moved behind the /adapters/wdk subpath, and the
 // legacy client managers behind /adapters/native (protocol SDKs are now optional peers).
 import {
@@ -26,13 +26,13 @@ import {
   type SparkAdapterConfig,
   type RlnAdapterConfig,
   type ArkadeAdapterConfig,
-} from '@kaleidorg/wallet-engine/adapters/wdk'
-import { kaleidoClientManager, flashnetClientManager } from '@kaleidorg/wallet-engine/adapters/native'
+} from '@kaleidoswap/wallet-engine/adapters/wdk'
+import { kaleidoClientManager, flashnetClientManager } from '@kaleidoswap/wallet-engine/adapters/native'
 // The native Bark SDK loads lazily on connect(), not on import.
-import { BarkReactNativeAdapter } from '@kaleidorg/wallet-engine/adapters/bark-react-native'
+import { BarkReactNativeAdapter } from '@kaleidoswap/wallet-engine/adapters/bark-react-native'
 import * as SecureStore from 'expo-secure-store'
 import { NwcRgbAdapter, NWC_CONNECTION_KEY } from '../nwc/NwcRgbAdapter'
-import type { ProtocolType } from '@kaleidorg/wallet-engine'
+import type { ProtocolType } from '@kaleidoswap/wallet-engine'
 import { buildArkadeStorage } from './arkadeStorage'
 import { getDefaultArkadeServerUrl, resolveSparkNetwork } from './networkConfig'
 import { BARK_ENABLED, buildBarkConfig, isBarkNativeAvailable } from './bark'

@@ -11,7 +11,7 @@ const mockDispatch = jest.fn(action => { mockState.settings = settingsReducer(mo
 jest.mock('react-redux', () => ({ useSelector: (fn: any) => fn(mockState), useDispatch: () => mockDispatch }));
 jest.mock('@react-navigation/native', () => ({ useFocusEffect: jest.fn() }));
 jest.mock('../hooks/usePolicy', () => ({
-  usePolicy: () => require('@kaleidorg/wallet-engine').policyFor(mockLevel),
+  usePolicy: () => require('@kaleidoswap/wallet-engine').policyFor(mockLevel),
 }));
 jest.mock('../utils/bitcoinUnits', () => ({
   formatBitcoinAmount: (n: number) => Math.round(n).toLocaleString('en-US'),

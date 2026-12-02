@@ -2,7 +2,7 @@
 
 // store/slices/settingsSlice.ts
 import { createSlice, PayloadAction, createSelector } from '@reduxjs/toolkit';
-import type { DisclosureLevel } from '@kaleidorg/wallet-engine';
+import type { DisclosureLevel } from '@kaleidoswap/wallet-engine';
 import type { RootState } from '../index';
 import { isFeatureOn, type Feature, type LabsFeature, type LabsState } from '../../services/features';
 

@@ -62,7 +62,7 @@ test('Metro uses the installed wallet-engine release even with a sibling checkou
     const assert = require('node:assert/strict');
     const path = require('node:path');
     const config = require('./metro.config');
-    assert.equal(config.resolver.extraNodeModules['@kaleidorg/wallet-engine'],
-      path.resolve('node_modules/@kaleidorg/wallet-engine'));
+    assert.equal(config.resolver.extraNodeModules['@kaleidoswap/wallet-engine'],
+      path.resolve('node_modules/@kaleidoswap/wallet-engine'));
   `], { cwd, env, timeout: 30000, stdio: 'pipe' });
 });

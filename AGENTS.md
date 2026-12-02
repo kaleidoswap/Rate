@@ -41,7 +41,7 @@ Use the typed hooks from `store/hooks.ts`: `useAppDispatch()`, `useAppSelector()
 ### Services
 
 `services/` holds the business logic; screens and components don't call APIs directly.
-- `protocols/index.ts`: the `protocolManager` singleton (`@kaleidorg/wallet-engine`) and account helpers. `protocols/engine.ts` registers and connects every adapter, holds the build-time protocol switches (`EXPO_PUBLIC_*`) and registers the WDK module loaders.
+- `protocols/index.ts`: the `protocolManager` singleton (`@kaleidoswap/wallet-engine`) and account helpers. `protocols/engine.ts` registers and connects every adapter, holds the build-time protocol switches (`EXPO_PUBLIC_*`) and registers the WDK module loaders.
 - `kaleidoPay/`: Send's ways to pay (Spark, Lightning, Arkade Intents swaps, Bark, RGB, merchant offers, recovery).
 - `DatabaseService.ts`: SQLite (expo-sqlite). The file is **not** encrypted, so it must never hold secrets: seeds live in SecureStore via `SecurityService`, and `setSetting(..., encrypted=true)` throws unless a key is set.
 - `NostrService.ts` / `NWCService.ts`: Nostr and NIP-47 Wallet Connect. `nwc/` holds the NWC-backed RGB node adapter and the phone-wallet host.
@@ -49,7 +49,7 @@ Use the typed hooks from `store/hooks.ts`: `useAppDispatch()`, `useAppSelector()
 - `QVACService.ts`: on-device model lifecycle (LLM and Whisper via `@qvac/sdk`); the catalog is `qvacModels.ts`.
 - `mindAgent.ts`: the one KaleidoMind agent runner (fast path → recipe → agentic), shared by chat and voice. `walletTools.ts`, `merchantTools.ts`, `aiMemory.ts` and `aiKnowledge.ts` are its tool sources.
 
-### Protocol layer (`@kaleidorg/wallet-engine`)
+### Protocol layer (`@kaleidoswap/wallet-engine`)
 
 Adapters registered in `services/protocols/engine.ts`:
 - **Spark**: `MobileSparkAdapter` (`@tetherto/wdk-wallet-spark`).
@@ -65,7 +65,7 @@ Adapters registered in `services/protocols/engine.ts`:
 
 Utilities: `hooks/useProtocol.ts` (`useProtocolManager()`, `useActiveProtocol()`, `useProtocolStatus()`), `utils/account-routing.ts` (asset families, routes, destination detection), `utils/swap-model.ts` (pairs, venue detection, HTLC capacity).
 
-`metro.config.js` stubs the engine's optional peers the app doesn't ship (`@utexo/*`, `@kaleidorg/wdk-wallet-liquid`, the wasm root of `kaleidoswap`), resolves `@arkade-os/sdk` from the app root, and maps `@universal-bolt12/*` to the sibling checkout.
+`metro.config.js` stubs the engine's optional peers the app doesn't ship (`@utexo/*`, `@kaleidoswap/wdk-wallet-liquid`, the wasm root of `kaleidoswap`), resolves `@arkade-os/sdk` from the app root, and maps `@universal-bolt12/*` to the sibling checkout.
 
 ### Theming
 
@@ -83,5 +83,5 @@ Shared UI primitives are exported from `components/index.ts` (`Button`, `Card`, 
 ### Other patterns
 
 - Async work uses `createAsyncThunk`; screens dispatch thunks through the action hooks.
-- The AI assistant runs QVAC on device (Qwen 0.8B / 2B by device RAM) through `@kaleidorg/mind`; models need a physical device and download on first use (~0.5–1.3 GB LLM, ~80 MB Whisper). Voice input is `components/VoiceInput.tsx` (QVAC Whisper).
+- The AI assistant runs QVAC on device (Qwen 0.8B / 2B by device RAM) through `@kaleidoswap/mind`; models need a physical device and download on first use (~0.5–1.3 GB LLM, ~80 MB Whisper). Voice input is `components/VoiceInput.tsx` (QVAC Whisper).
 - Secrets live in `expo-secure-store`. Configuration comes from `EXPO_PUBLIC_*` environment variables.

@@ -6,7 +6,7 @@
 // Short and plain on purpose: a passage is pasted into a small on-device model's
 // prompt, so it must be correct on its own and quick to read.
 
-import type { RagDocument } from '@kaleidorg/mind';
+import type { RagDocument } from '@kaleidoswap/mind';
 
 export const CONCEPT_DOCS: RagDocument[] = [
   {

@@ -1,4 +1,4 @@
-// Mobile binding for the canonical @kaleidorg/mind wallet contract.
+// Mobile binding for the canonical @kaleidoswap/mind wallet contract.
 //
 // Maps the contract tools (spark_*, rln_*, arkade_*, get_balances, get_price,
 // resolve_contact, send_payment, …) to in-process handlers over the WDK
@@ -12,7 +12,7 @@ import { DeviceEventEmitter } from 'react-native';
 import {
   InProcessToolSource,
   type InProcessTool,
-} from '@kaleidorg/mind';
+} from '@kaleidoswap/mind';
 import { protocolManager, type ProtocolType } from './protocols';
 import { getStore } from '../store/storeProvider';
 import { fetchBitcoinPrice } from '../store/slices/walletSlice';

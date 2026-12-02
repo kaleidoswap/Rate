@@ -37,7 +37,7 @@ import { loadNostrProfile } from '../store/slices/nostrSlice';
 import {
   selectDisclosureLevel,
 } from '../store/slices/settingsSlice';
-import { policyFor } from '@kaleidorg/wallet-engine';
+import { policyFor } from '@kaleidoswap/wallet-engine';
 
 import { theme } from '../theme';
 import {
