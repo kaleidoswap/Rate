@@ -155,9 +155,9 @@ cd Rate
 pnpm install        # postinstall prepares the Bark native module and QVAC addons
 ```
 
-`pnpm install` resolves the multi-protocol stack (Spark, RLN/RGB, Arkade, Bark). Several
-are local `file:` siblings (`../wallet-engine`, `../wdk-wallet-*`, `../arkade-wdk`), so keep
-those checked out next to this repo.
+`pnpm install` resolves the multi-protocol stack (Spark, RLN/RGB, Arkade, Bark) from npm.
+KaleidoPay imports `@universal-bolt12/*` from a sibling `../universal-bolt12` checkout
+(`pnpm run setup:siblings`).
 
 > ⚠️ **Do not symlink `node_modules`** (e.g. `ln -s` into another checkout). A self-referencing link causes `ELOOP: too many symbolic links`. If you hit it: `rm node_modules && pnpm install`.
 

@@ -72,9 +72,9 @@ export function payOptionsFrom(networkConfigs: Array<{ type: string; enabled: bo
 /**
  * Mobile rollout gates.
  * - Spark + RLN + the (pure-JS) swap module: no WASM, SDKs the app already ships — always on.
- * - Arkade: ON by default. Uses @arkade-os/wdk over @arkade-os/sdk (RN-compatible; the
- *   manager defaults to in-memory VTXO repositories — no IndexedDB). Persistent VTXO
- *   state needs SQLite repos injected via arkadeConfig.storage (follow-up). Lightning
+ * - Arkade: ON by default. The engine's adapter runs @arkade-os/sdk directly, with
+ *   SQLite VTXO repositories from ./arkadeStorage (in-memory when SQLite is
+ *   unavailable). Lightning
  *   goes through Arkade Intents swaps (services/kaleidoPay/arkadeIntents.ts).
  *   Disable with EXPO_PUBLIC_WDK_ARKADE=0.
  * - Bark: ON by default. Second's Ark via the native `@secondts/bark-react-native`
@@ -103,7 +103,6 @@ function registerWdkModuleLoaders(): void {
     require('@kaleidorg/wdk-protocol-swap-kaleidoswap'),
   )
   if (ARKADE_ENABLED) {
-    registerWdkModule('@arkade-os/wdk', () => require('@arkade-os/wdk'))
     // The engine's VTXO delegation loads the SDK with a non-literal import(),
     // which Metro cannot bundle.
     registerWdkModule('@arkade-os/sdk', () => require('@arkade-os/sdk'))

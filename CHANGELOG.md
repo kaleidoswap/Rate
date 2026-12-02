@@ -43,6 +43,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   with `@kaleidorg/wallet-engine` 1.0.0-beta.102, `@arkade-os/sdk` 0.5.15 and
   `@arkade-os/swap` 0.1.17. Arkade Intents swaps fund with the SDK's `send`,
   and solver discovery also reads cards solvers publish over Nostr.
+- `@arkade-os/wdk` is removed: the wallet engine runs Arkade on
+  `@arkade-os/sdk` directly, so the app no longer bundles that package's own
+  Arkade SDK 0.4 and Boltz swap copies.
 
 ### Security
 - The wallet engine's module registry is sealed once the app has registered

@@ -121,12 +121,10 @@ config.resolver.extraNodeModules = {
 // normally. A subpath can't go through extraNodeModules (that maps a package root
 // and then appends the remainder), hence resolveRequest.
 const swapSdkStub = path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js');
-// Resolve Arkade Intents imports from the app root so wallets, contracts and
-// transactions share the same SDK class identities. The legacy WDK backend
-// keeps its own SDK copy because it targets a different API version.
+// Resolve Arkade SDK imports from the app root so wallets, contracts and
+// transactions share the same SDK class identities.
 const appOrigin = path.join(__dirname, 'package.json');
 const arkadeSdkRequest = /^@arkade-os\/sdk(\/.*)?$/;
-const keepsOwnArkadeSdk = /[\\/]node_modules[\\/]@arkade-os[\\/]wdk[\\/]/;
 const previousResolveRequest = config.resolver.resolveRequest;
 const resolveNext = (context, moduleName, platform) =>
   previousResolveRequest
@@ -137,7 +135,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     || (moduleName.startsWith('kaleidoswap/') && moduleName !== 'kaleidoswap/arkade')) {
     return { type: 'sourceFile', filePath: swapSdkStub };
   }
-  if (arkadeSdkRequest.test(moduleName) && !keepsOwnArkadeSdk.test(context.originModulePath)) {
+  if (arkadeSdkRequest.test(moduleName)) {
     return resolveNext({ ...context, originModulePath: appOrigin }, moduleName, platform);
   }
   const ub12 = /^@universal-bolt12\/(swap-market|universal-code)$/.exec(moduleName);
