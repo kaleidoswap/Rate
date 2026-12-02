@@ -58,7 +58,7 @@ jest.mock('../../store/storeProvider', () => ({
 }));
 jest.mock('../protocols/rgbL1WalletKey', () => ({ rgbL1WalletKey: () => 'owner' }));
 const mockAccount = { ownerKey: 'owner', network: 'signet' };
-jest.mock('../protocols/wdk', () => ({ isRgbConnecting: () => mockRgbConnecting }));
+jest.mock('../protocols/engine', () => ({ isRgbConnecting: () => mockRgbConnecting }));
 jest.mock('../protocols', () => ({
   rgbAccountIsOnDevice: () => true,
   protocolManager: { getAdapterIfAvailable: () => ({ account: mockAccount, isConnected: () => true }) },

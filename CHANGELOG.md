@@ -46,10 +46,18 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 - `@arkade-os/wdk` is removed: the wallet engine runs Arkade on
   `@arkade-os/sdk` directly, so the app no longer bundles that package's own
   Arkade SDK 0.4 and Boltz swap copies.
+- CI and release builds run Node 24 (Node 20 is end-of-life).
+- The unused 52 MB `rgb-lightning-node` binary and its build script are out of
+  the repository.
+- The QVAC worker bundle and addon manifest are no longer tracked: install and
+  prebuild generate them.
+- The Jest coverage floor is raised to the current coverage.
 
 ### Security
 - The wallet engine's module registry is sealed once the app has registered
   its protocol modules, so no later code can replace one.
+- Build tooling uses patched `glob` 14.0.7, `minimatch` 11.0.10 and `tar`
+  8.0.5 (four Dependabot alerts).
 - Expo's tooling uses the patched `node-forge` 1.4.3. The redundant direct
   Metro dependency was removed.
 - Android release builds omit two unused permissions and the Expo development

@@ -7,7 +7,7 @@ import { WebRgbApprover } from './WebRgbApprover';
 
 const mockState = { wallet: { activeWallet: { id: 7 }, isUnlocked: true } };
 jest.mock('../store/hooks', () => ({ useAppSelector: (select: (state: typeof mockState) => unknown) => select(mockState) }));
-jest.mock('../services/protocols/wdk', () => ({ isRgbConnecting: () => false, subscribeRgbConnecting: () => () => {} }));
+jest.mock('../services/protocols/engine', () => ({ isRgbConnecting: () => false, subscribeRgbConnecting: () => () => {} }));
 jest.mock('../localization/useAppLanguage', () => ({ useAppLanguage: () => ({ t: (text: string) => text }) }));
 
 function request(overrides: Partial<transport.WebRgbReview> = {}): transport.WebRgbReview {

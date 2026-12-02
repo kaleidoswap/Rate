@@ -117,7 +117,7 @@ export async function exportRgbBackupFile(
   }
 }
 
-/** Set while RGB on this phone is connected (./wdk.ts), cleared when it disconnects. */
+/** Set while RGB on this phone is connected (./engine.ts), cleared when it disconnects. */
 export function setRgbBackupContext(next: BackupContext | null): void {
   const changed = context?.mnemonic !== next?.mnemonic || context?.network !== next?.network;
   context = next;

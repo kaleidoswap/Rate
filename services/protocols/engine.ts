@@ -4,18 +4,13 @@ import { arkadeLifecycleConfig } from './arkadeLifecycleConfig';
 import { loadBarkHost, barkConnectionMatches, recordBarkConnection, clearBarkConnection, isBarkOff } from './barkPreferences'
 import { withPaymentProofs } from '../paymentProofs'
 /**
- * WDK Protocol Wiring — KaleidoSwap App
- * -------------------------------------
- * Parallel to ./index.ts (native adapters), this wires the WDK-backed adapters
- * (@kaleidorg/wallet-engine `*WdkAdapter`) into a ProtocolManager.
+ * Wallet engine wiring: registers every protocol adapter with the
+ * @kaleidorg/wallet-engine ProtocolManager and connects them.
  *
- * Two RN-specific concerns are handled here:
- *  1. Module loading: WDK adapters call `loadWdkModule()`, which we satisfy with a
+ *  1. Module loading: adapters call `loadWdkModule()`, satisfied here with a
  *     STATIC `require()` per package (Metro can't follow dynamic import of these).
- *     Each require is guarded so missing modules just disable that protocol.
+ *     A missing module disables only that protocol.
  *  2. Config shapes: builds each adapter's config from the wallet's NetworkConfig.
- *
- * This is the sole wallet engine on mobile (native adapters removed from ./index.ts).
  */
 
 import { MobileSparkAdapter } from './MobileSparkAdapter'
@@ -70,13 +65,12 @@ export function payOptionsFrom(networkConfigs: Array<{ type: string; enabled: bo
 }
 
 /**
- * Mobile rollout gates.
- * - Spark + RLN + the (pure-JS) swap module: no WASM, SDKs the app already ships — always on.
+ * Build-time protocol switches (EXPO_PUBLIC_*; on unless set to 0).
+ * - Spark, RLN and the swap module: always on.
  * - Arkade: ON by default. The engine's adapter runs @arkade-os/sdk directly, with
  *   SQLite VTXO repositories from ./arkadeStorage (in-memory when SQLite is
- *   unavailable). Lightning
- *   goes through Arkade Intents swaps (services/kaleidoPay/arkadeIntents.ts).
- *   Disable with EXPO_PUBLIC_WDK_ARKADE=0.
+ *   unavailable). Lightning goes through Arkade Intents swaps
+ *   (services/kaleidoPay/arkadeIntents.ts). Disable with EXPO_PUBLIC_WDK_ARKADE=0.
  * - Bark: ON by default. Second's Ark via the native `@secondts/bark-react-native`
  *   SDK (needs a dev build). Not a wallet NetworkType yet, so it connects from
  *   the saved wallet preference with ./bark.ts defaults. Disable with EXPO_PUBLIC_BARK=0.

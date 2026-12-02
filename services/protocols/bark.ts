@@ -2,7 +2,7 @@
  * Bark (Second's on-device Ark wallet) — KaleidoSwap App
  * ------------------------------------------------------
  * Host-side config for `BarkReactNativeAdapter` (@kaleidorg/wallet-engine
- * `adapters/bark-react-native`, registered in ./wdk.ts as BARK). The adapter owns
+ * `adapters/bark-react-native`, registered in ./engine.ts as BARK). The adapter owns
  * the wallet; the host owns what the engine leaves to it:
  *  - the app-private data directory (created here, one per seed + network);
  *  - deciding when to create a wallet vs. open an existing one;

@@ -44,7 +44,7 @@ jobs:
       - uses: pnpm/action-setup@v4
         with: { version: 10 }
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: pnpm }
+        with: { node-version: 24, cache: pnpm }
 
       # --frozen-lockfile fails the run if pnpm-lock.yaml drifts from
       # package.json (the release workflow installs the same way).
@@ -112,7 +112,7 @@ jobs:
       - uses: pnpm/action-setup@v4
         with: { version: 10 }
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: pnpm }
+        with: { node-version: 24, cache: pnpm }
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts

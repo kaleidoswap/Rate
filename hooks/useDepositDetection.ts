@@ -19,6 +19,7 @@ import { decode } from 'light-bolt11-decoder';
 import { readBarkOnchain, syncBarkForUpdates } from '../services/BarkService';
 import { findRgbReceive, refreshRgbTransfers } from '../services/rgbWallet';
 import { rgbReceiveStage } from '../utils/rgb-wallet';
+import { arkadeWalletOf } from '../services/protocols/arkadeWallet';
 
 export type DepositLayer = 'all' | 'onchain' | 'lightning' | 'rgb' | 'spark' | 'arkade' | 'bark';
 export type DepositDetectionStatus = 'watching' | 'pending' | 'confirmed' | 'claimed' | 'failed' | 'expired';
@@ -134,9 +135,10 @@ async function readMethodBalances(method: ReceiveMethod, signal: AbortSignal): P
   }
   if (method.protocol === 'ARKADE' && method.layer === 'onchain') {
     const adapter = getConnectedAdapter(method.protocol);
-    if (!adapter?.rawWallet) return null;
+    const wallet = arkadeWalletOf(adapter);
+    if (!wallet) return null;
     try {
-      const raw = await runReceiveOperation<any>('Arkade boarding', () => adapter.rawWallet.getBalance(), POLL_TIMEOUT_MS, signal);
+      const raw = await runReceiveOperation<any>('Arkade boarding', () => wallet.getBalance(), POLL_TIMEOUT_MS, signal);
       const b = arkadeBalance(raw);
       return { balance: b.available, _boardingPending: b.boardingUnconfirmed, _boardingReady: b.boardingConfirmed };
     } catch { return null; }
