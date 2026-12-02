@@ -16,7 +16,7 @@ import { registerKaleidoPayAccount } from './index';
 import type { AccountQuoteOption, Network, PayAccount, PaymentResult, Preview, Quote, Route } from './index';
 import { PaymentNotSentError } from './errors';
 import { ARKADE_INTENTS_SWAP_ID, createArkadeIntentsSwap } from './arkadeIntents';
-import type { ArkadeSwapStore } from '@kaleidorg/swap-sdk/arkade';
+import type { ArkadeSwapStore } from 'kaleidoswap/arkade';
 
 /** The ArkadeWdkAdapter surface used here. `arkInfo`, `arkSdk` and `rawWallet` are adapter internals. */
 export interface ArkadePayAdapter {

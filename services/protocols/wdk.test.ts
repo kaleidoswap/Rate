@@ -32,7 +32,7 @@ jest.mock('@kaleidorg/wallet-engine', () => ({
   networkTypeToProtocol: (t: string) => ({ spark: 'SPARK', arkade: 'ARKADE', rgb: 'RGB_LN' } as Record<string, string>)[t],
 }));
 jest.mock('@kaleidorg/wallet-engine/adapters/wdk', () => ({
-  registerWdkModule: jest.fn(), RlnWdkAdapter: jest.fn(), ArkadeWdkAdapter: jest.fn(), RgbLibWdkAdapter: jest.fn(),
+  registerWdkModule: jest.fn(), sealWdkModuleRegistry: jest.fn(), RlnWdkAdapter: jest.fn(), ArkadeWdkAdapter: jest.fn(), RgbLibWdkAdapter: jest.fn(),
 }));
 const mockFlashnetInit = jest.fn(() => new Promise<void>(() => { /* never settles */ }));
 jest.mock('@kaleidorg/wallet-engine/adapters/native', () => ({

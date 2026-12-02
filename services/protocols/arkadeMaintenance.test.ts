@@ -7,12 +7,12 @@ const mockManager = { getExpiringVtxos: jest.fn(), getRecoverableBalance: jest.f
 let mockWallet: any;
 jest.mock('./index', () => ({ protocolManager: { getAdapterIfAvailable: () => ({ isConnected: () => true, rawWallet: mockWallet, delegationEnabled: true, storagePersistent: true }) } }));
 jest.mock('@arkade-os/sdk', () => ({
-  hasTerminalSpend: (v: any) => !!(v.isSpent || v.spentBy || v.settledBy),
+  isVtxoSpent: (v: any) => !!(v.isSpent || v.spentBy || v.settledBy),
   ArkAddress: { decode: () => ({ hrp: 'ark', serverPubKey: new Uint8Array([1]) }) },
   toXOnlySignerHex: (s: string) => s, classifyContractSigner: () => ({ status: 'CURRENT' }),
   DelegateContractHandler: { deserializeParams: (p: any) => p },
 }));
-const coin = { txid: 'coin', vout: 0, value: 2000, virtualStatus: { state: 'settled', batchExpiry: Date.now() + 10000 } };
+const coin = { txid: 'coin', vout: 0, value: 2000, expiresAt: new Date(Date.now() + 10000) };
 beforeEach(() => {
   jest.clearAllMocks();
   void AsyncStorage.clear();

@@ -24,6 +24,7 @@ import { ProtocolManager, networkTypeToProtocol } from '@kaleidorg/wallet-engine
 // legacy client managers behind /adapters/native (protocol SDKs are now optional peers).
 import {
   registerWdkModule,
+  sealWdkModuleRegistry,
   RlnWdkAdapter,
   ArkadeWdkAdapter,
   RgbLibWdkAdapter,
@@ -103,6 +104,10 @@ function registerWdkModuleLoaders(): void {
   )
   if (ARKADE_ENABLED) {
     registerWdkModule('@arkade-os/wdk', () => require('@arkade-os/wdk'))
+    // The engine's VTXO delegation loads the SDK with a non-literal import(),
+    // which Metro cannot bundle.
+    registerWdkModule('@arkade-os/sdk', () => require('@arkade-os/sdk'))
+    registerWdkModule('kaleidoswap/arkade', () => require('kaleidoswap/arkade'))
   }
   // The engine's RGB_L1 adapter loads the WDK rgb module; on the phone that is native
   // rgb-lib behind the same surface (./rgbLibRn.ts), required only on connect.
@@ -123,6 +128,8 @@ let _wdkManager: ProtocolManager | null = null
 export function getWdkProtocolManager(): ProtocolManager {
   if (!_wdkManager) {
     registerWdkModuleLoaders()
+    // No module can be swapped in after boot, before a seed reaches it.
+    sealWdkModuleRegistry()
     _wdkManager = new ProtocolManager()
     const manager = _wdkManager
     // Every Lightning payment's preimage is kept for Activity, whichever screen paid.

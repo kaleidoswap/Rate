@@ -16,8 +16,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { decode as decodeBolt11Raw } from 'light-bolt11-decoder';
 import type {
   ArkadeIntentsVenue, ArkadeSwapPhase, ArkadeSwapRecord, ArkadeSwapStore, ReconcileReport,
-} from '@kaleidorg/swap-sdk/arkade';
-import type { InvoiceFacts, RfqTransport } from '@arkade-os/swap';
+} from 'kaleidoswap/arkade';
+import type { InvoiceFacts } from '@arkade-os/swap';
+import type { RfqTransport } from '@arkade-os/swap/protocol';
 import type { AccountQuoteOption, Network, PaymentResult, Preview, Quote, Route, SwapCapability } from './index';
 import { PaymentNotSentError } from './errors';
 
@@ -36,15 +37,15 @@ const INVOICE_MARGIN_S = 120;
 // only when an Arkade swap is actually quoted, paid or recovered.
 // ---------------------------------------------------------------------------
 interface IntentsModules {
-  venue: typeof import('@kaleidorg/swap-sdk/arkade');
-  swap: typeof import('@arkade-os/swap');
+  venue: typeof import('kaleidoswap/arkade');
+  protocol: typeof import('@arkade-os/swap/protocol');
   nostr: typeof import('@arkade-os/swap/nostr');
 }
 let modules: IntentsModules | null = null;
 function load(): IntentsModules {
   modules ??= {
-    venue: require('@kaleidorg/swap-sdk/arkade'),
-    swap: require('@arkade-os/swap'),
+    venue: require('kaleidoswap/arkade'),
+    protocol: require('@arkade-os/swap/protocol'),
     nostr: require('@arkade-os/swap/nostr'),
   };
   return modules;
@@ -234,7 +235,7 @@ function createProviderSource(opts: ProviderSourceOptions, accept: (m: IntentsMa
       return {
         id: KALEIDOSWAP_PROVIDER, name, detail: 'KaleidoSwap maker',
         market: { ...market, discovery_pubkey: discovery },
-        transport: () => load().swap.httpTransport(makerRoot, { fetchImpl }),
+        transport: () => load().protocol.httpTransport(makerRoot, { fetchImpl }),
       };
     } catch {
       return { id: KALEIDOSWAP_PROVIDER, name, unavailable: 'KaleidoSwap did not publish its fees, so no estimate is available.' };
@@ -242,13 +243,13 @@ function createProviderSource(opts: ProviderSourceOptions, accept: (m: IntentsMa
   }
 
   async function registryProviders(): Promise<IntentsProvider[]> {
-    const { swap, nostr } = load();
+    const { protocol, nostr } = load();
     // Official mainnet Lightning preview is deliberately absent from the registry.
     // Source: https://docs.arkadeos.com/intents/developer-preview#lightning-solver-card
     // Pinned 2026-10-13; review this signed card against the docs before releases.
     // Discovery validates its schema; binding RFQ terms remain checked before funding.
     const discoveryNetwork = registryNetwork(opts.arkNetwork(), network);
-    const markets = await swap.discoverMarkets({
+    const markets = await protocol.discoverMarkets({
       localCards: discoveryNetwork === 'bitcoin'
         ? [{ card: lightningPreviewCard, network: 'bitcoin', label: 'Arkade official Lightning preview' }]
         : [],
@@ -481,7 +482,7 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
       await AsyncStorage.setItem(attemptKey(attemptId), JSON.stringify(ref));
       checkFundingDeadline();
       // Funding is the acceptance. Past this point a failure may have moved funds: it is not "not sent".
-      const txid: string = await wallet.sendBitcoin({ address: prepared.address, amount: prepared.fundAmountSats });
+      const txid: string = await wallet.send({ address: prepared.address, amount: prepared.fundAmountSats });
       if (!txid) return { status: 'unknown', reference: prepared.record.id };
       await AsyncStorage.setItem(attemptKey(attemptId), JSON.stringify({ ...ref, fundingTxid: txid }));
       // A lost notify self-heals: reconcile finds the funded lockup from chain evidence.

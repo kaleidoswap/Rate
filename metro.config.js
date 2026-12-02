@@ -112,10 +112,10 @@ config.resolver.extraNodeModules = {
   '@kaleidorg/wdk-wallet-liquid': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
 };
 
-// @kaleidorg/swap-sdk: the ROOT entry is a Rust->wasm package (Boltz swaps), and
+// kaleidoswap (the swap SDK): the ROOT entry is a Rust->wasm package (Boltz swaps), and
 // wasm is exactly what the mobile build avoids, so it goes to the empty stub —
 // Metro bundles a single file and doesn't tree-shake wallet-engine's barrels, so
-// it still has to resolve. The '@kaleidorg/swap-sdk/arkade' subpath is pure JS
+// it still has to resolve. The 'kaleidoswap/arkade' subpath is pure JS
 // (the Arkade Intents venue over @arkade-os/swap) and is used by KaleidoPay's
 // Arkade -> Lightning swaps (services/kaleidoPay/arkadeIntents.ts), so it resolves
 // normally. A subpath can't go through extraNodeModules (that maps a package root
@@ -133,8 +133,8 @@ const resolveNext = (context, moduleName, platform) =>
     ? previousResolveRequest(context, moduleName, platform)
     : context.resolveRequest(context, moduleName, platform);
 config.resolver.resolveRequest = (context, moduleName, platform) => {
-  if (moduleName === '@kaleidorg/swap-sdk'
-    || (moduleName.startsWith('@kaleidorg/swap-sdk/') && moduleName !== '@kaleidorg/swap-sdk/arkade')) {
+  if (moduleName === 'kaleidoswap'
+    || (moduleName.startsWith('kaleidoswap/') && moduleName !== 'kaleidoswap/arkade')) {
     return { type: 'sourceFile', filePath: swapSdkStub };
   }
   if (arkadeSdkRequest.test(moduleName) && !keepsOwnArkadeSdk.test(context.originModulePath)) {

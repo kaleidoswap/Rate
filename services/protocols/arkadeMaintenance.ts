@@ -17,12 +17,13 @@ export interface ArkadeHealth {
 const acknowledged = new WeakMap<object, Set<string>>();
 const operations = new WeakMap<object, Promise<string>>();
 const expiry = (v: any): number | undefined => {
-  const value = v.expiresAt ? new Date(v.expiresAt).getTime() : v.virtualStatus?.batchExpiry;
+  const value = v.expiresAt ? new Date(v.expiresAt).getTime() : undefined;
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 };
+const coinState = (v: any) => v.isSwept ? 'swept' : v.isPreconfirmed ? 'preconfirmed' : 'settled';
 const id = (v: { txid: string; vout: number }) => `${v.txid}:${v.vout}`;
 const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-const unspent = (v: any) => !v.isUnrolled && !(require('@arkade-os/sdk') as typeof import('@arkade-os/sdk')).hasTerminalSpend(v);
+const unspent = (v: any) => !v.isUnrolled && !(require('@arkade-os/sdk') as typeof import('@arkade-os/sdk')).isVtxoSpent(v);
 function connected() {
   const adapter: any = protocolManager.getAdapterIfAvailable('ARKADE');
   if (!adapter?.isConnected()) throw new Error('Connect Arkade to check your funds.');
@@ -34,7 +35,7 @@ async function delegateContext(wallet: Wallet) {
   const info = await manager.getDelegateInfo();
   const sdk = require('@arkade-os/sdk') as typeof import('@arkade-os/sdk');
   const operator = await wallet.arkProvider.getInfo();
-  const address = sdk.ArkAddress.decode(info.delegateAddress ?? info.delegatorAddress!);
+  const address = sdk.ArkAddress.decode(info.delegateAddress);
   const expected = operator.network === 'bitcoin' ? 'ark' : 'tark';
   const signer = sdk.classifyContractSigner(sdk.toXOnlySignerHex(hex(address.serverPubKey)), operator);
   if (address.hrp !== expected || !['CURRENT', 'MIGRATABLE', 'DUE_NOW'].includes(signer.status)) throw new Error('The delegate belongs to a different or expired operator.');
@@ -62,7 +63,7 @@ async function collectHealth(): Promise<ArkadeHealth> {
     nextExpiry: expiries.length ? Math.min(...expiries) : undefined,
     enabled: adapter.delegationEnabled === true, endpoint: adapter.delegatorUrl,
     eligible: 0, verified: 0, persistent: adapter.storagePersistent === true,
-    coins: coins.map(v => ({ id: id(v), sats: v.value, state: v.virtualStatus?.state ?? 'unknown', expiry: expiry(v) })),
+    coins: coins.map(v => ({ id: id(v), sats: v.value, state: coinState(v), expiry: expiry(v) })),
   };
   if (health.enabled) {
     try {
