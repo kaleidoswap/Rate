@@ -11,6 +11,8 @@ module.exports = function (api) {
         // scripts. Forcing the plugin here adds require() before Metro exists.
         // Release bundles must not log wallet/payment details (keeps warn/error).
         ...(isProduction ? ['./scripts/babel-plugin-strip-console'] : []),
+        // Only the lucide icons in use ship (Metro doesn't tree-shake the barrel).
+        './scripts/babel-plugin-lucide-icons',
         'react-native-reanimated/plugin',
       ],
     };
