@@ -58,7 +58,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   its protocol modules, so no later code can replace one.
 - Build tooling uses patched `glob` 14.0.7, `minimatch` 11.0.10 and `tar`
   8.0.5 (four Dependabot alerts).
-- Expo's tooling uses the patched `node-forge` 1.4.3. The redundant direct
+- Dependencies use patched `ws` (6.2.7, 7.5.14, 8.23), `terser` 5.51 and
+  `cross-spawn` 7.1.
+- Expo's tooling uses the patched `node-forge` 1.4.4. The redundant direct
   Metro dependency was removed.
 - Android release builds omit two unused permissions and the Expo development
   URL scheme. The iOS map requests location only while the app is in use.
