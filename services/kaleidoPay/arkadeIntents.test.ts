@@ -68,6 +68,7 @@ import {
   claimArkadeLightningReceive, createArkadeLightningReceive, estimateLightningReceive,
   createArkadeIntentsSwap, createAsyncStorageArkadeSwapStore, estimateLightningSend, makerCorridorRoot,
   registryNetwork, resultOfPhase,
+  makerPartnerKey, withPartnerKey,
 } from './arkadeIntents';
 import type { Wallet } from '@arkade-os/sdk';
 import { createArkadeAccount } from './arkadePay';
@@ -443,4 +444,33 @@ test('a failed refund action does not assert that funds were returned', () => {
   expect(resultOfPhase('failed', 'rfq')).not.toHaveProperty('resolution');
   expect(resultOfPhase('refunded', 'refundtx')).toMatchObject({ status: 'failed', resolution: 'refunded', reference: 'refundtx' });
   expect(resultOfPhase('cancelled')).toMatchObject({ status: 'failed', detail: expect.stringContaining('without funding') });
+});
+
+describe('partner key on the KaleidoSwap maker', () => {
+  const root = 'https://maker.signet.kaleidoswap.com';
+
+  it('uses the build key only on the default signet maker', () => {
+    expect(makerPartnerKey(root, ' kld_test_x ')).toBe('kld_test_x');
+    expect(makerPartnerKey('https://maker.example', 'kld_test_x')).toBeUndefined();
+    expect(makerPartnerKey(null, 'kld_test_x')).toBeUndefined();
+    expect(makerPartnerKey(root, '')).toBeUndefined();
+    expect(makerPartnerKey(root, undefined)).toBeUndefined();
+  });
+
+  it('adds the key to requests for the maker and nothing else', async () => {
+    const seen: Array<{ url: string; auth: string | null }> = [];
+    const inner = (async (input: any, init?: any) => {
+      seen.push({ url: String(input), auth: new Headers(init?.headers).get('Authorization') });
+      return new Response('{}');
+    }) as typeof fetch;
+    const f = withPartnerKey(inner, root, 'kld_test_x');
+    await f(`${root}/v1/swap`, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+    await f('https://relay.example/v1/swap');
+    await f('https://maker.signet.kaleidoswap.com.evil/v1/swap');
+    expect(seen).toEqual([
+      { url: `${root}/v1/swap`, auth: 'Bearer kld_test_x' },
+      { url: 'https://relay.example/v1/swap', auth: null },
+      { url: 'https://maker.signet.kaleidoswap.com.evil/v1/swap', auth: null },
+    ]);
+  });
 });

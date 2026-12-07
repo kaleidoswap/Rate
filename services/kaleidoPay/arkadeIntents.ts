@@ -172,6 +172,26 @@ export function makerCorridorRoot(makerUrl: string | null | undefined): string |
   return /^https?:\/\/[^/\s]+$/i.test(url) ? url : null;
 }
 
+const SIGNET_MAKER_ROOT = 'https://maker.signet.kaleidoswap.com';
+
+/** The build's partner key (EXPO_PUBLIC_KALEIDOSWAP_PARTNER_KEY), sent only to the default signet maker. */
+export function makerPartnerKey(makerRoot: string | null, configured = process.env.EXPO_PUBLIC_KALEIDOSWAP_PARTNER_KEY): string | undefined {
+  const key = configured?.trim();
+  return key && makerRoot === SIGNET_MAKER_ROOT ? key : undefined;
+}
+
+/** `fetch` that attributes requests to `root` with the partner key; anything else passes through untouched. */
+export function withPartnerKey(fetchImpl: typeof fetch, root: string, key: string | undefined): typeof fetch {
+  if (!key) return fetchImpl;
+  return ((input: any, init?: any) => {
+    const url = typeof input === 'string' ? input : String(input?.url ?? input);
+    if (url !== root && !url.startsWith(`${root}/`)) return fetchImpl(input, init);
+    const headers = new Headers(init?.headers);
+    headers.set('Authorization', `Bearer ${key}`);
+    return fetchImpl(input, { ...(init ?? {}), headers });
+  }) as typeof fetch;
+}
+
 /** Solver-registry network name: the Ark server's own (`getInfo().network`) when known. */
 export function registryNetwork(arkNetwork: string | undefined, network: Network): string {
   if (arkNetwork && ['bitcoin', 'signet', 'mutinynet', 'regtest'].includes(arkNetwork)) return arkNetwork;
@@ -236,7 +256,7 @@ function createProviderSource(opts: ProviderSourceOptions, accept: (m: IntentsMa
       return {
         id: KALEIDOSWAP_PROVIDER, name, detail: 'KaleidoSwap maker',
         market: { ...market, discovery_pubkey: discovery },
-        transport: () => load().protocol.httpTransport(makerRoot, { fetchImpl }),
+        transport: () => load().protocol.httpTransport(makerRoot, { fetchImpl: withPartnerKey(fetchImpl, makerRoot, makerPartnerKey(makerRoot)) }),
       };
     } catch {
       return { id: KALEIDOSWAP_PROVIDER, name, unavailable: 'KaleidoSwap did not publish its fees, so no estimate is available.' };
