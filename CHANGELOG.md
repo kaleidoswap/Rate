@@ -52,6 +52,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 - The QVAC worker bundle and addon manifest are no longer tracked: install and
   prebuild generate them.
 - The Jest coverage floor is raised to the current coverage.
+- The JavaScript bundle is about 12% smaller. The Spark SDK, Arkade SDK and
+  Arkade swap packages and `nostr-tools` ship one build instead of both their
+  ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Security
 - The wallet engine's module registry is sealed once the app has registered

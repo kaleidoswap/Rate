@@ -125,12 +125,18 @@ const swapSdkStub = path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.
 // transactions share the same SDK class identities.
 const appOrigin = path.join(__dirname, 'package.json');
 const arkadeSdkRequest = /^@arkade-os\/sdk(\/.*)?$/;
+// Packages that ship both an ESM and a CJS build. Metro picks the `import` or
+// `require` export condition per call site, so ESM importers and require() callers
+// would each pull their own copy (two sets of classes, ~2.4 MB extra). Resolve them
+// as `require` from everywhere so one build ships.
+const dualBuildPackage = /^(@arkade-os\/(sdk|swap)|@buildonspark\/spark-sdk|nostr-tools)(\/.*)?$/;
 const previousResolveRequest = config.resolver.resolveRequest;
 const resolveNext = (context, moduleName, platform) =>
   previousResolveRequest
     ? previousResolveRequest(context, moduleName, platform)
     : context.resolveRequest(context, moduleName, platform);
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (dualBuildPackage.test(moduleName)) context = { ...context, isESMImport: false };
   if (moduleName === 'kaleidoswap'
     || (moduleName.startsWith('kaleidoswap/') && moduleName !== 'kaleidoswap/arkade')) {
     return { type: 'sourceFile', filePath: swapSdkStub };
