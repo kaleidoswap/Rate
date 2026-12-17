@@ -33,7 +33,7 @@ async function main() {
  const executor={run:async(s,p=[])=>{db.prepare(s).run(...p)},get:async(s,p=[])=>db.prepare(s).get(...p),all:async(s,p=[])=>db.prepare(s).all(...p)};
  const provider=new sdk.RestArkProvider(server);
  const info=await provider.getInfo(); if(info.network!=='mutinynet')throw Error('Refusing non-Mutinynet server');
- const wallet=await sdk.Wallet.create({identity:sdk.SingleKey.fromPrivateKey(fs.readFileSync(secretFile)),arkProvider:provider,indexerProvider:new sdk.RestIndexerProvider(server),onchainProvider:new sdk.EsploraProvider('https://esplora.signet.kaleidoswap.com'),storage:{walletRepository:new repos.SQLiteWalletRepository(executor),contractRepository:new repos.SQLiteContractRepository(executor)}});
+ const wallet=await sdk.Wallet.create({identity:sdk.SingleKey.fromPrivateKey(fs.readFileSync(secretFile)),arkProvider:provider,indexerProvider:new sdk.RestIndexerProvider(server),onchainProvider:new sdk.EsploraProvider('https://esplora.mutinynet.kaleidoswap.com'),storage:{walletRepository:new repos.SQLiteWalletRepository(executor),contractRepository:new repos.SQLiteContractRepository(executor)}});
  const store=intents.createAsyncStorageArkadeSwapStore();
  const receiptFile=path.join(dir,mode.endsWith('-funded')?'receive-funded.json':'receive.json');
  emit('wallet',{address:await wallet.getAddress(),boardingAddress:await wallet.getBoardingAddress(),balance:await wallet.getBalance(),network:info.network});

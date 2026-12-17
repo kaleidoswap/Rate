@@ -11,7 +11,7 @@ func emit(_ event: String, _ fields: [String: Any] = [:]) {
     print(String(data: data, encoding: .utf8)!)
     fflush(stdout)
 }
-let indexer = "https://esplora.signet.kaleidoswap.com"
+let indexer = "https://esplora.mutinynet.kaleidoswap.com"
 let proxy = "rpcs://proxy.iriswallet.com/0.2/json-rpc"
 
 @main struct Probe {

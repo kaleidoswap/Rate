@@ -110,7 +110,7 @@ const DEFAULTS: Record<RgbL1Network, RgbL1Host> = {
   mutinynet: {
     network: 'mutinynet',
     // KaleidoSwap's Esplora for Mutinynet (KaleidoSwap's signet).
-    indexerUrl: process.env.EXPO_PUBLIC_RGB_L1_INDEXER_URL || 'https://esplora.signet.kaleidoswap.com',
+    indexerUrl: process.env.EXPO_PUBLIC_RGB_L1_INDEXER_URL || 'https://esplora.mutinynet.kaleidoswap.com',
     transportEndpoint: rgbProxyEndpoint(process.env.EXPO_PUBLIC_RGB_L1_PROXY_ENDPOINT),
   },
 }
@@ -126,6 +126,11 @@ export async function loadRgbL1Host(mnemonic: string, network: RgbL1Network): Pr
   const saved = await DatabaseService.getInstance().getSetting(endpointsKey(mnemonic, network))
   let custom: Partial<RgbL1Host> = {}
   try { custom = saved ? JSON.parse(saved) : {} } catch { /* a bad value falls back to the defaults */ }
+  // The former Mutinynet default may be stored alongside a custom proxy.
+  if (network === 'mutinynet' && typeof custom.indexerUrl === 'string' &&
+    /^https:\/\/esplora\.signet\.kaleidoswap\.com\/*$/i.test(custom.indexerUrl.trim())) {
+    delete custom.indexerUrl
+  }
   return {
     ...DEFAULTS[network],
     ...(custom.indexerUrl ? { indexerUrl: custom.indexerUrl } : {}),

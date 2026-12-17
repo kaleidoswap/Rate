@@ -7,15 +7,20 @@ export interface MakerRoute {
   action?: 'send-arkade' | 'receive-arkade'; reason?: string;
 }
 export interface MakerCatalog { url: string; network: Network; routes: MakerRoute[]; checkedAt: number; halted: boolean }
-const DEFAULT_MAKER = 'https://maker.signet.kaleidoswap.com';
+const MUTINYNET_MAKERS = new Set([
+  'https://maker.signet.kaleidoswap.com',
+  'https://beta.signet.kaleidoswap.com',
+  'https://maker-next.mutinynet.kaleidoswap.com',
+  'https://maker-beta.mutinynet.kaleidoswap.com',
+]);
 export function makerRoot(value: string): string {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Use an HTTPS maker URL without credentials.');
   return url.href.replace(/\/v2\/?$/, '').replace(/\/$/, '');
 }
 export function makerNetworkMatches(url: string, advertised: unknown, network: Network): boolean {
-  // This host runs custom signet (Mutinynet), not public Signet or Testnet.
-  if (makerRoot(url) === DEFAULT_MAKER) return network === 'mutinynet' && advertised === 'signet';
+  // Both deployments advertise signet and settle on Mutinynet.
+  if (MUTINYNET_MAKERS.has(makerRoot(url))) return network === 'mutinynet' && advertised === 'signet';
   return advertised === network || (network === 'mainnet' && advertised === 'bitcoin');
 }
 const integer = (n: unknown): n is number => Number.isSafeInteger(n) && Number(n) > 0;

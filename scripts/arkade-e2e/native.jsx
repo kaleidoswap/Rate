@@ -25,7 +25,7 @@ async function run(){
  const storage=buildArkadeStorage({network:'mutinynet',accountIndex:99001});if(!storage)throw Error('Native SQLite unavailable');
  const sdk=require('@arkade-os/sdk');
  const provider=new sdk.RestArkProvider(server);const info=await provider.getInfo();if(info.network!=='mutinynet')throw Error('Wrong network');
- const wallet=await sdk.Wallet.create({identity:sdk.SingleKey.fromPrivateKey(Buffer.from(key,'hex')),arkProvider:provider,indexerProvider:new sdk.RestIndexerProvider(server),onchainProvider:new sdk.EsploraProvider('https://esplora.signet.kaleidoswap.com'),storage});
+ const wallet=await sdk.Wallet.create({identity:sdk.SingleKey.fromPrivateKey(Buffer.from(key,'hex')),arkProvider:provider,indexerProvider:new sdk.RestIndexerProvider(server),onchainProvider:new sdk.EsploraProvider('https://esplora.mutinynet.kaleidoswap.com'),storage});
  const address=await wallet.getAddress();const previous=await AsyncStorage.getItem('rate.qa.arkade.address');if(previous&&previous!==address)throw Error('Identity changed on restart');await AsyncStorage.setItem('rate.qa.arkade.address',address);
  await emit('wallet-ready',{restored,address,balance:await wallet.getBalance()});
  const catalog=await loadMakerCatalog(maker,'mutinynet');await emit('catalogue',{routes:catalog.routes.length});
