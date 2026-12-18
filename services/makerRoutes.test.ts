@@ -16,6 +16,15 @@ test.each(['signet', 'testnet', 'mainnet'] as const)('never treats %s as Mutinyn
   expect(makerNetworkMatches(url, 'signet', network)).toBe(false);
   expect(() => parseMakerCatalog(url, network, info, books(), null)).toThrow('different networks');
 });
+test.each(['maker.signet', 'beta.signet', 'maker-next.mutinynet', 'maker-beta.mutinynet'])(
+  'routes %s only to Mutinynet', host => {
+    const origin = `https://${host}.kaleidoswap.com`;
+    expect(makerNetworkMatches(origin + '/v2/', 'signet', 'mutinynet')).toBe(true);
+    expect(makerNetworkMatches(origin, 'signet', 'signet')).toBe(false);
+    expect(makerNetworkMatches(origin, 'bitcoin', 'mainnet')).toBe(false);
+    expect(makerNetworkMatches(origin + '.invalid', 'signet', 'mutinynet')).toBe(false);
+  },
+);
 test('halted or invalid maker data fails closed', () => {
   expect(parseMakerCatalog(url, 'mutinynet', { ...info, halted: true }, books(), { markets: [market] }).routes.every(r => !r.action)).toBe(true);
   expect(() => parseMakerCatalog(url, 'mutinynet', { network: 'signet' }, books(), null)).toThrow('availability');
