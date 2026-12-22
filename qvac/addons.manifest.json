@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "bundleId": "f305284ada36ff6f85c1c1a840cf4db6443e575603a027065e75a3027631b115",
+  "bundleId": "dda2541db4b401f13fc48b5305a6d75e2065da6d888426a2640f73794e87e576",
   "addons": [
     "@qvac/asr-ggml",
     "@qvac/fabric",

@@ -55,6 +55,7 @@ test('actions open Receive and Send for this asset', () => {
   fireEvent.press(screen.getByLabelText('Receive USDT'));
   expect(navigation.navigate).toHaveBeenCalledWith('Receive', {
     selectedAsset: { asset_id: usdt.asset_id, ticker: 'USDT', name: 'Tether USD', isRGB: true, protocol: 'RGB' },
+    prefilledAssetTicker: 'USDT',
   });
   fireEvent.press(screen.getByLabelText('Send USDT'));
   expect(navigation.navigate).toHaveBeenCalledWith('Send', expect.anything());

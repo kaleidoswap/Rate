@@ -1,7 +1,7 @@
 import ExpoModulesCore
 import Foundation
 
-let rgbLibVersion = "0.3.0-beta.7-upstream-dev-bfa.8-bfa"
+let rgbLibVersion = "0.3.0-beta.9"
 
 struct NotOnline: Error {}
 
@@ -83,7 +83,7 @@ func settle(_ promise: Promise, _ body: () throws -> Any?) {
   }
 }
 
-/// UTEXO rgb-lib BFA bindings for the app. Every call takes a
+/// rgb-lib (RGB-Tools' official Swift bindings) for the app. Every call takes a
 /// plain object of arguments; wallet calls take the handle `openWallet` returned
 /// first and run on that wallet's own queue (see Session).
 public class KaleidoRgbModule: Module {
@@ -154,19 +154,6 @@ public class KaleidoRgbModule: Module {
       }
     }
 
-    AsyncFunction("restoreBackupForWallet") { (args: [String: Any], promise: Promise) in
-      self.onFiles(promise) {
-        let a = Args(args)
-        try DataDirs.restoreBackupForWallet(
-          path: a.string("backupPath"), password: a.string("password"), subdir: a.stringOrNil("subdir"),
-          fingerprint: a.string("masterFingerprint"), network: Mappers.network(a.string("network")),
-          vanillaXpub: a.string("accountXpubVanilla"), coloredXpub: a.string("accountXpubColored"),
-          witnessVersion: Mappers.witnessVersion(a.stringOrNil("witnessVersion"))
-        )
-        return nil
-      }
-    }
-
     AsyncFunction("openWallet") { (args: [String: Any], promise: Promise) in
       self.onFiles(promise) {
         let a = Args(args)
@@ -191,7 +178,9 @@ public class KaleidoRgbModule: Module {
           databaseType: .sqlite,
           maxAllocationsPerUtxo: try a.u32("maxAllocationsPerUtxo"),
           supportedSchemas: try a.strings("supportedSchemas").map { try Mappers.schema($0) },
-          allowRecklessSchemas: false
+          allowRecklessSchemas: a.bool("allowRecklessSchemas", false),
+          addressReuseVanilla: a.bool("addressReuseVanilla", false),
+          addressReuseColoredAuto: a.bool("addressReuseColoredAuto", false)
         )
         return self.sessions.add(try Wallet(walletData: data, keys: keys), walletKey: walletKey)
       }
@@ -212,7 +201,14 @@ public class KaleidoRgbModule: Module {
     }
 
     walletOp("goOnline") { s, a in
-      s.online = try s.wallet.goOnline(onlineOptions: Mappers.onlineOptions(a))
+      s.online = try s.wallet.goOnline(onlineOptions: OnlineOptions(
+        indexerConfig: Mappers.indexerConfig(try a.string("indexerUrl")),
+        skipConsistencyCheck: a.bool("skipConsistencyCheck", false),
+        vanillaSyncLookback: try a.u32("vanillaSyncLookback"),
+        failedWitnessReceiveGraceSecs: try a.u32OrNil("failedWitnessReceiveGraceSecs") ?? 0,
+        proxyAuthKeys: [:],
+        evmChains: [:]
+      ))
       return nil
     }
     walletOp("getBtcBalance") { s, a in Mappers.js(try s.wallet.getBtcBalance(online: s.online, skipSync: a.bool("skipSync", false))) }
@@ -234,10 +230,12 @@ public class KaleidoRgbModule: Module {
         online: s.online,
         assetId: a.stringOrNil("assetId"),
         assignment: try Mappers.assignment(try a.obj("assignment")),
+        receiveAmountPolicy: .whatever,
         expirationTimestamp: try a.u64("expirationTimestamp"),
         transportEndpoints: try a.strings("transportEndpoints"),
         minConfirmations: try a.u8("minConfirmations"),
-        encryption: try Mappers.encryption(a.stringOrNil("encryption"))
+        encryption: nil,
+        quota: nil
       ))
     }
     walletOp("witnessReceive") { s, a in
@@ -245,10 +243,13 @@ public class KaleidoRgbModule: Module {
         online: s.online,
         assetId: a.stringOrNil("assetId"),
         assignment: try Mappers.assignment(try a.obj("assignment")),
+        receiveAmountPolicy: .whatever,
         expirationTimestamp: try a.u64("expirationTimestamp"),
         transportEndpoints: try a.strings("transportEndpoints"),
         minConfirmations: try a.u8("minConfirmations"),
-        encryption: try Mappers.encryption(a.stringOrNil("encryption"))
+        encryption: nil,
+        quota: nil,
+        address: a.stringOrNil("address")
       ))
     }
     walletOp("send") { s, a in
@@ -271,7 +272,7 @@ public class KaleidoRgbModule: Module {
     walletOp("drainTo") { s, a in try s.wallet.drainTo(online: try s.requireOnline(), address: try a.string("address"), feeRate: try a.u64("feeRate")) }
     walletOp("listTransactions") { s, a in try s.wallet.listTransactions(online: s.online, skipSync: a.bool("skipSync", false)).map { Mappers.js($0) } }
     walletOp("listTransfers") { s, a in
-      let filter = a.stringOrNil("assetId").map { AssetFilter.id(assetId: $0) } ?? .anyOrNone
+      let filter: AssetFilter = a.stringOrNil("assetId").map { .id(assetId: $0) } ?? .anyOrNone
       return try s.wallet.listTransfers(assetFilter: filter, scope: .all).map { Mappers.js($0) }
     }
     walletOp("listUnspents") { s, a in
@@ -279,36 +280,6 @@ public class KaleidoRgbModule: Module {
     }
     walletOp("createUtxos") { s, a in
       Int(try s.wallet.createUtxos(online: try s.requireOnline(), upTo: a.bool("upTo", true), num: try a.u8OrNil("num"), size: try a.u32OrNil("size"), feeRate: try a.u64("feeRate"), skipSync: a.bool("skipSync", false)))
-    }
-    walletOp("checkedMint") { s, a in
-      guard let mint = try s.wallet.getReceivedMint(recipientId: try a.string("recipientId")) else { return nil }
-      guard let path = a.stringOrNil("consignmentPath") else { throw InvalidArgument(description: "Missing mint consignment") }
-      let proof = try inspectConsignment(consignmentPath: path, bundleFilter: .terminals)
-      let matches = proof.isTransfer && proof.witnesses.contains { witness in
-        witness.operations.contains { operation in
-          operation.assetId == proof.assetId && operation.transitions.contains { $0.opid == mint.opid && $0.type == .mint }
-        }
-      }
-      guard matches else { throw InvalidArgument(description: "Mint does not match the received consignment") }
-      return ["assetId": proof.assetId, "opid": mint.opid, "lockId": mint.lockId,
-              "amount": String(mint.amount), "beforeBlock": String(mint.beforeBlock),
-              "evmChainId": String(mint.evmChainId), "bridgeContract": mint.bridgeContract]
-    }
-    walletOp("previewCreateUtxos") { s, a in
-      // Dry-run does not reserve spending inputs while the owner reviews the exact transaction.
-      let psbt = try s.wallet.createUtxosBegin(online: try s.requireOnline(), upTo: false, num: try a.u8("num"), size: try a.u32("size"), feeRate: try a.u64("feeRate"), skipSync: false, dryRun: true)
-      let tx = try s.wallet.inspectPsbt(psbt: psbt)
-      let outputs: [[String: Any]] = try tx.outputs.map { output in
-        guard output.isMine, let address = output.address else {
-          throw InvalidArgument(description: "Unexpected destination for a colorable output")
-        }
-        return ["address": address, "amountSat": Double(output.amountSat)]
-      }
-      return ["psbt": psbt, "feeSat": Double(tx.feeSat), "outputs": outputs] as [String: Any]
-    }
-    walletOp("finishCreateUtxos") { s, a in
-      let signed = try s.wallet.signPsbt(unsignedPsbt: try a.string("psbt"))
-      return Int(try s.wallet.createUtxosEnd(online: try s.requireOnline(), signedPsbt: signed))
     }
     walletOp("failTransfers") { s, a in
       try s.wallet.failTransfers(online: try s.requireOnline(), batchTransferIdx: a.i32OrNil("batchTransferIdx"), noAssetOnly: a.bool("noAssetOnly", false), skipSync: a.bool("skipSync", false))
@@ -326,29 +297,15 @@ public class KaleidoRgbModule: Module {
     }
     walletOp("issueAssetIfa") { s, a in
       Mappers.js(try s.wallet.issueAssetIfa(
-        ticker: try a.string("ticker"),
+        ticker: a.stringOrNil("ticker"),
         name: try a.string("name"),
         precision: try a.u8("precision"),
         amounts: try a.u64s("amounts"),
         inflationAmounts: try a.u64s("inflationAmounts"),
         rejectListUrl: a.stringOrNil("rejectListUrl"),
-        linkRight: false,
-        linkedFromContract: nil,
-        skipContractChecks: false
-      ))
-    }
-    walletOp("issueAssetBfa") { s, a in
-      Mappers.js(try s.wallet.issueAssetBfa(
-        ticker: try a.string("ticker"),
-        name: try a.string("name"),
-        precision: try a.u8("precision"),
-        mintRights: try a.u8("mintRights"),
-        chainId: try a.u64("chainId"),
-        contractAddress: try a.string("contractAddress"),
-        rejectListAddress: a.stringOrNil("rejectListAddress"),
         linkRight: a.bool("linkRight", false),
         linkedFromContract: a.stringOrNil("linkedFromContract"),
-        skipContractChecks: false
+        skipContractChecks: a.bool("skipContractChecks", false)
       ))
     }
     walletOp("inflate") { s, a in

@@ -100,6 +100,14 @@ enum Mappers {
     }
   }
 
+  static func indexerConfig(_ url: String) -> IndexerConfig {
+    let lower = url.lowercased()
+    if lower.hasPrefix("ssl://") || lower.hasPrefix("tcp://") {
+      return .electrum(url: url)
+    }
+    return .esplora(url: url)
+  }
+
   static func schema(_ value: String) throws -> AssetSchema {
     switch value {
     case "NIA": return .nia
@@ -157,61 +165,8 @@ enum Mappers {
       assignment: try assignment(try r.obj("assignment")),
       transportEndpoints: try r.strings("transportEndpoints"),
       publicKey: r.stringOrNil("publicKey"),
-      encryption: try encryption(r.stringOrNil("encryption")) ?? .unsupported,
+      encryption: .optional,
       expirationTimestamp: try r.u64OrNil("expirationTimestamp")
-    )
-  }
-
-  static func encryption(_ value: String?) throws -> Encryption? {
-    switch value {
-    case nil: return nil
-    case "REQUIRED": return .required
-    case "UNSUPPORTED": return .unsupported
-    case "OPTIONAL": return .optional
-    default: throw InvalidArgument(description: "Unknown encryption setting")
-    }
-  }
-
-  static func encryptionName(_ value: Encryption) -> String {
-    switch value {
-    case .required: return "REQUIRED"
-    case .unsupported: return "UNSUPPORTED"
-    case .optional: return "OPTIONAL"
-    }
-  }
-
-  static func onlineOptions(_ a: Args) throws -> OnlineOptions {
-    let indexerUrl = try a.string("indexerUrl")
-    let scheme = URLComponents(string: indexerUrl)?.scheme?.lowercased()
-    let indexerConfig: IndexerConfig = scheme == "http" || scheme == "https"
-      ? .esplora(url: indexerUrl)
-      : .electrum(url: indexerUrl)
-    var evmChains: [UInt64: EvmChain] = [:]
-    if a.has("evmChains") {
-      for (key, value) in try a.raw("evmChains") {
-        guard let chainId = UInt64(key), let chain = value as? [String: Any] else {
-          throw InvalidArgument(description: "Invalid EVM chain configuration")
-        }
-        let config = Args(chain)
-        evmChains[chainId] = try EvmChain(
-          rpcUrl: config.string("rpcUrl"),
-          minMintLockBlocks: config.u64("minMintLockBlocks"),
-          maxMintLockBlocks: config.u64("maxMintLockBlocks")
-        )
-      }
-    }
-
-    let proxyAuthKeys = a.has("proxyAuthKeys") ? try a.raw("proxyAuthKeys") : [:]
-    guard let keys = proxyAuthKeys as? [String: String] else {
-      throw InvalidArgument(description: "proxyAuthKeys must contain string values")
-    }
-    return OnlineOptions(
-      indexerConfig: indexerConfig,
-      skipConsistencyCheck: a.bool("skipConsistencyCheck", false),
-      vanillaSyncLookback: try a.u32("vanillaSyncLookback"),
-      failedWitnessReceiveGraceSecs: try a.u32OrNil("failedWitnessReceiveGraceSecs") ?? 604_800,
-      proxyAuthKeys: keys,
-      evmChains: evmChains
     )
   }
 
@@ -320,19 +275,27 @@ enum Mappers {
     ]
   }
 
+  private static func rejectListUrl(_ info: RgbRejectListInfo?) -> String? {
+    guard let info = info else { return nil }
+    switch info {
+    case .url(let url): return url
+    case .evm(let contract): return contract.contractAddress
+    }
+  }
+
   static func js(_ a: AssetIfa) -> [String: Any?] {
     return [
       "assetId": a.assetId, "ticker": a.ticker, "name": a.name, "details": a.details, "precision": Int(a.precision),
       "initialSupply": Double(a.initialSupply), "maxSupply": Double(a.maxSupply), "knownCirculatingSupply": Double(a.knownCirculatingSupply),
-      "timestamp": Double(a.timestamp), "addedAt": Double(a.addedAt), "balance": js(a.balance), "media": js(a.media), "rejectListUrl": a.rejectListUrl,
+      "timestamp": Double(a.timestamp), "addedAt": Double(a.addedAt), "balance": js(a.balance), "media": js(a.media), "rejectListUrl": rejectListUrl(a.rejectList),
     ]
   }
 
   static func js(_ a: AssetBfa) -> [String: Any?] {
     return [
       "assetId": a.assetId, "ticker": a.ticker, "name": a.name, "details": a.details, "precision": Int(a.precision),
-      "knownCirculatingSupply": Double(a.knownCirculatingSupply), "timestamp": Double(a.timestamp),
-      "addedAt": Double(a.addedAt), "balance": js(a.balance), "media": js(a.media), "rejectListUrl": a.rejectListUrl,
+      "knownCirculatingSupply": Double(a.knownCirculatingSupply), "timestamp": Double(a.timestamp), "addedAt": Double(a.addedAt),
+      "balance": js(a.balance), "media": js(a.media), "rejectListUrl": rejectListUrl(a.rejectList),
     ]
   }
 
@@ -350,16 +313,12 @@ enum Mappers {
     return [
       "assetSchema": schemaName(m.assetSchema), "initialSupply": Double(m.initialSupply), "maxSupply": Double(m.maxSupply),
       "knownCirculatingSupply": Double(m.knownCirculatingSupply), "timestamp": Double(m.timestamp), "name": m.name,
-      "precision": Int(m.precision), "ticker": m.ticker, "details": m.details, "token": js(m.token), "rejectListUrl": m.rejectListUrl,
-      "linkedFromContract": m.linkedFromContract, "linkedToContract": m.linkedToContract,
+      "precision": Int(m.precision), "ticker": m.ticker, "details": m.details, "token": js(m.token), "rejectListUrl": rejectListUrl(m.rejectList),
     ]
   }
 
   static func js(_ r: ReceiveData) -> [String: Any?] {
-    return [
-      "invoice": r.invoice, "recipientId": r.recipientId, "expirationTimestamp": Double(r.expirationTimestamp),
-      "batchTransferIdx": Int(r.batchTransferIdx), "publicKey": r.publicKey,
-    ]
+    return ["invoice": r.invoice, "recipientId": r.recipientId, "expirationTimestamp": Double(r.expirationTimestamp), "batchTransferIdx": Int(r.batchTransferIdx)]
   }
 
   static func js(_ r: OperationResult) -> [String: Any?] {
@@ -371,7 +330,7 @@ enum Mappers {
       "recipientId": i.recipientId, "assetSchema": i.assetSchema.map { schemaName($0) }, "assetId": i.assetId,
       "assignment": js(i.assignment), "assignmentName": i.assignmentName, "network": networkName(i.network),
       "expirationTimestamp": i.expirationTimestamp.map { Double($0) }, "transportEndpoints": i.transportEndpoints,
-      "publicKey": i.publicKey, "encryption": encryptionName(i.encryption), "unknownQueryParams": i.unknownQueryParams,
+      "unknownQueryParams": i.unknownQueryParams,
     ]
   }
 
@@ -428,9 +387,9 @@ enum Mappers {
       "idx": Int(t.idx), "batchTransferIdx": Int(t.batchTransferIdx), "createdAt": Double(t.createdAt), "updatedAt": Double(t.updatedAt),
       "status": name(t.status), "requestedAssignment": t.requestedAssignment.map { js($0) },
       "assignments": t.assignments.map { js($0) }, "kind": name(t.kind), "txid": t.txid, "recipientId": t.recipientId,
-      "receiveUtxo": js(t.receiveUtxo), "changeUtxo": js(t.changeUtxos.first), "changeUtxos": t.changeUtxos.compactMap { js($0) }, "expirationTimestamp": t.expirationTimestamp.map { Double($0) },
+      "receiveUtxo": js(t.receiveUtxo), "changeUtxo": js(t.changeUtxos.first), "changeUtxos": t.changeUtxos.map { js($0) }, "expirationTimestamp": t.expirationTimestamp.map { Double($0) },
       "transportEndpoints": t.transportEndpoints.map { ["endpoint": $0.endpoint, "transportType": "JSON_RPC", "used": $0.used] as [String: Any?] },
-      "senderTransportEndpoint": t.senderTransportEndpoint, "invoiceString": t.invoiceString, "consignmentPath": t.consignmentPath, "psbtPath": t.psbtPath,
+      "invoiceString": t.invoiceString, "consignmentPath": t.consignmentPath, "psbtPath": t.psbtPath,
     ]
   }
 

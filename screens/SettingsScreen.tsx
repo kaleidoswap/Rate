@@ -1,4 +1,5 @@
 import { useAppLanguage } from '../localization/useAppLanguage';
+import { LANGUAGE_LABELS, LANGUAGE_OPTIONS, type AppLanguage } from '../localization/language';
 import { AccountSettings } from '../components/AccountSettings';
 import { BARK_ENABLED } from '../services/protocols/bark';
 import { loadRgbL1Network, rgbL1HomeNetwork, RGB_L1_ENABLED, RGB_L1_NETWORK_LABEL, type RgbL1Network } from '../services/protocols/rgbL1';
@@ -182,7 +183,7 @@ export default function SettingsScreen({ navigation }: Props) {
     { page: 'connections', terms: 'browser connection passkey phone rgb' },
     { page: 'security', terms: APP_LOCK_TERMS },
     { page: 'security', terms: BACKUP_TERMS },
-    { page: 'preferences', terms: 'preferences bitcoin balance unit sats satoshis btc denomination sound sounds payment currency fiat notifications language lingua italiano english crash reports bugs privacy' },
+    { page: 'preferences', terms: 'preferences bitcoin balance unit sats satoshis btc denomination sound sounds payment currency fiat notifications language lingua italiano english espanol francais deutsch portugues crash reports bugs privacy' },
     { page: 'preferences', terms: 'display detail mode lite advanced simple view interface' },
     { page: null, terms: ACCOUNT_TERMS },
     ...(feature.lsp ? [{ page: 'advanced', terms: WALLET_TOOL_TERMS }] : []),
@@ -340,7 +341,7 @@ export default function SettingsScreen({ navigation }: Props) {
   // TestFlight users can opt in here. The held onboarding feature keeps their
   // default wallet Spark-only and leaves any saved RGB selection in place.
   const allowNewPhoneSetup = feature.rgbOnDevice || (CHANNEL === 'beta' && RGB_L1_ENABLED);
-  const showRgbDataBackup = (RGB_L1_ENABLED && CHANNEL !== 'store') || hasSavedRgbData || !!protoNetworks.rgbL1
+  const showRgbDataBackup = allowNewPhoneSetup || !!protoNetworks.rgbL1
     || !!protocolManager.getAdapterIfAvailable('RGB_L1')?.isConnected();
   const refreshProtocolStatus = useCallback(() => {
     setProtocolStatus({
@@ -664,14 +665,17 @@ export default function SettingsScreen({ navigation }: Props) {
   // Keep existing wallets reachable even when their Labs feature is off.
   const visibleAccounts = availableAccounts.filter(proto =>
     proto === 'SPARK' || accountEnabled[proto] || protocolStatus[proto]
-    || (proto === 'ARKADE' ? feature.arkade : proto === 'BARK' ? feature.bark : allowNewPhoneSetup || feature.rgbNode || hasSavedRgbData));
+    || (proto === 'ARKADE' ? feature.arkade : proto === 'BARK' ? feature.bark : feature.rgbOnDevice || feature.rgbNode || hasSavedRgbData));
   const accountColors = { RGB: theme.colors.primary[500], SPARK: theme.colors.networks.spark, ARKADE: theme.colors.networks.arkade, BARK: protocolColor('BARK') };
   const accountIcon = (proto: SettingsAccount, size: number) => proto === 'RGB' && rgbNodeConnected()
     ? <RgbNodeIcon size={size} /> : <NetworkIcon network={proto} size={size} color={accountColors[proto]} />;
 
+  const canGoBack = !!(account || page || (typeof navigation.canGoBack === 'function' ? navigation.canGoBack() : true));
+  const isAdvancedMode = disclosureLevel !== 'lite';
+
   return (
     <View style={styles.container}>
-      <MainHeader title={accountView === 'rgb-backup' ? t('RGB data backup') : account ? ACCOUNT_NAMES[account] : t(query ? 'Search settings' : page ? titles[page] : 'Settings')} onBack={goBack} />
+      <MainHeader title={accountView === 'rgb-backup' ? t('RGB data backup') : account ? ACCOUNT_NAMES[account] : t(query ? 'Search settings' : page ? titles[page] : 'Settings')} onBack={canGoBack ? goBack : undefined} />
       <ScrollView key={account ?? page ?? 'home'} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
 
         {!account && !page && <Input
@@ -686,6 +690,55 @@ export default function SettingsScreen({ navigation }: Props) {
           rightIcon={settingsQuery ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSettingsQuery('')} style={styles.clearSearch}><Ionicons name="close-circle" size={20} color={theme.colors.text.tertiary} /></TouchableOpacity> : undefined}
         />}
 
+        {atHome && isAdvancedMode && visibleAccounts.length > 0 && (
+          <>
+            <SectionLabel>Accounts</SectionLabel>
+            <View style={styles.quickAccountGrid}>
+              {visibleAccounts.map(proto => {
+                const connected = protocolStatus[proto];
+                const connecting = protocolConnecting[proto] ?? false;
+                const error = protocolErrors[proto];
+                const network = proto === 'BARK' ? protoNetworks.bark ?? currentBarkHost()?.network : protoNetworks[PROTOCOL_TO_NETWORK_TYPE[proto]] ?? PROTOCOL_DEFAULT_NETWORK[PROTOCOL_TO_NETWORK_TYPE[proto]];
+                const networkLabel = proto === 'RGB' ? rgbNetwork()
+                  : network ? (proto === 'BARK' && network === 'signet' ? 'Signet' : NETWORK_LABEL[network as ProtocolNetwork] ?? network) : null;
+                const failed = !!error && !error.startsWith('skipped');
+                const status = connecting ? 'Connecting...' : connected ? 'Connected'
+                  : proto === 'RGB' ? (failed ? 'Error' : RGB_STATUS.notConnected)
+                  : accountEnabled[proto] === false ? 'Off' : failed ? 'Error' : 'Offline';
+                const name = ACCOUNT_NAMES[proto];
+                const dotColor = failed ? theme.colors.error[500] : connected ? theme.colors.success[500] : theme.colors.gray[400];
+                return (
+                  <TouchableOpacity
+                    key={proto}
+                    activeOpacity={0.75}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('{account} account settings').replace('{account}', name)}
+                    accessibilityHint={`${t(status)}${networkLabel ? ` · ${networkLabel}` : ''}`}
+                    onPress={() => { Keyboard.dismiss(); setAccount(proto); }}
+                    style={styles.quickAccountPill}
+                  >
+                    <View style={styles.quickAccountHeader}>
+                      <View style={[styles.accountIcon, { backgroundColor: accountColors[proto] + '1A' }]}>
+                        {accountIcon(proto, 15)}
+                      </View>
+                      <Text style={styles.quickAccountName} numberOfLines={1}>{name}</Text>
+                      <View style={[styles.quickAccountDot, { backgroundColor: dotColor }]} />
+                    </View>
+                    <View style={styles.quickAccountFooter}>
+                      <View style={[styles.quickAccountNetBadge, { backgroundColor: accountColors[proto] + '18' }]}>
+                        <Text style={[styles.quickAccountNetText, { color: accountColors[proto] }]} numberOfLines={1}>
+                          {networkLabel ?? t(status)}
+                        </Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={14} color={theme.colors.text.tertiary} />
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </>
+        )}
+
         {atHome && <>
           <Group>
             <Row first icon="flash-outline" iconColor={theme.colors.networks.lightning} label="Lightning address"
@@ -694,10 +747,27 @@ export default function SettingsScreen({ navigation }: Props) {
             <Row icon="options-outline" label="Preferences" onPress={() => openPage('preferences')} />
             <Row icon="shield-checkmark-outline" label="Security & backup" onPress={() => openPage('security')} />
             <Row icon="link-outline" label="Connections" onPress={() => openPage('connections')} />
+            <Row
+              icon="layers-outline"
+              iconColor={theme.colors.primary[500]}
+              label="Advanced mode"
+              description={isAdvancedMode ? 'Showing layer filters, network controls and routes' : 'Enable extra layers, network filters and route controls'}
+              right={
+                <Switch
+                  accessibilityLabel="Advanced mode"
+                  value={isAdvancedMode}
+                  onValueChange={(on) => {
+                    feedback.select();
+                    dispatch(setDisclosureLevel(on ? 'advanced' : 'lite'));
+                  }}
+                  trackColor={{ true: theme.colors.primary[500], false: theme.colors.gray[300] }}
+                />
+              }
+            />
           </Group>
         </>}
 
-        {showSection(ACCOUNT_TERMS) && <View style={styles.accountsPanel}>
+        {(!atHome || !isAdvancedMode) && showSection(ACCOUNT_TERMS) && <View style={styles.accountsPanel}>
           {query ? <Text accessibilityRole="header" style={styles.accountSearchHeading}>{t('Accounts & networks')}</Text> : (
             <TouchableOpacity accessible accessibilityRole="button" accessibilityLabel={t('Accounts & networks')}
               accessibilityHint={visibleAccounts.map(proto => ACCOUNT_NAMES[proto]).join(', ')}
@@ -950,11 +1020,11 @@ export default function SettingsScreen({ navigation }: Props) {
           </Group>
         </>}
 
-        {showSection('preferences bitcoin balance unit sats satoshis btc denomination sound sounds payment currency fiat notifications language lingua italiano english crash reports bugs privacy') && <>
+        {showSection('preferences bitcoin balance unit sats satoshis btc denomination sound sounds payment currency fiat notifications language lingua italiano english espanol francais deutsch portugues crash reports bugs privacy') && <>
         <SectionLabel>Preferences</SectionLabel>
         <Group>
 
-          <Row icon="language-outline" label="Language" description="App and Prismo voice" value={preference === 'it' ? 'Italiano' : preference === 'en' ? 'English' : t('System language')} onPress={() => setActiveSheet('language')} />
+          <Row icon="language-outline" label="Language" description="App and Prismo voice" value={preference === 'system' ? t('System language') : (LANGUAGE_LABELS[preference as AppLanguage] ?? t('System language'))} onPress={() => setActiveSheet('language')} />
           <Row icon="logo-bitcoin" iconColor={theme.colors.warning[500]} label="Balance unit" description="Sats, BTC or local currency" value={denominationLabel[displayDenomination]} onPress={() => setActiveSheet('unit')} />
           {/* Theme picker intentionally omitted: the app is dark-only for now —
               screens import the static dark theme, so a Light/System toggle had
@@ -1004,17 +1074,14 @@ export default function SettingsScreen({ navigation }: Props) {
         </Group>
         </>}
 
-        {accountView === 'rgb-backup' && activeWallet?.id != null && <Group>
-          <RgbOnDeviceSettings key={activeWallet.id} walletId={activeWallet.id} backupOnly nodeActive={rgbNodeConnected()}
-            onOpenNode={openRgbNode} onChanged={rgbChanged} />
-        </Group>}
-        {accountView === 'RGB' && activeWallet?.id != null && (
-          <RgbAccountSettings key={activeWallet.id} walletId={activeWallet.id} allowNewPhoneSetup={allowNewPhoneSetup || hasSavedRgbData}
-            node={{
-              connected: rgbNodeConnected(), alias: rgbConnection?.alias, network: rgbConnection?.network ?? protoNetworks.rln,
-              relays: rgbConnection?.relays, connectionId: rgbConnection?.id, transport: RGB_VIA_NWC ? 'nwc' : 'http',
-            }}
-            onOpenNode={openRgbNode} onChanged={rgbChanged} />
+        {account === 'RGB' && activeWallet?.id != null && (
+          <RgbAccountSettings walletId={activeWallet.id}
+            allowNewPhoneSetup={feature.rgbOnDevice || hasSavedRgbData}
+            node={{ connected: rgbNodeConnected(), alias: selectedNwcConnection?.alias, network: selectedNwcConnection?.network ?? protoNetworks.rln }}
+            onOpenNode={() => feature.rgbNode || (nostrState.nwcConnections ?? []).length > 0
+              ? navigation.navigate('RgbNode')
+              : Alert.alert(t('RGB Lightning node'), t('Turn on RGB Lightning node in Settings → Labs to connect one.'))}
+            onChanged={() => { refreshProtocolStatus(); setRgbRevision((r) => r + 1); void dispatch(loadBtcBalance()); }} />
         )}
         {account && account !== 'RGB' && activeWallet?.id != null && <AccountSettings account={account} walletId={activeWallet.id}
           network={account === 'BARK' ? protoNetworks.bark ?? currentBarkHost()?.network ?? 'mainnet' : protoNetworks[PROTOCOL_TO_NETWORK_TYPE[account]] ?? PROTOCOL_DEFAULT_NETWORK[PROTOCOL_TO_NETWORK_TYPE[account]]}
@@ -1089,7 +1156,7 @@ export default function SettingsScreen({ navigation }: Props) {
 
       {/* Settings selectors */}
       <OptionSheet visible={activeSheet === 'language'} title={t('Language')}
-        options={[{ id: 'system', label: t('System language') }, { id: 'it', label: 'Italiano' }, { id: 'en', label: 'English' }]}
+        options={[{ id: 'system', label: t('System language') }, ...LANGUAGE_OPTIONS]}
         selectedId={preference} onSelect={id => { dispatch(setLanguage(id)); setActiveSheet(null); }} onClose={() => setActiveSheet(null)} />
       <OptionSheet
         visible={activeSheet === 'unit'}
@@ -1238,6 +1305,54 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
   },
   accountIcon: { width: 24, height: 24, borderRadius: theme.borderRadius.base, alignItems: 'center', justifyContent: 'center' },
   accountStatus: { fontSize: theme.typography.fontSize.xs, fontWeight: '600', flexShrink: 1 },
+  quickAccountGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing[2],
+    marginBottom: theme.spacing[3],
+  },
+  quickAccountPill: {
+    flexBasis: '48%',
+    flexGrow: 1,
+    backgroundColor: theme.colors.surface.primary,
+    borderRadius: theme.borderRadius.lg,
+    borderWidth: 1,
+    borderColor: theme.colors.border.light,
+    padding: theme.spacing[2.5],
+    gap: theme.spacing[2],
+  },
+  quickAccountHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[2],
+  },
+  quickAccountName: {
+    flex: 1,
+    fontSize: theme.typography.fontSize.sm,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+  },
+  quickAccountDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  quickAccountFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: theme.spacing[1.5],
+  },
+  quickAccountNetBadge: {
+    paddingHorizontal: theme.spacing[2],
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+    flexShrink: 1,
+  },
+  quickAccountNetText: {
+    fontSize: theme.typography.fontSize.xs,
+    fontWeight: '600',
+  },
   rowDivider: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: theme.colors.border.light,

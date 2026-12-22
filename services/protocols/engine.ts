@@ -20,16 +20,13 @@ import { ProtocolManager, networkTypeToProtocol } from '@kaleidoswap/wallet-engi
 import {
   registerWdkModule,
   sealWdkModuleRegistry,
-  RlnWdkAdapter,
   ArkadeWdkAdapter,
   RgbLibWdkAdapter,
   type SparkAdapterConfig,
   type RlnAdapterConfig,
   type ArkadeAdapterConfig,
 } from '@kaleidoswap/wallet-engine/adapters/wdk'
-import { kaleidoClientManager, flashnetClientManager } from '@kaleidoswap/wallet-engine/adapters/native'
-// The native Bark SDK loads lazily on connect(), not on import.
-import { BarkReactNativeAdapter } from '@kaleidoswap/wallet-engine/adapters/bark-react-native'
+import { kaleidoClientManager } from '@kaleidoswap/wallet-engine/adapters/native'
 import * as SecureStore from 'expo-secure-store'
 import { NwcRgbAdapter, NWC_CONNECTION_KEY } from '../nwc/NwcRgbAdapter'
 import type { ProtocolType } from '@kaleidoswap/wallet-engine'
@@ -92,10 +89,6 @@ const RGB_VIA_NWC = process.env.EXPO_PUBLIC_RGB_VIA_NWC !== '0'
  */
 function registerWdkModuleLoaders(): void {
   registerWdkModule('@tetherto/wdk-wallet-spark', () => require('@tetherto/wdk-wallet-spark'))
-  registerWdkModule('@kaleidorg/wdk-wallet-rln', () => require('@kaleidorg/wdk-wallet-rln'))
-  registerWdkModule('@kaleidorg/wdk-protocol-swap-kaleidoswap', () =>
-    require('@kaleidorg/wdk-protocol-swap-kaleidoswap'),
-  )
   if (ARKADE_ENABLED) {
     // The engine's VTXO delegation loads the SDK with a non-literal import(),
     // which Metro cannot bundle.
@@ -127,19 +120,12 @@ export function getWdkProtocolManager(): ProtocolManager {
     const manager = _wdkManager
     // Every Lightning payment's preimage is kept for Activity, whichever screen paid.
     const register = (adapter: any) => manager.registerAdapter(withPaymentProofs(adapter))
-    // Spark + RLN: no WASM, SDKs already shipped — always on.
+    // Spark: no WASM, SDK already shipped — always on.
     register(new MobileSparkAdapter())
-    // RGB: NWC-backed (remote node over relays) by default on mobile; HTTP WDK
-    // adapter when EXPO_PUBLIC_RGB_VIA_NWC=0.
-    if (RGB_VIA_NWC) {
-      register(new NwcRgbAdapter())
-    } else {
-      register(new RlnWdkAdapter())
-    }
-    // Liquid is not part of the app: its native library alone was ~175 MB of the APK.
-    // Wallets saved with a Liquid network skip it (no LIQUID case below).
+    // RGB Lightning Node: NWC-backed (remote node over relays) on mobile.
+    register(new NwcRgbAdapter())
+    // Liquid and Bark native libraries are omitted on mobile to keep binary size and UniFFI clean.
     if (ARKADE_ENABLED) register(withArkadeExitGuard(withArkadeBalance(new ArkadeWdkAdapter())))
-    if (BARK_ENABLED) register(new BarkReactNativeAdapter({ runtime: { now: () => Date.now() } }))
     if (RGB_L1_ENABLED) register(new RgbLibWdkAdapter())
   }
   return _wdkManager
@@ -271,29 +257,9 @@ export async function initializeWdkProtocols(
         }
       }
 
-      // Restore flashnet (Spark DEX / AMM) by feeding it the SparkWallet the WDK Spark
-      // adapter already holds. SwapScreen skips flashnet gracefully if this isn't set.
+      // Deprecated Flashnet AMM pools were removed in wallet-engine@beta.116;
+      // Spark BTC <-> USDB swaps use Flashnet Orchestra instead.
       if (protocol === 'SPARK') {
-        try {
-          const sparkAdapter = manager.getAdapterIfAvailable('SPARK') as any
-          const sparkWallet = sparkAdapter?.getUnderlyingSparkWallet?.()
-          if (sparkWallet) {
-            const sparkNetwork = (config as SparkAdapterConfig).network || 'regtest'
-            if (sparkNetwork === 'mainnet' || sparkNetwork === 'regtest') {
-              // Swaps only: off the startup path so balances don't wait on it.
-              void Promise.resolve()
-                .then(() => flashnetClientManager.initialize(sparkWallet, sparkNetwork))
-                .then(() => console.log(`[initializeWdkProtocols] flashnet (Spark DEX) initialized (${sparkNetwork})`))
-                .catch((e: unknown) => console.warn('[initializeWdkProtocols] flashnet init failed:', e))
-            } else {
-              console.log(`[initializeWdkProtocols] flashnet disabled on Spark ${sparkNetwork}`)
-            }
-          } else {
-            console.log('[initializeWdkProtocols] no SparkWallet exposed → flashnet disabled')
-          }
-        } catch (e) {
-          console.warn('[initializeWdkProtocols] flashnet init failed:', e)
-        }
         // Bitcoin sent to a Spark deposit address only counts once it's claimed.
         // Receive claims the address on screen; this catches deposits confirmed
         // while the app was closed. Background, best effort.

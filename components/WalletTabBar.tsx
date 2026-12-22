@@ -50,6 +50,10 @@ export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarPro
       </TouchableOpacity>
     );
   };
+  // Balance tabs around the central Scan CTA:
+  // 3 tabs (Wallet, Activity, Settings) -> Wallet · [Scan] · Activity · Settings
+  // 4+ tabs -> half on the left, half on the right.
+  const scanSplit = Math.max(1, Math.floor(state.routes.length / 2));
   return (
     <View style={[tabStyles.bar, {
       // The home indicator sits in the lower part of the inset, so the full
@@ -86,7 +90,7 @@ const makeStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create(
   item: { flex: 1, minHeight: 48, alignItems: 'center', gap: theme.spacing[0.5] },
   iconWrap: {
     position: 'relative', width: theme.spacing[12], maxWidth: '100%', height: theme.spacing[8],
-    borderRadius: theme.borderRadius.lg, alignItems: 'center', justifyContent: 'center',
+    borderRadius: theme.borderRadius.full, alignItems: 'center', justifyContent: 'center',
   },
   selected: { backgroundColor: theme.colors.primary[100] },
   badge: {

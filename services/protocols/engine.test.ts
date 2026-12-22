@@ -114,9 +114,9 @@ test('one failing account does not stop the others', async () => {
   expect(results.get('SPARK' as any)).toEqual({ success: true });
 });
 
-test('startup does not wait for the Spark swap client', async () => {
+test('startup connects Spark without initializing retired Flashnet AMM pools', async () => {
   const results = await initializeWdkProtocols('seed', configs('spark'));
-  expect(mockFlashnetInit).toHaveBeenCalled();
+  expect(mockFlashnetInit).not.toHaveBeenCalled();
   expect(results.get('SPARK' as any)).toEqual({ success: true });
 });
 

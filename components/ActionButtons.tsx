@@ -1,7 +1,8 @@
-import React from 'react';
-import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
+import React, { useMemo } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeProvider';
+import { useSafeAppLanguage } from '../localization/useSafeAppLanguage';
 import { feedback } from '../utils/feedback';
 import { PressableScale } from './PressableScale';
 
@@ -11,54 +12,89 @@ interface ActionButtonsProps {
     onSwap?: () => void;
 }
 
+type Tone = 'receive' | 'swap' | 'send';
+
+// Order requested for Dashboard: Receive · Swap · Send.
 const ACTION_ITEMS: Array<{
-    action: keyof ActionButtonsProps;
+    key: string;
     label: string;
     icon: keyof typeof Ionicons.glyphMap;
-    variant: 'receive' | 'swap' | 'send';
+    tone: Tone;
+    action: keyof ActionButtonsProps;
 }> = [
-    { action: 'onReceive', label: 'Receive', icon: 'arrow-down', variant: 'receive' },
-    { action: 'onSwap', label: 'Swap', icon: 'swap-horizontal', variant: 'swap' },
-    { action: 'onSend', label: 'Send', icon: 'send-outline', variant: 'send' },
+    { key: 'receive', label: 'Receive', icon: 'arrow-down', tone: 'receive', action: 'onReceive' },
+    { key: 'swap', label: 'Swap', icon: 'swap-horizontal', tone: 'swap', action: 'onSwap' },
+    { key: 'send', label: 'Send', icon: 'arrow-up', tone: 'send', action: 'onSend' },
 ];
+
+function cardStyle(theme: ReturnType<typeof useAppTheme>, tone: Tone) {
+    if (tone === 'receive') {
+        return {
+            surface: theme.colors.primary[500],
+            border: theme.colors.primary[500],
+            badgeBg: theme.colors.text.inverse + '22',
+            glyph: theme.colors.text.inverse,
+            label: theme.colors.text.inverse,
+        };
+    }
+    if (tone === 'swap') {
+        return {
+            surface: theme.colors.surface.elevated,
+            border: theme.colors.border.medium,
+            badgeBg: theme.colors.primary[500] + '1F',
+            glyph: theme.colors.primary[500],
+            label: theme.colors.text.primary,
+        };
+    }
+    return {
+        surface: theme.colors.surface.elevated,
+        border: theme.colors.border.medium,
+        badgeBg: theme.colors.surface.tertiary,
+        glyph: theme.colors.text.primary,
+        label: theme.colors.text.primary,
+    };
+}
 
 export const ActionButtons: React.FC<ActionButtonsProps> = (props) => {
     const theme = useAppTheme();
-    const styles = makeStyles(theme);
-    const { width, fontScale } = useWindowDimensions();
-    const stacked = fontScale >= 1.4;
-    const inline = stacked || (width >= 350 && fontScale <= 1.2);
-
+    const { t } = useSafeAppLanguage();
+    const styles = useMemo(() => createStyles(theme), [theme]);
     return (
-        <View style={[styles.actions, stacked && styles.stacked]}>
-            {ACTION_ITEMS.map(({ action, label, icon, variant }) => {
-                const callback = props[action];
-                const primary = variant === 'receive' && !!callback;
-                const color = !callback ? theme.colors.text.tertiary : primary ? theme.colors.text.inverse : theme.colors.text.primary;
-                const iconColor = callback && variant === 'swap' ? theme.colors.tx.swap : color;
+        <View style={styles.actionButtons}>
+            {ACTION_ITEMS.map(item => {
+                const style = cardStyle(theme, item.tone);
+                const label = t(item.label);
+                const handler = props[item.action];
+                const disabled = !handler;
                 return (
                     <PressableScale
-                        key={action}
-                        style={[
-                            styles.action,
-                            styles[variant],
-                            inline && styles.inline,
-                            inline && variant === 'send' && styles.trailingIcon,
-                            stacked && styles.wideAction,
-                            !callback && styles.disabled,
-                        ]}
-                        onPress={callback ? () => {
-                            feedback.tap();
-                            callback();
-                        } : undefined}
-                        disabled={!callback}
+                        key={item.key}
                         accessible
+                        scaleTo={0.96}
+                        disabled={disabled}
+                        style={[
+                            styles.actionPill,
+                            {
+                                backgroundColor: style.surface,
+                                borderColor: style.border,
+                                opacity: disabled ? 0.45 : 1,
+                            },
+                        ]}
+                        onPress={() => {
+                            if (disabled) return;
+                            feedback.tap();
+                            handler();
+                        }}
                         accessibilityRole="button"
                         accessibilityLabel={label}
-                        accessibilityState={{ disabled: !callback }}
+                        accessibilityState={{ disabled }}
                     >
-                        <Ionicons name={icon} size={16} color={iconColor} />
-                        <Text style={[styles.label, { color }]}>{label}</Text>
+                        <View style={[styles.iconBadge, { backgroundColor: style.badgeBg }]}>
+                            <Ionicons name={item.icon} size={18} color={style.glyph} />
+                        </View>
+                        <Text style={[styles.actionButtonText, { color: style.label }]} numberOfLines={1}>
+                            {label}
+                        </Text>
                     </PressableScale>
                 );
             })}
@@ -66,55 +102,32 @@ export const ActionButtons: React.FC<ActionButtonsProps> = (props) => {
     );
 };
 
-const makeStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
-    actions: {
+const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
+    actionButtons: {
         flexDirection: 'row',
-        gap: theme.spacing[2],
+        gap: theme.spacing[2.5],
     },
-    stacked: {
-        flexDirection: 'column',
-    },
-    action: {
+    actionPill: {
         flex: 1,
-        minHeight: theme.spacing[12],
-        minWidth: 0,
-        justifyContent: 'center',
-        alignItems: 'center',
-        gap: theme.spacing[1],
-        paddingVertical: theme.spacing[1.5],
-        paddingHorizontal: theme.spacing[1.5],
-    },
-    inline: {
-        flexDirection: 'row',
-    },
-    trailingIcon: {
-        flexDirection: 'row-reverse',
-    },
-    wideAction: {
-        flex: 0,
-        gap: theme.spacing[2],
-    },
-    receive: {
-        borderRadius: theme.borderRadius.md,
-        backgroundColor: theme.colors.primary[500],
-    },
-    swap: {
-        borderRadius: theme.borderRadius.base,
-        backgroundColor: theme.colors.info[50],
-    },
-    send: {
-        borderRadius: theme.borderRadius.full,
+        minHeight: 68,
+        borderRadius: theme.borderRadius.xl,
         borderWidth: 1,
-        borderColor: theme.colors.border.dark,
+        paddingVertical: theme.spacing[2.5],
+        paddingHorizontal: theme.spacing[2],
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: theme.spacing[1.5],
     },
-    disabled: {
-        backgroundColor: theme.colors.surface.secondary,
-        borderColor: theme.colors.border.light,
+    iconBadge: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
-    label: {
-        flexShrink: 1,
-        fontSize: theme.typography.fontSize.sm,
+    actionButtonText: {
+        fontSize: theme.typography.fontSize.xs,
         fontWeight: theme.typography.fontWeight.semibold,
-        textAlign: 'center',
+        letterSpacing: 0.2,
     },
 });

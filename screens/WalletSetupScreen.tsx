@@ -284,9 +284,10 @@ export default function WalletSetupScreen({ navigation }: Props) {
     if (generatedMnemonic) { animateTransition('backup'); return; }
     setBackupAnswers(['', '', '']);
     try {
-      // Generate mnemonic
-      const bip39 = require('bip39');
-      const mnemonic = bip39.generateMnemonic(); // 12 words default
+      // Generate mnemonic (12 words default via @scure/bip39)
+      const { generateMnemonic } = require('@scure/bip39');
+      const { wordlist } = require('@scure/bip39/wordlists/english');
+      const mnemonic = generateMnemonic(wordlist, 128);
       
       setGeneratedMnemonic(mnemonic);
       
@@ -302,15 +303,8 @@ export default function WalletSetupScreen({ navigation }: Props) {
     animateTransition('confirmBackup');
   };
 
-  const handleConfirmBackup = async () => {
+  const finalizeWalletCreation = async (fallbackStep: SetupStep) => {
     if (creatingRef.current || transitioning) return;
-    if (!backupConfirmed) {
-      Alert.alert(
-        'Backup Required', 
-        'The words do not match yet. Check your saved recovery phrase and try again.'
-      );
-      return;
-    }
 
     creatingRef.current = true;
     Keyboard.dismiss();
@@ -353,8 +347,24 @@ export default function WalletSetupScreen({ navigation }: Props) {
     } catch (error: any) {
       creatingRef.current = false;
       Alert.alert('Error', error.message || 'Failed to create wallet');
-      animateTransition('confirmBackup');
+      animateTransition(fallbackStep);
     }
+  };
+
+  const handleConfirmBackup = async () => {
+    if (creatingRef.current || transitioning) return;
+    if (!backupConfirmed) {
+      Alert.alert(
+        'Backup Required', 
+        'The words do not match yet. Check your saved recovery phrase and try again.'
+      );
+      return;
+    }
+    await finalizeWalletCreation('confirmBackup');
+  };
+
+  const handleBackUpLater = () => {
+    void finalizeWalletCreation('backup');
   };
 
   const renderStepIndicator = () => {
@@ -755,6 +765,17 @@ export default function WalletSetupScreen({ navigation }: Props) {
               disabled={transitioning || (step === 'confirmBackup' && !backupConfirmed)}
               style={styles.nextButton}
             />
+            {step === 'backup' && mode === 'lite' && (
+              <TouchableOpacity
+                style={styles.skipButton}
+                accessibilityRole="button"
+                accessibilityLabel="Back up recovery phrase later"
+                onPress={handleBackUpLater}
+                disabled={transitioning}
+              >
+                <Text style={styles.skipButtonText}>Back up later</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
 

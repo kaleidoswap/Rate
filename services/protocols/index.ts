@@ -14,6 +14,7 @@ import type { RgbL1Network } from './rgbL1'
 import { chooseRgbBacking, isRgbNode } from './rgbAccount'
 import DatabaseService from '../DatabaseService'
 import { setRgbBacking, type RgbBacking } from '../../utils/protocol-bridge'
+import { createOrchestraSparkClientManager } from '../orchestra/sparkSwap'
 
 export function getProtocolManager(): ProtocolManager {
   return getWdkProtocolManager()
@@ -85,5 +86,12 @@ export { ProtocolManager } from '@kaleidoswap/wallet-engine'
 // (protocol SDKs are now optional peers; the root barrel is SDK-free).
 export {
   kaleidoClientManager,
-  flashnetClientManager,
+  sparkClientManager,
+  arkadeClientManager,
 } from '@kaleidoswap/wallet-engine/adapters/native'
+
+// Flashnet AMM pools were retired in wallet-engine@beta.116;
+// Spark BTC <-> USDB swaps now route through Flashnet Orchestra (services/orchestra/sparkSwap.ts).
+export const flashnetClientManager = createOrchestraSparkClientManager({
+  getSparkAdapter: () => protocolManager.getAdapterIfAvailable('SPARK'),
+})

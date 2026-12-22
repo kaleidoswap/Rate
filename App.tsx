@@ -217,6 +217,16 @@ function DashboardTabs() {
           ),
         }}
       />}
+      <Tab.Screen
+        name="SettingsTab"
+        component={SettingsScreen}
+        options={{
+          tabBarLabel: 'Settings',
+          tabBarIcon: ({ focused, color }: TabBarIconProps) => (
+            <Ionicons name={focused ? 'settings' : 'settings-outline'} size={22} color={color} />
+          ),
+        }}
+      />
     </Tab.Navigator>
   );
 }

@@ -46,7 +46,7 @@ export function libNetwork(network: string): LibNetwork {
  * The usual three schemas plus IFA on test networks. The BFA fork adds BFA on
  * test networks and rejects both IFA and BFA on mainnet.
  */
-export function rgbLibSchemas(network: string, supportsBfa = false): RgbLib.AssetSchema[] {
+export function rgbLibSchemas(network: string, supportsBfa = true): RgbLib.AssetSchema[] {
   if (network === 'mainnet') return ['NIA', 'CFA', 'UDA']
   return supportsBfa ? ['NIA', 'CFA', 'UDA', 'IFA', 'BFA'] : ['NIA', 'CFA', 'UDA', 'IFA']
 }
@@ -214,7 +214,7 @@ export class RgbLibRnAccount {
     const assets = await this.serial(() => this.wallet.listAssets(this.schemas()))
     const cfa = (assets.cfa ?? []).map((a) => ({ ...a, ticker: a.name }))
     const ifa = (assets.ifa ?? []).map((a) => ({ ...a, issuedSupply: a.knownCirculatingSupply ?? a.initialSupply }))
-    const bfa = (assets.bfa ?? []).map((a) => ({ ...a, assetSchema: 'BFA' as const, issuedSupply: a.knownCirculatingSupply }))
+    const bfa = (assets.bfa ?? []).map((a) => ({ ...a, assetSchema: 'BFA' as const, ticker: a.ticker ?? a.name, issuedSupply: a.knownCirculatingSupply }))
     const uda = (assets.uda ?? []).map((a) => ({ ...a, issuedSupply: 1 }))
     this.udaIds = new Set(uda.map((a) => a.assetId))
     return { ...assets, nia: [...(assets.nia ?? []), ...cfa, ...ifa, ...bfa, ...uda] as RgbLib.AssetNia[] }

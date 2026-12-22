@@ -28,8 +28,8 @@ const DIR_URI = `file:///data/app/Documents/bark/${KEY}-mainnet/`
 beforeEach(() => mockDirs.clear())
 
 describe('bark host config', () => {
-  it('is on by default', () => {
-    expect(BARK_ENABLED).toBe(true)
+  it('is disabled on mobile builds', () => {
+    expect(BARK_ENABLED).toBe(false)
   })
 
   it('defaults to Second mainnet endpoints', () => {
@@ -77,26 +77,9 @@ describe('barkWalletKey', () => {
 })
 
 describe('buildBarkConfig', () => {
-  it('creates a wallet only for an empty data directory', () => {
-    expect(buildBarkConfig(MNEMONIC)).toEqual({
-      protocol: 'BARK',
-      mnemonic: MNEMONIC,
-      network: 'mainnet',
-      arkServerUrl: 'https://ark.second.tech',
-      esploraUrl: 'https://mempool.second.tech/api',
-      dataDir: `/data/app/Documents/bark/${KEY}-mainnet`,
-      createIfMissing: true,
-    })
-    expect(mockDirs.has(DIR_URI)).toBe(true)
-  })
-
-  it('opens an existing wallet without create', () => {
-    mockDirs.set(DIR_URI, ['db.sqlite'])
-    expect(buildBarkConfig(MNEMONIC)?.createIfMissing).toBe(false)
-  })
-
-  it('gives each seed its own directory', () => {
-    expect(buildBarkConfig(OTHER)?.dataDir).not.toBe(buildBarkConfig(MNEMONIC)?.dataDir)
+  it('returns null while Bark native is disabled on mobile', () => {
+    expect(buildBarkConfig(MNEMONIC)).toBeNull()
+    expect(buildBarkConfig(OTHER)).toBeNull()
   })
 })
 
@@ -111,10 +94,6 @@ test('a dev client without Bark native support does not try to load its enforcin
   rn.TurboModuleRegistry = previous;
 });
 
-it('builds a separately stored wallet on the explicitly selected network', () => {
-  const mainnet = buildBarkConfig(MNEMONIC)!;
-  const signet = buildBarkConfig(MNEMONIC, { network: 'signet', arkServerUrl: 'https://ark.signet.2nd.dev', esploraUrl: 'https://esplora.signet.2nd.dev' })!;
-  expect(signet.network).toBe('signet');
-  expect(signet.dataDir).not.toBe(mainnet.dataDir);
-  expect(signet.arkServerUrl).toBe('https://ark.signet.2nd.dev');
+it('stays disabled even with an explicit network override', () => {
+  expect(buildBarkConfig(MNEMONIC, { network: 'signet', arkServerUrl: 'https://ark.signet.2nd.dev', esploraUrl: 'https://esplora.signet.2nd.dev' })).toBeNull();
 });

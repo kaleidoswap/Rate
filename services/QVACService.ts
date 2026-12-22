@@ -42,7 +42,7 @@ import {
   createQvacVoice,
 } from '@kaleidoswap/mind/qvac';
 import { recordVoiceDiagnostic, diagnosticError, waitForVoice, type VoiceStage } from './voiceDiagnostics';
-import { getAppLanguage } from '../localization/language';
+import { getAppLanguage, LANGUAGE_ENGLISH_NAMES } from '../localization/language';
 import { sanitizeForSupertonic } from './supertonicText';
 import { isLikelyValueMovingToolName } from '../utils/toolSafety';
 
@@ -1012,7 +1012,7 @@ class QVACService {
     // The shared provider runs completion + streams tokens (contentDelta →
     // onToken, thinkingDelta → onThinking) + parses the final frame. It reads the
     // model id via the `getModelId` closure above, so this stays a thin binding.
-    return this.mindProvider.runTurn({ ...input, system: `${input.system ?? ''}\nThe app language is ${getAppLanguage() === 'it' ? 'Italian' : 'English'}. Respond in that language unless the user explicitly requests another language.` });
+    return this.mindProvider.runTurn({ ...input, system: `${input.system ?? ''}\nThe app language is ${LANGUAGE_ENGLISH_NAMES[getAppLanguage()]}. Respond in that language unless the user explicitly requests another language.` });
   }
 
   /** Cancel an in-flight completion by its requestId (for a stop button). */

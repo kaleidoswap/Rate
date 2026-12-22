@@ -30,9 +30,9 @@ export function isBarkNativeAvailable(): boolean {
 
 export type BarkNetwork = NonNullable<BarkConfig['network']>
 
-// EXPO_PUBLIC_* vars are inlined at build time only on direct member access, so
-// read each one explicitly — `process.env` as an object is empty at runtime.
-export const BARK_ENABLED = process.env.EXPO_PUBLIC_BARK !== '0'
+// Bark native dependency (@secondts/bark-react-native) has been removed from mobile builds
+// to avoid UniFFI runtime clashes with rgb-lib 0.3.0-beta.9 and reduce native build size.
+export const BARK_ENABLED = false
 const BARK_ENV: Record<string, string | undefined> = {
   EXPO_PUBLIC_BARK_NETWORK: process.env.EXPO_PUBLIC_BARK_NETWORK,
   EXPO_PUBLIC_BARK_SERVER_URL: process.env.EXPO_PUBLIC_BARK_SERVER_URL,

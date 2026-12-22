@@ -1,0 +1,161 @@
+/**
+ * Flashnet Orchestra Spark Swap adapter (BTC <-> USDB on Spark).
+ *
+ * Replaces the retired Flashnet AMM pools (removed in wallet-engine@beta.116 /
+ * rate-extension 1.0.2) while preserving the pool/quote/execute interface that
+ * SwapScreen and swapQuotes expect.
+ */
+import {
+  BTC_ASSET_PUBKEY,
+  DEFAULT_SLIPPAGE_BPS,
+  USDB_TOKEN_ADDRESS,
+  isUsdbTokenAddress,
+} from '../../utils/flashnet';
+import * as orchestra from './client';
+
+export const ORCHESTRA_SPARK_POOL_ID = 'orchestra-spark-btc-usdb';
+
+export type SparkSwapSymbol = 'BTC' | 'USDB';
+
+export function sparkSymbolForAddress(address: string): SparkSwapSymbol {
+  if (address === BTC_ASSET_PUBKEY) return 'BTC';
+  if (isUsdbTokenAddress(address)) return 'USDB';
+  throw new Error(`Unsupported Spark swap asset: ${address}`);
+}
+
+export function isOrchestraSparkSwapRoute(route: orchestra.OrchestraRoute): boolean {
+  return (
+    route.sourceChain === 'spark' &&
+    route.destinationChain === 'spark' &&
+    ((route.sourceAsset === 'BTC' && route.destinationAsset === 'USDB') ||
+      (route.sourceAsset === 'USDB' && route.destinationAsset === 'BTC'))
+  );
+}
+
+export interface OrchestraSparkSwapDeps {
+  getSparkAdapter: () => any;
+}
+
+export function createOrchestraSparkClientManager(deps: OrchestraSparkSwapDeps) {
+  const isSparkReady = () => {
+    const adapter = deps.getSparkAdapter();
+    return Boolean(adapter?.isConnected?.()) && orchestra.isOrchestraConfigured();
+  };
+
+  const client = {
+    encodeTokenAddress(address: string): string {
+      return address;
+    },
+
+    async listPools(_opts?: unknown) {
+      if (!isSparkReady()) return { pools: [] };
+      const routes = await orchestra.getRoutes();
+      const hasSparkRoute = routes.some(isOrchestraSparkSwapRoute);
+      if (!hasSparkRoute) return { pools: [] };
+      return {
+        pools: [
+          {
+            lpPublicKey: ORCHESTRA_SPARK_POOL_ID,
+            assetAAddress: BTC_ASSET_PUBKEY,
+            assetBAddress: USDB_TOKEN_ADDRESS.mainnet,
+            assetAReserve: '1',
+            assetBReserve: '1',
+          },
+        ],
+      };
+    },
+
+    async simulateSwap(params: {
+      poolId: string;
+      assetInAddress: string;
+      assetOutAddress: string;
+      amountIn: string;
+      maxSlippageBps?: number;
+    }) {
+      const sourceAsset = sparkSymbolForAddress(params.assetInAddress);
+      const destinationAsset = sparkSymbolForAddress(params.assetOutAddress);
+      const est = await orchestra.getEstimate({
+        sourceChain: 'spark',
+        sourceAsset,
+        destinationChain: 'spark',
+        destinationAsset,
+        amount: String(params.amountIn),
+        amountMode: 'exact_in',
+      });
+      return {
+        amountOut: est.estimatedOut,
+        feePaidAssetIn: est.totalFeeAmount || est.feeAmount || '0',
+      };
+    },
+
+    async executeSwap(params: {
+      poolId: string;
+      assetInAddress: string;
+      assetOutAddress: string;
+      amountIn: string;
+      minAmountOut?: string;
+      maxSlippageBps?: number;
+    }) {
+      const adapter = deps.getSparkAdapter();
+      if (!adapter?.isConnected?.()) {
+        throw new Error('Connect Spark before swapping BTC and USDB.');
+      }
+      const sourceAsset = sparkSymbolForAddress(params.assetInAddress);
+      const destinationAsset = sparkSymbolForAddress(params.assetOutAddress);
+      const receive = await adapter.getReceiveAddress('SPARK');
+      const recipientAddress = typeof receive === 'string' ? receive : receive?.address;
+      if (!recipientAddress) {
+        throw new Error('Could not read your Spark receive address.');
+      }
+
+      const quote = await orchestra.createQuote({
+        sourceChain: 'spark',
+        sourceAsset,
+        destinationChain: 'spark',
+        destinationAsset,
+        amount: String(params.amountIn),
+        amountMode: 'exact_in',
+        recipientAddress,
+        slippageBps: params.maxSlippageBps ?? DEFAULT_SLIPPAGE_BPS,
+      });
+
+      let txHash: string | undefined;
+      if (sourceAsset === 'BTC') {
+        const res = await adapter.sendPayment({
+          destination: quote.depositAddress,
+          amountSats: Number(params.amountIn),
+        });
+        txHash = typeof res === 'string' ? res : (res?.txid ?? res?.id ?? res?.paymentHash);
+      } else {
+        const res = await adapter.sendAsset({
+          assetId: USDB_TOKEN_ADDRESS.mainnet,
+          destination: quote.depositAddress,
+          amount: Number(params.amountIn),
+        });
+        txHash = typeof res === 'string' ? res : (res?.txid ?? res?.id);
+      }
+
+      const submitted: any = await orchestra.submitOrder({
+        quoteId: quote.quoteId,
+        ...(txHash ? { sparkTxHash: txHash } : {}),
+      });
+
+      return {
+        accepted: true,
+        outboundTransferId: submitted?.orderId ?? submitted?.id ?? txHash ?? quote.quoteId,
+        quoteId: quote.quoteId,
+        amountOut: submitted?.amountOut ?? quote.estimatedOut,
+        error: submitted?.error as string | undefined,
+        refundTransferId: submitted?.refundTransferId as string | undefined,
+        refundedAssetAddress: submitted?.refundedAssetAddress as string | undefined,
+        refundedAmount: submitted?.refundedAmount as string | undefined,
+      };
+    },
+  };
+
+  return {
+    isInitialized: isSparkReady,
+    getPoolId: (): string | undefined => (isSparkReady() ? ORCHESTRA_SPARK_POOL_ID : undefined),
+    getClient: () => client,
+  };
+}

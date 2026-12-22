@@ -9,19 +9,21 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
-import com.utexo.AssetFilter
-import com.utexo.DatabaseType
-import com.utexo.Invoice
-import com.utexo.RgbLibException
-import com.utexo.SinglesigKeys
-import com.utexo.TransferScope
-import com.utexo.Wallet
-import com.utexo.WalletData
+import org.rgbtools.AssetFilter
+import org.rgbtools.DatabaseType
+import org.rgbtools.Invoice
+import org.rgbtools.OnlineOptions
+import org.rgbtools.ReceiveAmountPolicy
+import org.rgbtools.RgbLibException
+import org.rgbtools.SinglesigKeys
+import org.rgbtools.TransferScope
+import org.rgbtools.Wallet
+import org.rgbtools.WalletData
 
-const val RGB_LIB_VERSION = "0.3.0-beta.7-upstream-dev-bfa.8-bfa"
+const val RGB_LIB_VERSION = "0.3.0-beta.9"
 
 /**
- * rgb-lib BFA (UTEXO's Kotlin bindings) for the app. Every call takes a
+ * rgb-lib (RGB-Tools' official Kotlin bindings) for the app. Every call takes a
  * plain object of arguments; wallet calls take the handle `openWallet` returned
  * first and run on that wallet's own thread (see Session).
  */
@@ -40,14 +42,14 @@ class KaleidoRgbModule : Module() {
     AsyncFunction("generateKeys") Coroutine { args: Map<String, Any?> ->
       guarded {
         val a = Args(args)
-        Mappers.toJs(com.utexo.generateKeys(Mappers.network(a.string("network")), Mappers.witnessVersion(a.stringOrNull("witnessVersion"))))
+        Mappers.toJs(org.rgbtools.generateKeys(Mappers.network(a.string("network")), Mappers.witnessVersion(a.stringOrNull("witnessVersion"))))
       }
     }
 
     AsyncFunction("restoreKeys") Coroutine { args: Map<String, Any?> ->
       guarded {
         val a = Args(args)
-        Mappers.toJs(com.utexo.restoreKeys(Mappers.network(a.string("network")), a.string("mnemonic"), Mappers.witnessVersion(a.stringOrNull("witnessVersion"))))
+        Mappers.toJs(org.rgbtools.restoreKeys(Mappers.network(a.string("network")), a.string("mnemonic"), Mappers.witnessVersion(a.stringOrNull("witnessVersion"))))
       }
     }
 
@@ -81,21 +83,7 @@ class KaleidoRgbModule : Module() {
       withContext(files) {
         guarded {
           val a = Args(args)
-          com.utexo.restoreBackup(a.string("backupPath"), a.string("password"), DataDirs.dataDir(base(), a.stringOrNull("subdir")).absolutePath)
-        }
-      }
-    }
-
-    AsyncFunction("restoreBackupForWallet") Coroutine { args: Map<String, Any?> ->
-      withContext(files) {
-        guarded {
-          val a = Args(args)
-          DataDirs.restoreBackupForWallet(
-            base(), a.string("backupPath"), a.string("password"), a.stringOrNull("subdir"),
-            a.string("masterFingerprint"), Mappers.network(a.string("network")),
-            a.string("accountXpubVanilla"), a.string("accountXpubColored"),
-            Mappers.witnessVersion(a.stringOrNull("witnessVersion")),
-          )
+          org.rgbtools.restoreBackup(a.string("backupPath"), a.string("password"), DataDirs.dataDir(base(), a.stringOrNull("subdir")).absolutePath)
         }
       }
     }
@@ -123,7 +111,9 @@ class KaleidoRgbModule : Module() {
             databaseType = DatabaseType.SQLITE,
             maxAllocationsPerUtxo = a.uInt("maxAllocationsPerUtxo"),
             supportedSchemas = a.strings("supportedSchemas").map { Mappers.schema(it) },
-            allowRecklessSchemas = false,
+            allowRecklessSchemas = a.bool("allowRecklessSchemas", false),
+            addressReuseVanilla = a.bool("addressReuseVanilla", false),
+            addressReuseColoredAuto = a.bool("addressReuseColoredAuto", false),
           )
           sessions.add(Wallet(data, keys), walletKey)
         }
@@ -144,7 +134,14 @@ class KaleidoRgbModule : Module() {
     }
 
     walletOp("goOnline") { s, a ->
-      s.online = s.wallet.goOnline(Mappers.onlineOptions(a))
+      s.online = s.wallet.goOnline(OnlineOptions(
+        indexerConfig = Mappers.indexerConfig(a.string("indexerUrl")),
+        skipConsistencyCheck = a.bool("skipConsistencyCheck", false),
+        vanillaSyncLookback = a.uInt("vanillaSyncLookback"),
+        failedWitnessReceiveGraceSecs = if (a.has("failedWitnessReceiveGraceSecs")) a.uInt("failedWitnessReceiveGraceSecs") else 0u,
+        proxyAuthKeys = emptyMap(),
+        evmChains = emptyMap(),
+      ))
       null
     }
     walletOp("getBtcBalance") { s, a -> Mappers.toJs(s.wallet.getBtcBalance(s.online, a.bool("skipSync", false))) }
@@ -160,24 +157,42 @@ class KaleidoRgbModule : Module() {
     walletOp("getWalletDir") { s, _ -> s.wallet.getWalletDir() }
     walletOp("blindReceive") { s, a ->
       Mappers.toJs(s.wallet.blindReceive(
-        s.online, a.stringOrNull("assetId"), Mappers.assignment(a.obj("assignment")),
-        a.uLong("expirationTimestamp"), a.strings("transportEndpoints"), a.uByte("minConfirmations"),
-        Mappers.encryption(a.stringOrNull("encryption")),
+        online = s.online,
+        assetId = a.stringOrNull("assetId"),
+        assignment = Mappers.assignment(a.obj("assignment")),
+        receiveAmountPolicy = ReceiveAmountPolicy.WHATEVER,
+        expirationTimestamp = a.uLong("expirationTimestamp"),
+        transportEndpoints = a.strings("transportEndpoints"),
+        minConfirmations = a.uByte("minConfirmations"),
+        encryption = null,
+        quota = null,
       ))
     }
     walletOp("witnessReceive") { s, a ->
       Mappers.toJs(s.wallet.witnessReceive(
-        s.online, a.stringOrNull("assetId"), Mappers.assignment(a.obj("assignment")),
-        a.uLong("expirationTimestamp"), a.strings("transportEndpoints"), a.uByte("minConfirmations"),
-        Mappers.encryption(a.stringOrNull("encryption")),
+        online = s.online,
+        assetId = a.stringOrNull("assetId"),
+        assignment = Mappers.assignment(a.obj("assignment")),
+        receiveAmountPolicy = ReceiveAmountPolicy.WHATEVER,
+        expirationTimestamp = a.uLong("expirationTimestamp"),
+        transportEndpoints = a.strings("transportEndpoints"),
+        minConfirmations = a.uByte("minConfirmations"),
+        encryption = null,
+        quota = null,
+        address = a.stringOrNull("address"),
       ))
     }
     walletOp("send") { s, a ->
       val map = a.raw("recipientMap")
       val recipients = map.keys.associateWith { assetId -> Args(map).objects(assetId).map { Mappers.recipient(it) } }
       Mappers.toJs(s.wallet.send(
-        s.requireOnline(), recipients, a.bool("donation", false), a.uLong("feeRate"),
-        a.uByte("minConfirmations"), a.uLong("expirationTimestamp"), a.stringOrNull("senderTransportEndpoint"),
+        online = s.requireOnline(),
+        recipientMap = recipients,
+        donation = a.bool("donation", false),
+        feeRate = a.uLong("feeRate"),
+        minConfirmations = a.uByte("minConfirmations"),
+        expirationTimestamp = a.uLong("expirationTimestamp"),
+        senderTransportEndpoint = a.stringOrNull("senderTransportEndpoint"),
       ))
     }
     walletOp("sendBtc") { s, a -> s.wallet.sendBtc(s.requireOnline(), a.string("address"), a.uLong("amount"), a.uLong("feeRate"), a.bool("skipSync", false)) }
@@ -192,33 +207,6 @@ class KaleidoRgbModule : Module() {
       val num = if (a.has("num")) a.uByte("num") else null
       val size = if (a.has("size")) a.uInt("size") else null
       s.wallet.createUtxos(s.requireOnline(), a.bool("upTo", true), num, size, a.uLong("feeRate"), a.bool("skipSync", false)).toInt()
-    }
-    walletOp("checkedMint") { s, a ->
-      val mint = s.wallet.getReceivedMint(a.string("recipientId")) ?: return@walletOp null
-      val path = a.stringOrNull("consignmentPath") ?: throw InvalidArgument("Missing mint consignment")
-      val proof = com.utexo.inspectConsignment(path, com.utexo.BundleFilter.Terminals)
-      val matches = proof.isTransfer && proof.witnesses.any { witness ->
-        witness.operations.any { operation ->
-          operation.assetId == proof.assetId && operation.transitions.any { it.opid == mint.opid && it.type == com.utexo.TypeOfTransition.MINT }
-        }
-      }
-      if (!matches) throw InvalidArgument("Mint does not match the received consignment")
-      mapOf("assetId" to proof.assetId, "opid" to mint.opid, "lockId" to mint.lockId,
-        "amount" to mint.amount.toString(), "beforeBlock" to mint.beforeBlock.toString(),
-        "evmChainId" to mint.evmChainId.toString(), "bridgeContract" to mint.bridgeContract)
-    }
-    walletOp("previewCreateUtxos") { s, a ->
-      val psbt = s.wallet.createUtxosBegin(s.requireOnline(), false, a.uByte("num"), a.uInt("size"), a.uLong("feeRate"), false, true)
-      val tx = s.wallet.inspectPsbt(psbt)
-      val outputs = tx.outputs.map { output ->
-        require(output.isMine && output.address != null) { "Unexpected destination for a colorable output" }
-        mapOf("address" to output.address, "amountSat" to output.amountSat.toDouble())
-      }
-      mapOf("psbt" to psbt, "feeSat" to tx.feeSat.toDouble(), "outputs" to outputs)
-    }
-    walletOp("finishCreateUtxos") { s, a ->
-      val signed = s.wallet.signPsbt(a.string("psbt"))
-      s.wallet.createUtxosEnd(s.requireOnline(), signed).toInt()
     }
     walletOp("failTransfers") { s, a ->
       s.wallet.failTransfers(s.requireOnline(), a.intOrNull("batchTransferIdx"), a.bool("noAssetOnly", false), a.bool("skipSync", false))
@@ -236,26 +224,22 @@ class KaleidoRgbModule : Module() {
     }
     walletOp("issueAssetIfa") { s, a ->
       Mappers.toJs(s.wallet.issueAssetIfa(
-        a.string("ticker"), a.string("name"), a.uByte("precision"), a.uLongs("amounts"),
-        a.uLongs("inflationAmounts"), a.stringOrNull("rejectListUrl"),
-        linkRight = false, linkedFromContract = null, skipContractChecks = false,
-      ))
-    }
-    walletOp("issueAssetBfa") { s, a ->
-      Mappers.toJs(s.wallet.issueAssetBfa(
-        a.string("ticker"), a.string("name"), a.uByte("precision"), a.uByte("mintRights"),
-        a.uLong("chainId"), a.string("contractAddress"), a.stringOrNull("rejectListAddress"),
-        a.bool("linkRight", false), a.stringOrNull("linkedFromContract"), skipContractChecks = false,
+        ticker = a.stringOrNull("ticker"),
+        name = a.string("name"),
+        precision = a.uByte("precision"),
+        amounts = a.uLongs("amounts"),
+        inflationAmounts = a.uLongs("inflationAmounts"),
+        rejectListUrl = a.stringOrNull("rejectListUrl"),
+        linkRight = a.bool("linkRight", false),
+        linkedFromContract = a.stringOrNull("linkedFromContract"),
+        skipContractChecks = a.bool("skipContractChecks", false),
       ))
     }
     walletOp("inflate") { s, a ->
       Mappers.toJs(s.wallet.inflate(s.requireOnline(), a.string("assetId"), a.uLongs("inflationAmounts"), a.uLong("feeRate"), a.uByte("minConfirmations")))
     }
     walletOp("burn") { s, a ->
-      Mappers.toJs(s.wallet.burn(
-        s.requireOnline(), a.string("assetId"), a.uLong("amount"), a.stringOrNull("burnReason"),
-        a.uLong("feeRate"), a.uByte("minConfirmations"),
-      ))
+      Mappers.toJs(s.wallet.burn(s.requireOnline(), a.string("assetId"), a.uLong("amount"), a.stringOrNull("burnReason"), a.uLong("feeRate"), a.uByte("minConfirmations")))
     }
     walletOp("backup") { s, a -> s.wallet.backup(a.string("backupPath"), a.string("password")); null }
     walletOp("backupInfo") { s, _ -> s.wallet.backupInfo() }

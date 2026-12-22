@@ -187,7 +187,7 @@ test('validation follows the active wallet when previewing a connection and read
   expect(screen.queryByText('Wallet assets')).toBeNull();
   fireEvent.press(screen.getByLabelText('Client-side validation'));
   expect(screen.getByText('rgb-lib test-native-release')).toBeTruthy();
-  expect(screen.getByText('NIA, CFA, UDA, IFA')).toBeTruthy();
+  expect(screen.getByText('NIA, CFA, UDA, IFA, BFA')).toBeTruthy();
   expect(screen.queryByText('node.example')).toBeNull();
 });
 

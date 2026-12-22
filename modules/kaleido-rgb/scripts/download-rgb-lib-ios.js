@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Fetches rgb-lib's iOS binary (rgb_libFFI.xcframework) from UTEXO's
+ * Fetches rgb-lib's iOS binary (rgb_libFFI.xcframework) from RGB-Tools'
  * rgb-lib-swift release and checks it against the pinned SHA-256 (the checksum
  * rgb-lib-swift's Package.swift pins for the same tag). Also checks that the
  * vendored ios/RgbLib.swift is the generated binding from that tag. Run on
  * install; macOS only (Android takes rgb-lib from Maven Central).
  *
- * Set KALEIDO_RGB_SKIP_IOS_DOWNLOAD=1 to skip the binary download when not
+ * Set KALEIDO_RGB_SKIP_IOS_DOWNLOAD=1 to skip the ~1.1 GB download when not
  * building for iOS.
  */
 const crypto = require('node:crypto');
@@ -15,11 +15,11 @@ const https = require('node:https');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const RGB_LIB_VERSION = '0.3.0-beta.7-upstream-dev-bfa.8-bfa';
-const XCFRAMEWORK_URL = `https://github.com/UTEXO-Protocol/rgb-lib-swift/releases/download/${RGB_LIB_VERSION}/rgb_libFFI.xcframework.zip`;
-const XCFRAMEWORK_SHA256 = '56edde5c9207548fabbe5944fa8ff81c2b3740c9d85d60f4f63027be969d234a';
-// Sources/RgbLib/RgbLib.swift from the same release tag as the xcframework.
-const BINDING_SHA256 = 'fa88ead0065dc3414c61a257aea3e8369e71776e3e519b089648566169727f52';
+const RGB_LIB_VERSION = '0.3.0-beta.9';
+const XCFRAMEWORK_URL = `https://github.com/RGB-Tools/rgb-lib-swift/releases/download/${RGB_LIB_VERSION}/rgb_libFFI.xcframework.zip`;
+const XCFRAMEWORK_SHA256 = 'fa4f9dc72d720f000d463dd6bfaeed4da1da3a2fe9daeec9dbdeec7c3a1eb1b0';
+// Sources/RgbLib/RgbLib.swift at rgb-lib-swift tag 0.3.0-beta.9.
+const BINDING_SHA256 = '0f5fe0e8378daad868af22672b059585862133b27a86ab3d5aa17e3c03c0ac06';
 
 const IOS_DIR = path.join(__dirname, '..', 'ios');
 const FRAMEWORK = 'rgb_libFFI.xcframework';
@@ -80,7 +80,7 @@ function trimSlices(target) {
       continue;
     }
     if (lib.SupportedPlatformVariant === 'simulator' && lib.SupportedArchitectures.length > 1) {
-      const binary = path.join(slice, lib.LibraryPath);
+      const binary = path.join(slice, lib.LibraryPath, 'rgb_libFFI');
       execFileSync('lipo', [binary, '-thin', 'arm64', '-output', `${binary}.arm64`], { stdio: 'inherit' });
       fs.renameSync(`${binary}.arm64`, binary);
       lib.SupportedArchitectures = ['arm64'];
@@ -100,7 +100,7 @@ async function install(iosDir = IOS_DIR) {
   const zip = path.join(iosDir, `${FRAMEWORK}.zip`);
   const target = path.join(iosDir, FRAMEWORK);
   try {
-    console.log(`[kaleido-rgb] Downloading rgb-lib ${RGB_LIB_VERSION} for iOS…`);
+    console.log(`[kaleido-rgb] Downloading rgb-lib ${RGB_LIB_VERSION} for iOS (~1.1 GB)…`);
     const digest = await download(XCFRAMEWORK_URL, zip);
     if (digest !== XCFRAMEWORK_SHA256) throw new Error(`Checksum mismatch for ${FRAMEWORK}.zip: ${digest}`);
     fs.rmSync(target, { recursive: true, force: true });

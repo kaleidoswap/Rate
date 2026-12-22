@@ -2,7 +2,6 @@
 
 export type BitcoinNetwork = 'MAINNET' | 'TESTNET' | 'TESTNET4' | 'SIGNET' | 'REGTEST' | 'SIGNET_CUSTOM'
 export type AssetSchema = 'NIA' | 'UDA' | 'CFA' | 'IFA' | 'BFA'
-export type Encryption = 'REQUIRED' | 'UNSUPPORTED' | 'OPTIONAL'
 export type WitnessVersion = 'TAPROOT' | 'SEG_WIT_V0'
 export type TransferKind = 'ISSUANCE' | 'RECEIVE_BLIND' | 'RECEIVE_WITNESS' | 'SEND' | 'INFLATION' | 'BURN' | 'LINK' | 'MINT'
 export type TransferStatus =
@@ -63,14 +62,14 @@ export interface AssetNia extends AssetBase { ticker: string; issuedSupply: numb
 export interface AssetCfa extends AssetBase { issuedSupply: number }
 export interface AssetUda extends AssetBase { ticker: string; token: TokenLight | null }
 export interface AssetIfa extends AssetBase {
-  ticker: string
+  ticker: string | null
   initialSupply: number
   maxSupply: number
   knownCirculatingSupply: number
   rejectListUrl: string | null
 }
 export interface AssetBfa extends AssetBase {
-  ticker: string
+  ticker: string | null
   knownCirculatingSupply: number
   rejectListUrl: string | null
 }
@@ -79,7 +78,6 @@ export interface Assets {
   uda: AssetUda[] | null
   cfa: AssetCfa[] | null
   ifa: AssetIfa[] | null
-  /** Present when the native library supports bridged fungible assets. */
   bfa?: AssetBfa[] | null
 }
 
@@ -95,17 +93,9 @@ export interface Metadata {
   details: string | null
   token: Token | null
   rejectListUrl: string | null
-  linkedFromContract?: string | null
-  linkedToContract?: string | null
 }
 
-export interface ReceiveData {
-  invoice: string
-  recipientId: string
-  expirationTimestamp: number
-  batchTransferIdx: number
-  publicKey?: string
-}
+export interface ReceiveData { invoice: string; recipientId: string; expirationTimestamp: number; batchTransferIdx: number }
 
 export interface WitnessData { amountSat: number; blinding?: number | null }
 export interface Recipient {
@@ -113,14 +103,28 @@ export interface Recipient {
   witnessData?: WitnessData | null
   assignment: Assignment
   transportEndpoints: string[]
-  publicKey?: string | null
-  encryption?: Encryption
-  /** Recipient's invoice expiration, distinct from the send operation's expiration. */
-  expirationTimestamp?: number | null
 }
 
 /** `entropy` is a u64: a decimal string so it keeps every digit. */
 export interface OperationResult { txid: string; batchTransferIdx: number; entropy: string }
+
+export type Encryption = 'REQUIRED' | 'UNSUPPORTED' | 'OPTIONAL'
+
+export interface OnlineOptions {
+  failedWitnessReceiveGraceSecs?: number
+  proxyAuthKeys?: Record<string, string>
+  evmChains?: Record<string, { rpcUrl: string; minMintLockBlocks: number; maxMintLockBlocks: number }>
+}
+
+export interface CheckedMint {
+  assetId: string
+  opid: string
+  lockId: string
+  amount: string
+  beforeBlock: string
+  evmChainId: string
+  bridgeContract: string
+}
 
 export interface InvoiceData {
   recipientId: string
@@ -131,9 +135,9 @@ export interface InvoiceData {
   network: BitcoinNetwork
   expirationTimestamp: number | null
   transportEndpoints: string[]
-  publicKey?: string | null
-  encryption?: Encryption
   unknownQueryParams: Record<string, string>
+  publicKey?: string | null
+  encryption?: Encryption | string | null
 }
 
 export interface BlockTime { height: number; timestamp: number }
@@ -160,8 +164,6 @@ export interface Transfer {
   recipientId: string | null
   receiveUtxo: Outpoint | null
   changeUtxo: Outpoint | null
-  changeUtxos?: Outpoint[]
-  senderTransportEndpoint?: string | null
   expirationTimestamp: number | null
   transportEndpoints: { endpoint: string; transportType: 'JSON_RPC'; used: boolean }[]
   invoiceString: string | null
@@ -176,19 +178,12 @@ export interface Unspent {
 }
 
 export interface RefreshFilter { status: RefreshTransferStatus; incoming: boolean }
-/** Keyed by the batchTransferIdx on each Transfer. */
+/** Keyed by transfer idx. */
 export type RefreshResult = Record<string, { updatedStatus: TransferStatus | null; failure: { code: string; message: string } | null }>
 
 export type SyncOptions =
   | { keychain: 'COLORED'; strategy: SyncStrategy }
   | { keychain: 'VANILLA'; strategy: SyncStrategy; lookback: number }
-
-/** Extra connection options offered by the BFA bindings. */
-export interface OnlineOptions {
-  failedWitnessReceiveGraceSecs?: number
-  proxyAuthKeys?: Record<string, string>
-  evmChains?: Record<string, { rpcUrl: string; minMintLockBlocks: number; maxMintLockBlocks: number }>
-}
 
 /** What's in a wallet's folder before it opens (see ./legacy.ts). */
 export interface WalletDirState {
@@ -207,15 +202,4 @@ export interface WalletOptions {
   supportedSchemas?: AssetSchema[]
   maxAllocationsPerUtxo?: number
   vanillaKeychain?: number
-}
-
-/** Receipt terms from a native-validated BFA mint, including the inspected consignment's asset. */
-export interface CheckedMint {
-  assetId: string
-  opid: string
-  lockId: string
-  amount: string
-  beforeBlock: string
-  evmChainId: string
-  bridgeContract: string
 }

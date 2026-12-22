@@ -23,6 +23,7 @@ import { MainHeader } from '../components/MainHeader';
 import { Sheet } from '../components/Sheet';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { Skeleton } from '../components/Skeleton';
 import { useAppTheme } from '../theme/ThemeProvider';
 import {
     ACTIVITY_NETWORK_LABEL,
@@ -301,12 +302,12 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                                 <Text style={styles.statusAction}>View status</Text>
                                 <Ionicons name="chevron-forward" size={12} color={theme.colors.primary[500]} />
                             </View>
-                        ) : (
+                        ) : item.status !== 'confirmed' ? (
                             <View style={styles.statusRow}>
                                 <View style={[styles.statusDot, { backgroundColor: st.color }]} />
                                 <Text style={[styles.statusText, { color: st.color }]}>{progressLabel}</Text>
                             </View>
-                        )}
+                        ) : null}
                     </View>
                     {pendingRgb && <View style={styles.statusRow}>
                         <View style={[styles.statusDot, { backgroundColor: st.color }]} />
@@ -384,9 +385,20 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.primary[500]} />
                     }
                     ListEmptyComponent={loadingFirst ? (
-                        <View style={styles.loadingWrap}>
-                            <ActivityIndicator color={theme.colors.primary[500]} />
-                            <Text style={styles.loadingText}>Loading activity…</Text>
+                        <View style={{ gap: theme.spacing[2], paddingTop: theme.spacing[2] }}>
+                            {[0, 1, 2, 3].map((idx) => (
+                                <View key={idx} style={styles.row}>
+                                    <Skeleton width={44} height={44} radius={22} style={{ marginRight: theme.spacing[3] }} />
+                                    <View style={{ flex: 1, gap: theme.spacing[1.5] }}>
+                                        <Skeleton width="55%" height={14} radius={6} />
+                                        <Skeleton width="35%" height={11} radius={5} />
+                                    </View>
+                                    <View style={{ alignItems: 'flex-end', gap: theme.spacing[1.5] }}>
+                                        <Skeleton width={76} height={14} radius={6} />
+                                        <Skeleton width={48} height={11} radius={5} />
+                                    </View>
+                                </View>
+                            ))}
                         </View>
                     ) : (
                         <EmptyState

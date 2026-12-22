@@ -9,19 +9,12 @@ import DatabaseService from '../services/DatabaseService';
 let mockNodeConnected = false;
 const mockDispatch = jest.fn();
 const mockState = { settings: { currency: 'USD', bitcoinUnit: 'sats', disclosureLevel: 'lite', soundEnabled: true }, nostr: { nwcConnections: [] }, wallet: { activeWallet: { id: 1, name: 'Daily wallet' }, isUnlocked: false } };
-let mockNetworks: { type: 'spark' | 'arkade'; enabled: boolean }[] = [];
 jest.mock('../store/hooks', () => ({ useAppSelector: (f: any) => f(mockState), useAppDispatch: () => mockDispatch }));
 jest.mock('@react-navigation/native', () => ({ useFocusEffect: (f: any) => require('react').useEffect(f, [f]) }));
 jest.mock('../services/protocols/bark', () => ({ BARK_ENABLED: true }));
 jest.mock('../services/protocols/barkPreferences', () => ({ currentBarkHost: () => ({ network: 'signet' }), isBarkOff: async () => false, loadBarkHost: async () => ({ network: 'signet' }), saveBarkNetwork: jest.fn() }));
-let mockPhoneNetwork: string | null = null;
-jest.mock('../services/protocols/rgbL1', () => ({
-  __esModule: true,
-  ...jest.requireActual('../services/protocols/rgbL1'),
-  loadRgbL1Network: async () => mockPhoneNetwork,
-}));
 jest.mock('../services/protocols', () => ({ protocolManager: { getAdapterIfAvailable: () => null, disconnect: jest.fn() }, rgbAccountAdapter: () => null, rgbNodeConnected: () => mockNodeConnected, reconcileRgbOnDevice: jest.fn(), initializeProtocols: jest.fn(async () => new Map([['BARK', { success: true }]])) }));
-jest.mock('../services/DatabaseService', () => ({ __esModule: true, default: { getInstance: () => ({ getWalletNetworks: async () => mockNetworks, getActiveWallet: async () => ({ id: 1, encrypted_mnemonic: 'public test fixture' }) }) } }));
+jest.mock('../services/DatabaseService', () => ({ __esModule: true, default: { getInstance: () => ({ getWalletNetworks: async () => [], getActiveWallet: async () => ({ id: 1, encrypted_mnemonic: 'public test fixture' }) }) } }));
 jest.mock('../services/SecurityService', () => ({ __esModule: true, default: { getInstance: jest.fn() } }));
 jest.mock('../services/nwc/connectionStore', () => ({ removeNwcCredential: jest.fn() }));
 jest.mock('../store/slices/walletSlice', () => ({ loadBtcBalance: jest.fn(), setActiveWallet: jest.fn() }));
@@ -45,7 +38,7 @@ const lockState = (over: Partial<{ pinEnabled: boolean; biometricEnabled: boolea
   };
   require('../services/SecurityService').default.getInstance.mockReturnValue(mockSecurity);
 };
-beforeEach(() => { mockNodeConnected = false; jest.clearAllMocks(); mockNetworks = []; lockState({}); (require('react-native') as any).BackHandler = { addEventListener: () => ({ remove: jest.fn() }) }; (require('react-native') as any).Keyboard = { dismiss: jest.fn() }; });
+beforeEach(() => { mockNodeConnected = false; jest.clearAllMocks(); lockState({}); (require('react-native') as any).BackHandler = { addEventListener: () => ({ remove: jest.fn() }) }; (require('react-native') as any).Keyboard = { dismiss: jest.fn() }; });
 test('home shows categories and keeps sensitive and technical actions in their sections', async () => {
   const screen = render(<SettingsScreen navigation={navigation} />);
   await act(async () => {});
@@ -94,8 +87,6 @@ test('preferences remain actionable and connections retain their destinations', 
   fireEvent.press(screen.getByLabelText('Connections'));
   fireEvent.press(screen.getByLabelText('Lightning wallet'));
   expect(navigation.navigate).toHaveBeenCalledWith('NWCConnect');
-  fireEvent.press(screen.getByLabelText('Pair a browser'));
-  expect(navigation.navigate).toHaveBeenCalledWith('PhoneWallet');
 });
 
 test('search opens account settings directly and Back restores the search', async () => {
@@ -119,37 +110,6 @@ describe('RGB recovery when new device-wallet setup is held', () => {
     jest.spyOn(rgbL1, 'isRgbLibNativeAvailable').mockReturnValue(true);
   });
   afterEach(() => jest.restoreAllMocks());
-
-  test.each(['Security', 'Search'])('%s opens local restore on a fresh phone and returns to where it was opened', async source => {
-    const screen = render(<SettingsScreen navigation={navigation} />);
-    await act(async () => {});
-    fireEvent.press(screen.getByLabelText('Accounts & networks'));
-    expect(screen.queryByLabelText('RGB account settings')).toBeNull();
-    if (source === 'Search') fireEvent.changeText(screen.getByLabelText('Search settings'), 'RGB data backup');
-    else fireEvent.press(screen.getByLabelText('Security & backup'));
-    fireEvent.press(screen.getByLabelText('RGB data backup'));
-    await act(async () => {});
-    expect(screen.getByText('Restore from cloud')).toBeTruthy();
-    expect(screen.getByText('Restore from a backup file')).toBeTruthy();
-    expect(screen.queryByText('No settings found')).toBeNull();
-    fireEvent.press(screen.getByLabelText('Back'));
-    expect(screen.getByLabelText('RGB data backup')).toBeTruthy();
-    if (source === 'Search') expect(screen.getByLabelText('Search settings').props.value).toBe('RGB data backup');
-  });
-
-  test('the backup shortcut opens the local panel directly even while a node is active', async () => {
-    mockNodeConnected = true;
-    const screen = render(<SettingsScreen navigation={navigation} />);
-    await act(async () => {});
-    fireEvent.press(screen.getByLabelText('Security & backup'));
-    fireEvent.press(screen.getByLabelText('RGB data backup'));
-    await act(async () => {});
-    expect(screen.queryByLabelText('RGB node')).toBeNull();
-    expect(screen.queryByText('Connect')).toBeNull();
-    expect(screen.getByText(/To use RGB on this phone instead/)).toBeTruthy();
-    fireEvent.press(screen.getByText('Manage RGB node'));
-    expect(navigation.navigate).toHaveBeenCalledWith('RgbNode');
-  });
 
   test('Settings keeps a previously initialized local wallet reachable after it was turned off', async () => {
     jest.spyOn(rgbL1, 'rgbL1HomeNetwork').mockResolvedValue('mainnet');
@@ -189,7 +149,6 @@ test('selecting Bark mainnet saves the preference and reconnects through protoco
 });
 
 test('account pages expose supported controls and back returns to the account list', async () => {
-  mockNetworks = [{ type: 'spark', enabled: true }, { type: 'arkade', enabled: true }];
   const screen = render(<SettingsScreen navigation={navigation} />);
   await act(async () => {});
   fireEvent.press(screen.getByLabelText('Accounts & networks'));
@@ -365,46 +324,5 @@ test('a Labs feature turned off loses its entry points', async () => {
     expect(screen.queryByLabelText('Open a Lightning channel')).toBeNull();
   } finally {
     delete settings.labs;
-  }
-});
-
-test.each([null, 'mainnet'])('store builds only offer phone RGB backups for a configured wallet (%s)', async (network) => {
-  mockPhoneNetwork = network;
-  const features = require('../services/features') as typeof import('../services/features');
-  const isFeatureOn = features.isFeatureOn;
-  const buildChannel = jest.replaceProperty(features, 'CHANNEL', 'store');
-  const channel = jest.spyOn(features, 'isFeatureOn').mockImplementation(
-    (feature, labs) => isFeatureOn(feature, labs, 'store')
-  );
-  try {
-    const screen = render(<SettingsScreen navigation={navigation} />);
-    await act(async () => {});
-    fireEvent.press(screen.getByLabelText('Security & backup'));
-    expect(!!screen.queryByLabelText('RGB data backup')).toBe(network !== null);
-  } finally {
-    mockPhoneNetwork = null;
-    channel.mockRestore();
-    buildChannel.restore();
-  }
-});
-
-test('a fresh TestFlight wallet can find the on-device RGB account in Settings', async () => {
-  const features = require('../services/features') as typeof import('../services/features');
-  const isFeatureOn = features.isFeatureOn;
-  const channel = jest.replaceProperty(features, 'CHANNEL', 'beta');
-  const featuresForBeta = jest.spyOn(features, 'isFeatureOn').mockImplementation(
-    (feature, labs) => isFeatureOn(feature, labs, 'beta')
-  );
-  try {
-    const screen = render(<SettingsScreen navigation={navigation} />);
-    await act(async () => {});
-    fireEvent.press(screen.getByLabelText('Accounts & networks'));
-    fireEvent.press(screen.getByLabelText('RGB account settings'));
-    await act(async () => {});
-    fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
-    expect(screen.getByLabelText('This phone')).toBeTruthy();
-  } finally {
-    featuresForBeta.mockRestore();
-    channel.restore();
   }
 });

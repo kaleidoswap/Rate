@@ -2,7 +2,7 @@
   "expo": {
     "name": "KaleidoSwap",
     "slug": "rate",
-    "version": "0.19.1",
+    "version": "0.21.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -15,7 +15,7 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.kaleidoswap.wallet",
       "associatedDomains": ["webcredentials:kaleidoswap.com"],
-      "buildNumber": "655",
+      "buildNumber": "656",
       "infoPlist": {
         "NSCameraUsageDescription": "This app uses the camera to scan QR codes for Bitcoin addresses and Lightning invoices.",
         "NSFaceIDUsageDescription": "Use Face ID to unlock your wallet securely.",
@@ -46,7 +46,7 @@
     },
     "android": {
       "package": "com.kaleidoswap.wallet",
-      "versionCode": 2,
+      "versionCode": 3,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
