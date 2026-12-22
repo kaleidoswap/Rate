@@ -54,6 +54,7 @@ import {
 import { minimumSwapOutput, quoteHasExpired } from '../utils/swap-review';
 import { describeSwapFailure, isConnectionFailure, SWAP_FAILED_COPY, SWAP_UNCONFIRMED_COPY, type SwapFailureCopy } from '../utils/swap-errors';
 import { SwapRouteSummary } from '../components/payments/SwapRouteSummary';
+import { FlowVisual } from '../components/FlowVisual';
 import { ProviderSheet } from '../components/payments/ProviderSheet';
 import {
   fetchSwapOffers, bestSwapOffer, assertSwapQuoteProvider, swapProviderName, type SwapOffer,
@@ -1261,10 +1262,13 @@ export default function SwapScreen({ navigation, route }: Props) {
       return (
         <View>
           <View style={{ alignItems: 'center', paddingVertical: theme.spacing[2] }}>
-            <Animated.View entering={ZoomIn.springify().damping(motion.springSnappy.damping)}
-              style={[styles.progressDot, styles.progressDotDone, styles.successDot]}>
-              <Ionicons name="checkmark" size={32} color={theme.colors.text.inverse} />
-            </Animated.View>
+            <FlowVisual
+              kind="swap"
+              state="done"
+              size={120}
+              fromNetwork={isBtcTicker(swapSuccess.fromTicker) ? 'btc' : 'rgb'}
+              toNetwork={isBtcTicker(swapSuccess.toTicker) ? 'btc' : 'rgb'}
+            />
             <Text style={styles.confirmTitle}>Swap complete</Text>
             <Text style={{ color: theme.colors.text.secondary, marginTop: theme.spacing[1.5], textAlign: 'center' }}>
               {formatDisplayAmount(swapSuccess.fromAmount, swapSuccess.fromTicker)} {unitLabelFor(swapSuccess.fromTicker)}
@@ -1326,7 +1330,16 @@ export default function SwapScreen({ navigation, route }: Props) {
         </View>
 
         {swapState.isExecuting ? (
-          renderProgressSteps()
+          <View style={{ gap: theme.spacing[3], paddingVertical: theme.spacing[2] }}>
+            <FlowVisual
+              kind="swap"
+              state="active"
+              size={116}
+              fromNetwork={isBtcTicker(fromTicker) ? 'btc' : 'rgb'}
+              toNetwork={isBtcTicker(toTicker) ? 'btc' : 'rgb'}
+            />
+            {renderProgressSteps()}
+          </View>
         ) : (
         <ScrollView style={{ maxHeight: Math.min(360, screenHeight * 0.4) }} contentContainerStyle={styles.confirmDetails}>
           {previousReviewQuote && (previousReviewQuote.to_amount !== reviewQuote.to_amount || previousReviewQuote.fee_amount !== reviewQuote.fee_amount) && (

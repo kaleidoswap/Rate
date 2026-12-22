@@ -13,6 +13,7 @@ import { Button } from '../Button';
 import { Callout } from '../Callout';
 import { CopyButton } from '../CopyButton';
 import { AmountText } from '../AmountText';
+import { FlowVisual } from '../FlowVisual';
 import { BridgeAssetIcon } from './BridgeIcons';
 
 export function BridgeOrderTracker({ order, from, to, receivedText, stuck, pollError, onDone }: {
@@ -43,9 +44,17 @@ export function BridgeOrderTracker({ order, from, to, receivedText, stuck, pollE
   return (
     <View style={{ gap: t.spacing[4] }}>
       <View style={{ alignItems: 'center', gap: t.spacing[2], paddingVertical: t.spacing[3] }} accessibilityLiveRegion="polite">
-        {header.icon
-          ? <Ionicons name={header.icon} size={48} color={header.color} />
-          : <ActivityIndicator size="large" color={header.color} />}
+        {failed ? (
+          <Ionicons name="alert-circle" size={48} color={header.color} />
+        ) : (
+          <FlowVisual
+            kind="bridge"
+            state={order.status === 'completed' ? 'done' : 'active'}
+            fromNetwork={from.chain}
+            toNetwork={to.chain}
+            size={116}
+          />
+        )}
         <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.xl, fontWeight: '700' }}>{header.title}</Text>
         <Text style={{ color: t.colors.text.secondary, textAlign: 'center' }}>{header.sub}</Text>
       </View>

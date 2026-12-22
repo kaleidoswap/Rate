@@ -17,8 +17,10 @@ interface Props {
 export default function DepositSuccessOverlay({ visible, ticker, network, account, amountLabel, amountIsBalanceChange, onDone, onActivity }: Props) {
   const { language } = useAppLanguage();
   const it = language === 'it';
+  const isRgb = /rgb/i.test(`${network ?? ''} ${account ?? ''}`);
   return <PaymentSuccessOverlay
     visible={visible}
+    visual={isRgb ? 'rgb' : 'spark'}
     title={it ? 'Pagamento ricevuto' : 'Payment received'}
     amountLabel={amountLabel ? `+${amountLabel}` : ticker}
     subtitle={amountLabel ? (amountIsBalanceChange ? (it ? 'Aumento del saldo rilevato' : 'Detected balance increase') : undefined) : (it ? 'Importo nei dettagli attività' : 'See Activity for the amount')}
