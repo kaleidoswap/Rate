@@ -1,8 +1,8 @@
 package com.kaleidoswap.rgb
 
-import com.utexo.BitcoinNetwork
-import com.utexo.RgbLibException
-import com.utexo.WitnessVersion
+import org.rgbtools.BitcoinNetwork
+import org.rgbtools.RgbLibException
+import org.rgbtools.WitnessVersion
 import java.io.File
 import java.util.UUID
 import org.json.JSONObject
@@ -55,7 +55,7 @@ object DataDirs {
     val staging = File(parent, stagingPrefix + UUID.randomUUID())
     if (!staging.mkdir()) throw IllegalStateException("Could not stage the RGB backup")
     try {
-      com.utexo.restoreBackup(path, password, staging.absolutePath)
+      org.rgbtools.restoreBackup(path, password, staging.absolutePath)
       val source = File(staging, fingerprint)
       if (!source.isDirectory) throw InvalidArgument("This RGB backup belongs to another wallet.")
       val info = runCatching { JSONObject(File(source, MANIFEST).readText()) }.getOrNull()
