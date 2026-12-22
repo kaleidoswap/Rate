@@ -3,12 +3,13 @@ import { depositAmountLabel } from '../utils/deposit-receipt';
 import { NetworkIcon } from '../components/NetworkIcon';
 import { BridgeEntryCard } from '../components/receive/BridgeEntryCard';
 import { ReceiveConnectionNotice } from '../components/receive/ReceiveConnectionNotice';
-import { receiveAmountSats } from '../utils/receive-request';
+import { needsSeparateLightningInvoice, receiveAmountSats } from '../utils/receive-request';
 import { useReceiveGeneration } from '../hooks/useReceiveGeneration';
 import { ReceiveOutcomeCard } from '../components/receive/ReceiveOutcomeCard';
 import { receivePresentation } from '../utils/receive-presentation';
 import { useForegroundClock } from '../hooks/useForegroundClock';
 import { InvoiceExpiry, invoiceExpiry } from '../components/payments/InvoiceExpiry';
+import { PaymentNetworkLabel } from '../components/payments/PaymentNetworkLabel';
 // screens/ReceiveScreen.tsx
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
@@ -18,6 +19,9 @@ import {
   ScrollView,
   ActivityIndicator,
   AppState,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -28,14 +32,12 @@ import { RootState } from '../store';
 import { protocolManager, rgbAccountAdapter, rgbAccountIsOnDevice } from '../services/protocols';
 import { buildUnifiedReceiveURI } from '@kaleidorg/wallet-engine';
 import { selectDisclosureLevel, setLastBtcReceiveRoute } from '../store/slices/settingsSlice';
+import { isRgbConnecting, subscribeRgbConnecting } from '../services/protocols/wdk';
+import { rgbBackupStatus, onRgbBackupStatus, runRgbBackup } from '../services/protocols/rgbBackup';
 import { useRefreshableProtocolStatus } from '../hooks/useProtocol';
 import { useAssetInventory } from '../hooks/useAssetInventory';
 import { inventoryBtc, inventoryTokens } from '../utils/asset-inventory';
-import {
-  getAssetFamily,
-  type AccountId,
-  type NetworkType as ProtocolNetworkType,
-} from '../utils/account-routing';
+import type { AccountId } from '../utils/account-routing';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { createReceiveStyles } from './receive/styles';
 import { ReceiveQr } from '../components/receive/ReceiveQr';
@@ -44,7 +46,7 @@ import { ReceiveRequestActions } from '../components/receive/ReceiveRequestActio
 import { ReceiveRoutePicker } from '../components/receive/ReceiveRoutePicker';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { AmountText } from '../components/AmountText';
-import { ReceiveRequestDetails, requestKind } from '../components/receive/ReceiveRequestDetails';
+import { requestKind } from '../components/receive/ReceiveRequestDetails';
 import DepositSuccessOverlay from '../components/DepositSuccessOverlay';
 import {
   useDepositDetection,
@@ -53,11 +55,13 @@ import {
 } from '../hooks/useDepositDetection';
 import { useSparkAutoClaim } from '../hooks/useSparkAutoClaim';
 import { AssetIcon } from '../components/AssetIcon';
-import { RgbIcon, UsdCoinIcon } from '../components/ProtocolIcons';
+import { Button } from '../components/Button';
+import { Input } from '../components/Input';
+import { RgbIcon } from '../components/ProtocolIcons';
 import { NetworkStack } from '../components/NetworkStack';
 import { AmountEditorModal } from '../components/AmountEditorModal';
 import { RgbAssetSheet, type RgbAssetChoice } from '../components/receive/RgbAssetSheet';
-import { RgbReceiveAdvanced, type RgbUtxoState } from '../components/receive/RgbReceiveAdvanced';
+import { RgbInvoiceOptions, type RgbUtxoState } from '../components/receive/RgbInvoiceOptions';
 import { RgbUtxoSheet } from '../components/rgb/RgbUtxoSheet';
 import { refreshRgbAssets } from '../store/slices/assetsSlice';
 import { rgbInvoiceWatch, rgbWalletSupport } from '../utils/rgb-wallet';
@@ -72,26 +76,32 @@ import {
   type ReceiveProtocol,
 } from '../utils/receive-session';
 import {
-  accountsOnChain, chainLabel, defaultDestination, destinationsFor, legacyRoute, lightningDestinations,
+  accountsOnChain, chainLabel, defaultDestination, destinationsFor, initialReceiveRoute, legacyRoute, lightningDestinations,
   methodsFor, rgbAccountLabel, rgbCanReceiveOnchain, accountLabel, routeOf, universalChains, universalLightning,
-  methodIcons, receiveAccountIcon, receiveAssetLabel, receiveSummary,
-  type ReceiveAccountInfo, type ReceiveCaps, type ReceiveChain, type ReceiveMethodId,
+  methodIcons, receiveAccountIcon, receiveAssetFamily, receiveAssetLabel, receiveSummary,
+  type LegacyNetwork, type ReceiveAccountInfo, type ReceiveAsset, type ReceiveCaps, type ReceiveChain, type ReceiveMethodId, type ReceiveParams,
 } from '../utils/receive-routes';
 import { MyAddressPanel } from '../components/receive/MyAddressPanel';
 import { Sheet } from '../components/Sheet';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { arkadeReceiveOptions, receiveAccountChain } from '../services/kaleidoPay/connect';
+import { rgbLibModule } from '../services/protocols/rgbL1';
+import { rgbOnlineOptions } from '../services/protocols/rgbOnlineOptions';
+import { UTEXO_USDT } from '../services/protocols/utexoUsdt';
 import { claimArkadeLightningReceive, createArkadeLightningReceive, type ArkadeLightningReceive } from '../services/kaleidoPay/arkadeIntents';
 import { BarkBoardingPanel } from '../components/receive/BarkBoardingPanel';
 import NostrContactsSelector from '../components/NostrContactsSelector';
 import { contactKeyFor, recordContactEvent } from '../services/contactHistory';
 import {
-  ANY_RGB_ASSET_ID, DEFAULT_RGB_RECEIVE_OPTIONS, listRgbUtxos, rgbInvoiceParams, rgbReceiveErrorMessage, rgbReceiveSupport,
+  ANY_RGB_ASSET_ID, DEFAULT_RGB_RECEIVE_OPTIONS, NO_RGB_RECEIVE_SUPPORT, RGB_COLLECTIBLE_RECEIVE_AMOUNT_ERROR,
+  listRgbUtxos, rgbInvoiceParams, rgbReceiveErrorMessage, rgbReceiveSupport, rgbReceiveUsesProxyV1,
   type RgbReceiveOptions,
 } from '../utils/rgb-receive';
+import { parseRgbReceiveAmount } from '../utils/rgb-amount';
 import { useFeature } from '../hooks/useFeature';
 
 const NEW_RGB_ASSET_ID = ANY_RGB_ASSET_ID;
+const nativeRgbSupportsBfa = () => rgbLibModule().supportsBfa?.() === true;
 // Verbose receive logging is opt-in even in dev. In an Expo dev client every
 // console.log is a bridge round-trip, and the unified flow emits ~12+ lines per
 // generation plus one on every tap — enough to visibly stall the JS thread while
@@ -109,23 +119,7 @@ const receiveLog = (event: string, details?: Record<string, unknown>) => {
 
 interface Props {
   navigation: any;
-  route?: { params?: { selectedAsset?: any; prefilledAmountSat?: number; prefilledNetwork?: 'lightning' | 'onchain'; prefilledAssetTicker?: string } };
-}
-
-interface RGBAsset {
-  asset_id: string;
-  ticker: string;
-  name: string;
-  precision?: number;
-  balance: number;
-}
-
-interface Asset {
-  asset_id: string;
-  ticker: string;
-  name: string;
-  isRGB: boolean;
-  balance?: number;
+  route?: { params?: ReceiveParams };
 }
 
 interface Channel {
@@ -183,7 +177,18 @@ function formatDepositLayer(layer?: DepositLayer): string {
   }
 }
 
-export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
+export default function ReceiveScreen(props: Props) {
+  const params = props.route?.params;
+  const asset = params?.selectedAsset;
+  // If navigation reuses Receive for a new request, discard the previous code and its work together.
+  const requestKey = JSON.stringify([
+    asset?.asset_id, asset && receiveAssetFamily(asset),
+    params?.prefilledAmountSat, params?.prefilledNetwork, params?.prefilledAssetTicker, params?.rgbInvoicePreset,
+  ]);
+  return <ReceiveRequestScreen key={requestKey} {...props} />;
+}
+
+function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   const merchantOfferOn = useFeature('merchantOffer');
   const dispatch = useAppDispatch();
   const theme = useAppTheme();
@@ -199,35 +204,41 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
   // off by 1e8.
   const bitcoinUnit = 'sats' as const;
 
-  // Fit the QR within the phone width while preserving a generous quiet zone.
-  const { width: screenWidth } = useWindowDimensions();
-  const qrSize = Math.max(96, Math.min(248, Math.round(screenWidth - 104)));
-  
-  const rgbAssets: RGBAsset[] = useMemo(() => inventoryTokens(inventory), [inventory]);
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+
+  const assets = useMemo(() => inventoryTokens(inventory), [inventory]);
+  const rgbAssets = useMemo(() => assets.filter(asset => asset.protocol === 'RGB'), [assets]);
   // Bitcoin as the asset pickers list it.
-  const btcAsset = (): Asset => {
+  const btcAsset = (): ReceiveAsset => {
     const btc = inventoryBtc(inventory);
-    return { asset_id: btc.asset_id, ticker: btc.ticker, name: btc.name, isRGB: false, balance: btc.spendable ?? btc.balance };
+    return { asset_id: btc.asset_id, ticker: btc.ticker, name: btc.name, protocol: 'BTC' };
   };
   
 
   
   // Must call hooks first before any other code
+  const rgbConnecting = React.useSyncExternalStore(subscribeRgbConnecting, isRgbConnecting);
+  const backup = React.useSyncExternalStore(onRgbBackupStatus, rgbBackupStatus);
   const getProtocolStatus = useRefreshableProtocolStatus();
 
-  const [selectedAsset, setSelectedAsset] = useState<Asset>(btcAsset);
+  const mintInvoice = navRoute?.params?.rgbInvoicePreset === 'utexoMint';
+  const passedAsset = navRoute?.params?.selectedAsset ?? (mintInvoice
+    ? rgbAssets.find(asset => asset.asset_id === UTEXO_USDT.signet) ??
+      { asset_id: NEW_RGB_ASSET_ID, ticker: 'RGB', name: 'Any RGB asset', protocol: 'RGB' as const }
+    : undefined);
+  const startRoute = initialReceiveRoute(passedAsset);
+  const [selectedAsset, setSelectedAsset] = useState<ReceiveAsset>(() => passedAsset ?? btcAsset());
+  const [awaitingPrefilledAsset, setAwaitingPrefilledAsset] = useState(() => !passedAsset && !!navRoute?.params?.prefilledAssetTicker);
+  const appliedPrefill = useRef(false);
 
-  // Network selection allows the per-protocol types plus a 'unified' single-QR mode.
-  type ReceiveMode = ProtocolNetworkType | 'unified';
   // Default to the single "All networks" QR; specific networks are opt-in.
-  const [networkType, setNetworkType] = useState<ReceiveMode>('unified');
+  const [networkType, setNetworkType] = useState<LegacyNetwork>(startRoute.networkType);
   const [address, setAddress] = useState('');
   // Unified receive (single BIP21 QR embedding all available methods)
   const [unifiedUri, setUnifiedUri] = useState('');
   const [unifiedLoading, setUnifiedLoading] = useState(false);
   const [unifiedError, setUnifiedError] = useState<string | null>(null);
-  // Single source of truth for every leg encoded in the visible QR. Generation,
-  // address disclosure, deposit monitoring, and Spark claiming all consume this.
+  // The methods on screen, including any invoice shown separately from the universal code.
   const [receiveMethods, setReceiveMethods] = useState<ReceiveMethod[]>([]);
   const receiveNetworks = receiveMethods.map(method => receiveAccountChain(method.protocol));
   const unifiedReceiveNetwork = receiveNetworks.length > 0 && receiveNetworks.every(n => n && n === receiveNetworks[0]) ? receiveNetworks[0] : undefined;
@@ -248,26 +259,28 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
   const walletId = useAppSelector((state: RootState) => state.wallet?.activeWallet?.id);
   const isLite = disclosureLevel === 'lite';
   // The account the payment lands in, for methods more than one account can receive.
-  const [selectedAccount, setSelectedAccount] = useState<AccountId | null>(null);
+  const [selectedAccount, setSelectedAccount] = useState<AccountId | null>(startRoute.selectedAccount);
   const restoredBtcRoute = useRef(false);
   // Receive by method (how it arrives, then where it lands) or by account (the reverse).
   // Request (a one-off code) or My address (the reusable ones).
   const [receiveTab, setReceiveTab] = useState<'request' | 'address'>('request');
   const [showOptions, setShowOptions] = useState(false);
-  const [showOtherAssets, setShowOtherAssets] = useState(false);
   // What the request is for: the Lightning invoice description.
   const [note, setNote] = useState('');
   // Who the request is for (optional): it goes into that contact's history.
   const [requestContact, setRequestContact] = useState<{ name: string; key: string } | null>(null);
   const [showContactPicker, setShowContactPicker] = useState(false);
   const requestEventId = useRef<string | null>(null);
+  const requestScrollView = useRef<ScrollView>(null);
   const [amount, setAmount] = useState('');
-  const [expirySeconds, setExpirySeconds] = useState(3600);
+  const [expirySeconds, setExpirySeconds] = useState(mintInvoice ? 86_400 : 3600);
   const [showCountdown, setShowCountdown] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [showRgbAssets, setShowRgbAssets] = useState(false);
   const [rgbOptions, setRgbOptions] = useState<RgbReceiveOptions>(DEFAULT_RGB_RECEIVE_OPTIONS);
+  const [rgbAmountDraft, setRgbAmountDraft] = useState<{ text: string; precision: number } | null>(null);
+  const [rgbInvoiceEditing, setRgbInvoiceEditing] = useState(false);
   const [rgbUtxos, setRgbUtxos] = useState<RgbUtxoState | null>(null);
   const [showCreateUtxos, setShowCreateUtxos] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -331,7 +344,8 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
 
   // Watch for an incoming deposit whenever a receive address / invoice is shown,
   // then celebrate with the success overlay (mirrors rate-extension).
-  const receiveTarget = unifiedUri || address;
+  const separateArkadeInvoice = networkType === 'unified' && needsSeparateLightningInvoice(arkadeReceive) ? arkadeReceive : null;
+  const receiveTarget = unifiedUri || address || separateArkadeInvoice?.invoice;
   const isFocused = useIsFocused();
   const [isAppActive, setIsAppActive] = useState(AppState.currentState === 'active');
   useEffect(() => {
@@ -407,7 +421,10 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
         if (cancelled) return;
         if (phase === 'settled') {
           stop();
-          handleDepositDetected({ layer: 'lightning', status: 'confirmed', protocol: 'ARKADE' });
+          handleDepositDetected({
+            layer: 'lightning', status: 'confirmed', protocol: 'ARKADE', assetId: 'BTC',
+            amount: arkadeReceive.amountSats, amountSource: 'payment',
+          });
         } else if (phase === 'funded') {
           handleDepositStatus({ layer: 'lightning', status: 'pending', protocol: 'ARKADE', message: 'Payment received by the swap provider · claiming into Arkade' });
         } else if (phase === 'cancelled' || phase === 'refunded' || phase === 'failed') {
@@ -438,15 +455,14 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
   const receiveAccounts: ReceiveAccountInfo[] = (['RGB', 'SPARK', 'ARKADE', 'BARK'] as AccountId[])
     .filter((account) => connectedNow[account] && (account !== 'BARK' || !isLite))
     .map((account) => ({ account, chain: receiveAccountChain(account) }));
-  const isUsdAsset = /usd/i.test(selectedAsset.ticker);
-  // The universal code is for BTC, or for USD (a BIP321 QR embedding the USD-receiving
-  // methods: RGB USDT invoice, Spark).
-  const unifiedAsset: 'BTC' | 'USD' = isUsdAsset ? 'USD' : 'BTC';
-  const assetFamily = isUsdAsset ? 'USD' as const : getAssetFamily(selectedAsset.asset_id, selectedAsset.ticker);
-  // An asset the RGB account doesn't hold yet (any, or one by contract id) has no channel: on-chain only.
-  const rgbAssetHeld = rgbAssets.some((a) => a.asset_id === selectedAsset.asset_id);
+  const assetFamily = receiveAssetFamily(selectedAsset);
+  // On shorter phones, leave room for RGB amount and sharing around the code.
+  const qrLimit = assetFamily === 'RGB' ? Math.min(248, screenHeight * 0.36) : 248;
+  const qrSize = Math.max(96, Math.round(Math.min(qrLimit, screenWidth - 104)));
+  // A request for any asset has no contract on the node's Lightning channel.
+  const heldRgbAsset = assetFamily === 'RGB' ? rgbAssets.find((a) => a.asset_id === selectedAsset.asset_id) : undefined;
   const receiveMethodIds: ReceiveMethodId[] = methodsFor(assetFamily, receiveAccounts, caps)
-    .filter((m) => assetFamily !== 'RGB' || rgbAssetHeld || m === 'onchain');
+    .filter((m) => assetFamily !== 'RGB' || heldRgbAsset || m === 'onchain');
   const route = routeOf({ networkType, arkadeSubMode, selectedAccount });
   const destinationsOf = (method: ReceiveMethodId) => destinationsFor(method, receiveAccounts, caps, assetFamily);
   const routeDestinations = destinationsOf(route.method);
@@ -458,9 +474,21 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
   const rgbAdapterNow = rgbAccountAdapter();
   const rgbConnected = !!rgbAdapterNow?.isConnected();
   const rgbSupport = rgbReceiveSupport(rgbConnected ? rgbAdapterNow : null);
-  // RGB invoice options are an Advanced-mode control; Lite always makes the default invoice.
-  const showRgbAdvanced = !isLite && selectedAsset.isRGB && networkType === 'onchain' && rgbConnected;
-  const rgbOptionsInEffect = isLite ? DEFAULT_RGB_RECEIVE_OPTIONS : rgbOptions;
+  const rgbOnchain = assetFamily === 'RGB' && networkType === 'onchain';
+  const rgbProxyV1 = rgbOnchain && rgbConnected && rgbReceiveUsesProxyV1(rgbAdapterNow, nativeRgbSupportsBfa);
+  const assetRouteAvailable = !awaitingPrefilledAsset &&
+    (assetFamily === 'BTC' || receiveMethodIds.includes(route.method));
+  const showRgbInvoiceOptions = assetRouteAvailable && assetFamily === 'RGB';
+  const canChooseRgb = rgbConnected && rgbCanReceiveOnchain(caps);
+  const rgbAmount = rgbAmountDraft?.text ?? '';
+  // Keep units stable while a holding refreshes in the background.
+  const rgbPrecision = rgbAmountDraft?.precision ?? heldRgbAsset?.precision;
+  const parsedRgbAmount = rgbPrecision === undefined ? { kind: 'open' } as const : parseRgbReceiveAmount(rgbAmount, rgbPrecision);
+  const rgbAmountError = parsedRgbAmount.kind === 'invalid' ? parsedRgbAmount.message
+    : error === RGB_COLLECTIBLE_RECEIVE_AMOUNT_ERROR ? error : undefined;
+  const rgbAmountUnits = parsedRgbAmount.kind === 'fixed' ? parsedRgbAmount.amount : undefined;
+  const requestedRgbAmount = rgbAmountUnits === undefined ? undefined : `${rgbAmount.trim()} ${selectedAsset.ticker || selectedAsset.name}`;
+  const showRgbDraft = showRgbInvoiceOptions && (rgbInvoiceEditing || !!rgbAmountError);
   // A fixed-amount destination (Bark, Arkade Lightning) waits for an amount instead of failing.
   const awaitingAmount = networkType === 'lightning' && !!routeTarget?.needsAmount && requestedSats <= 0;
 
@@ -498,7 +526,7 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
     setNetworkType(next.networkType);
     setArkadeSubMode(next.arkadeSubMode);
     setSelectedAccount(next.selectedAccount);
-    if (selectedAsset.ticker === 'BTC' && next.arkadeSubMode === 'ark') {
+    if (assetFamily === 'BTC' && next.arkadeSubMode === 'ark') {
       dispatch(setLastBtcReceiveRoute({
         axis: 'method',
         network: next.networkType,
@@ -517,7 +545,8 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
     if (
       restoredBtcRoute.current
       || isLite
-      || selectedAsset.ticker !== 'BTC'
+      || assetFamily !== 'BTC'
+      || awaitingPrefilledAsset
       || !lastBtcReceiveRoute
     ) return;
     const saved = routeOf({ networkType: lastBtcReceiveRoute.network, arkadeSubMode: 'ark', selectedAccount: lastBtcReceiveRoute.account });
@@ -525,7 +554,7 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
     restoredBtcRoute.current = true;
     setSelectedAccount(lastBtcReceiveRoute.account);
     setNetworkType(lastBtcReceiveRoute.network);
-  }, [receiveMethodIds, isLite, lastBtcReceiveRoute, selectedAsset.ticker]);
+  }, [receiveMethodIds, isLite, lastBtcReceiveRoute, assetFamily, awaitingPrefilledAsset]);
   
   // Load Lightning channels
   const loadChannels = async () => {
@@ -548,52 +577,6 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
     }
   };
 
-  // Get assets available for Lightning (assets that have channels)
-  const getLightningAssets = (): Asset[] => {
-    const lightningAssets: Asset[] = [btcAsset()];
-
-    // Add RGB assets that have Lightning channels
-    const rgbAssetsWithChannels = channels
-      .filter(channel => channel.asset_id && channel.asset_id !== 'BTC' && channel.is_usable)
-      .map(channel => {
-        const rgbAsset = rgbAssets.find(asset => asset.asset_id === channel.asset_id);
-        return rgbAsset ? {
-          asset_id: rgbAsset.asset_id,
-          ticker: rgbAsset.ticker,
-          name: rgbAsset.name,
-          isRGB: true,
-          balance: rgbAsset.balance || 0,
-        } : null;
-      })
-      .filter(asset => asset !== null) as Asset[];
-
-    // Remove duplicates
-    const uniqueRgbAssets = rgbAssetsWithChannels.filter((asset, index, self) => 
-      index === self.findIndex(a => a.asset_id === asset.asset_id)
-    );
-
-    return [...lightningAssets, ...uniqueRgbAssets];
-  };
-
-  // Get assets available for on-chain (all assets)
-  const getOnChainAssets = (): Asset[] => [
-    btcAsset(),
-    ...(Array.isArray(rgbAssets) ? rgbAssets.map((asset: RGBAsset) => ({
-      asset_id: asset.asset_id,
-      ticker: asset.ticker,
-      name: asset.name,
-      isRGB: true,
-      balance: asset.balance || 0,
-    })) : [])
-  ];
-
-  // Get available assets based on network type (memoized to prevent re-renders)
-  const allAssets: Asset[] = useMemo(() => {
-    return networkType === 'lightning' 
-      ? getLightningAssets() 
-      : getOnChainAssets();
-  }, [networkType, inventory, channels]);
-
   // A Lightning invoice that pays into `account`. `layer: 'BTC_LN'` matters for Spark:
   // without it the adapter mints a native Spark invoice, not a BOLT11.
   const createLightningInvoice = async (
@@ -613,7 +596,7 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
         30_000,
       );
       // The swap lands as an Arkade balance once claimed; the claim loop watches it.
-      return { invoice: receive.invoice, protocol: 'ARKADE', monitor: 'balance', arkade: receive };
+      return { invoice: receive.invoice, protocol: 'ARKADE', monitor: 'none', arkade: receive };
     }
     if (account === 'BARK') {
       const bark = protocolManager.getAdapterIfAvailable('BARK');
@@ -640,7 +623,7 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
 
   const generateAddress = async () => {
     cancelScheduledAddress.current();
-    if (!selectedAsset) return;
+    if (!assetRouteAvailable || rgbAmountError || rgbInvoiceEditing) return;
 
     const generationId = addressGenerationRef.current + 1;
     addressGenerationRef.current = generationId;
@@ -664,15 +647,14 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
       // ── Spark network ──
       if (networkType === 'spark') {
         try {
-          const sparkAdapter = protocolManager.getAdapter('SPARK');
-          const cleanAmount = amount.replace(/,/g, '');
-          const numericAmount = parseFloat(cleanAmount);
-          if (!isNaN(numericAmount) && numericAmount > 0) {
+          const sparkAdapter = protocolManager.getAdapterIfAvailable('SPARK');
+          if (!sparkAdapter?.isConnected()) throw new Error('Connect your Spark account to receive on Spark.');
+          if (assetFamily === 'BTC' && requestedSats > 0) {
             // Amount-bound native Spark invoice (sats).
             const invoice = await runReceiveOperation('Create Spark invoice', () =>
               sparkAdapter.createInvoice({
-                amount: receiveAmountSats(amount, bitcoinUnit),
-                description: note || `Receive ${cleanAmount} ${bitcoinUnit}`,
+                amount: requestedSats,
+                description: note || `Receive ${requestedSats} ${bitcoinUnit}`,
                 expirySeconds,
               }));
             result = invoice.invoice;
@@ -863,12 +845,31 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
           const params = rgbInvoiceParams({
             assetId: selectedAsset.asset_id,
             expirySeconds,
-            options: rgbOptionsInEffect,
+            options: rgbOptions,
+            amount: rgbAmountUnits,
             support: rgbReceiveSupport(rgbAssetAdapter),
+            proxyV1: rgbReceiveUsesProxyV1(rgbAssetAdapter, nativeRgbSupportsBfa),
           });
+          if (mintInvoice && (!rgbAccountIsOnDevice() || receiveAccountChain('RGB') !== 'signet')) {
+            throw new Error('Utexo Mint requires RGB on this phone on public Signet.');
+          }
+          if (mintInvoice) {
+            if (params.asset_id !== undefined && params.asset_id !== UTEXO_USDT.signet) {
+              throw new Error('Utexo Mint requires the Utexo USDT contract on public Signet.');
+            }
+            if (!nativeRgbSupportsBfa() || !rgbOnlineOptions('signet')?.evmChains?.['42161']) {
+              throw new Error('This build needs the public Signet bridge configuration to receive a Utexo mint.');
+            }
+            const validity = Number(params.duration_seconds);
+            if (params.amount !== undefined || validity <= 43_200 || validity > 90_000) {
+              throw new Error('Leave the amount open and select a one-day expiry for Utexo Mint.');
+            }
+          }
+          const issuedAt = Date.now();
           const rgbInvoice = await runReceiveOperation('Create RGB asset invoice', (signal) =>
             callAbortableAdapterMethod<any>(rgbAssetAdapter, 'createRgbInvoice', [params], signal));
           result = rgbInvoice?.invoice ?? rgbInvoice?.recipient_id;
+          const expiration = Number(rgbInvoice?.expiration_timestamp ?? rgbInvoice?.expirationTimestamp);
           // Watch the invoice's own transfer where the account lists transfers; else its balance.
           const watch = rgbInvoiceWatch(rgbInvoice, rgbWalletSupport(rgbAssetAdapter), selectedAsset.asset_id === NEW_RGB_ASSET_ID ? 'none' : 'balance');
           methodMeta = {
@@ -878,12 +879,12 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
             kind: 'invoice',
             layer: 'rgb',
             assetId: selectedAsset.asset_id,
+            expiresAt: Number.isSafeInteger(expiration) && expiration > 0
+              ? expiration * 1000
+              : issuedAt + Number(params.duration_seconds) * 1000,
             ...watch,
           };
         } else {
-          // RGB-over-Lightning invoice, always open-amount: the sender fills it in.
-          // `amount` is the BTC/sats request (the amount row is hidden for RGB
-          // assets), so it must never be read as asset units here.
           const rgbAssetLnAdapter = protocolManager.getAdapterIfAvailable('RGB_LN');
           if (!rgbAssetLnAdapter?.isConnected()) {
             throw new Error('Connect your RGB Lightning node in Settings to receive RGB assets.');
@@ -894,8 +895,9 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
               'createInvoice',
               [{
                 asset: selectedAsset.asset_id,
+                ...(rgbAmountUnits === undefined ? {} : { assetAmount: rgbAmountUnits }),
                 description: note || `Receive ${selectedAsset.ticker}`,
-                expirySeconds,
+                expirySeconds: rgbOptions.durationSeconds ?? expirySeconds,
               }],
               signal,
             ));
@@ -945,7 +947,7 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
         ms: Math.round(nowMs() - startedAt),
       });
       const errorMessage = error instanceof Error ? error.message : 'Failed to generate address. Please try again.';
-      setError(rgbReceiveErrorMessage(errorMessage, { advanced: showRgbAdvanced, onDevice: rgbAccountIsOnDevice() }));
+      setError(rgbReceiveErrorMessage(errorMessage, { advanced: rgbOnchain && rgbSupport.invoiceKind, onDevice: rgbAccountIsOnDevice() }));
       setAddress('');
     } finally {
       if (isCurrentGeneration()) setLoading(false);
@@ -953,147 +955,6 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
   };
 
   // ──────────────────────────────────────────────────────────────────────
-  // USD unified receive: a BIP321 QR (address-less) embedding the ways to receive
-  // USD (USDt) across protocols — an RGB USDT invoice (RGB-LN or RGB-L1) and
-  // the Spark address. Caller has already reset loading/error state.
-  const generateUsdUnifiedUri = async (generationId: number, allowRgb: boolean) => {
-    const isCurrentGeneration = () => unifiedGenerationRef.current === generationId;
-    const startedAt = nowMs();
-    receiveLog('unified.usd.start', { generationId });
-    const rgb = rgbAccountAdapter();
-    const spark = protocolManager.getAdapterIfAvailable('SPARK');
-    receiveLog('unified.usd.adapters', {
-      generationId,
-      rgb: !!rgb?.isConnected(),
-      spark: !!spark?.isConnected(),
-    });
-
-    let sparkAddress: string | undefined;
-    let rgbInvoice: string | undefined;
-    let rgbWatch: ReturnType<typeof rgbInvoiceWatch> = { monitor: 'balance' };
-
-    // The RGB USDT asset (from the loaded RGB assets), for an RGB invoice.
-    const usdtRgb = rgbAssets.find((a) => /usdt/i.test(a.ticker));
-
-    try {
-      await Promise.allSettled([
-        // 1) RGB USDT invoice (covers RGB-LN and RGB on-chain L1).
-        (async () => {
-          const taskStartedAt = nowMs();
-          if (!allowRgb || !rgb?.isConnected() || !usdtRgb?.asset_id || !rgb.createRgbInvoice) return;
-          try {
-            const inv: any = await runReceiveOperation(
-              'Create RGB USDT invoice',
-              (signal) => callAbortableAdapterMethod<any>(
-                rgb,
-                'createRgbInvoice',
-                [{ assetId: usdtRgb.asset_id }],
-                signal,
-              ),
-            );
-            const invoice = inv?.invoice ?? inv?.recipient_id;
-            if (invoice) {
-              rgbInvoice = invoice;
-              rgbWatch = rgbInvoiceWatch(inv, rgbWalletSupport(rgb));
-            }
-            receiveLog('unified.usd.rgb.done', {
-              generationId,
-              ok: !!invoice,
-              ms: Math.round(nowMs() - taskStartedAt),
-            });
-          } catch (e) { console.warn('USD: RGB invoice failed', e); }
-        })(),
-
-        // 2) Spark address (for a Spark USD token transfer).
-        (async () => {
-          const taskStartedAt = nowMs();
-          if (!spark?.isConnected()) return;
-          try {
-            const addr = await runReceiveOperation(
-              'Create Spark USD address',
-              () => spark.getReceiveAddress('SPARK'),
-            );
-            if (addr?.address) sparkAddress = addr.address;
-            receiveLog('unified.usd.spark.done', {
-              generationId,
-              ok: !!addr?.address,
-              ms: Math.round(nowMs() - taskStartedAt),
-            });
-          } catch (e) { console.warn('USD: Spark address failed', e); }
-        })(),
-      ]);
-
-      if (!sparkAddress && !rgbInvoice) {
-        if (isCurrentGeneration()) {
-          receiveLog('unified.usd.empty', {
-            generationId,
-            ms: Math.round(nowMs() - startedAt),
-          });
-          setUnifiedError('No way to receive USD yet. Connect Spark or an RGB Lightning node.');
-        }
-        return;
-      }
-
-      if (!isCurrentGeneration()) {
-        receiveLog('unified.usd.stale', { generationId, activeGenerationId: unifiedGenerationRef.current });
-        return;
-      }
-
-      const methods: string[] = [];
-      if (rgbInvoice) methods.push('RGB USDT');
-      if (sparkAddress) methods.push('Spark');
-
-      setReceiveMethods(
-        [
-          rgbInvoice && usdtRgb && {
-            key: 'rgb',
-            label: 'RGB USDT invoice',
-            value: rgbInvoice,
-            protocol: 'RGB',
-            kind: 'invoice',
-            layer: 'rgb',
-            assetId: usdtRgb.asset_id,
-            ...rgbWatch,
-          },
-          sparkAddress && {
-            key: 'spark',
-            label: 'Spark',
-            value: sparkAddress,
-            protocol: 'SPARK',
-            kind: 'address',
-            layer: 'spark',
-            monitor: 'balance',
-            assetId: 'USD',
-          },
-        ].filter(Boolean) as ReceiveMethod[],
-      );
-
-      const uri = buildUnifiedReceiveURI({
-        sparkAddress,
-        rgbInvoice,
-        // Marks this as a token request, so no wallet pays it as plain bitcoin.
-        assetId: usdtRgb?.asset_id ?? 'USD',
-        label: 'KaleidoSwap USD',
-      });
-      setUnifiedUri(uri);
-      receiveLog('unified.usd.complete', {
-        generationId,
-        methods,
-        uriLength: uri.length,
-        ms: Math.round(nowMs() - startedAt),
-      });
-    } catch (e: any) {
-      console.error('USD: unified receive failed', e);
-      if (isCurrentGeneration()) {
-        setUnifiedError(e?.message || 'Failed to build USD receive code.');
-      }
-    } finally {
-      if (isCurrentGeneration()) {
-        setUnifiedLoading(false);
-      }
-    }
-  };
-
   // Unified receive: build ONE BIP321 QR embedding every available method.
   // Defensive — each adapter call is wrapped so a missing/disconnected
   // protocol is silently skipped rather than failing the whole QR.
@@ -1108,13 +969,13 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
     reason?: string;
   } = {}) => {
     cancelScheduledUnified.current();
+    if (!assetRouteAvailable || assetFamily !== 'BTC') return;
     const startedAt = nowMs();
     const generationId = unifiedGenerationRef.current + 1;
     unifiedGenerationRef.current = generationId;
     const isCurrentGeneration = () => unifiedGenerationRef.current === generationId;
     receiveLog('unified.start', {
       generationId,
-      unifiedAsset,
       amount,
       networkType,
       includeLightning,
@@ -1130,11 +991,6 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
       setUnifiedUri('');
       setReceiveMethods([]);
       unifiedCollectedRef.current = null;
-    }
-
-    if (unifiedAsset === 'USD') {
-      await generateUsdUnifiedUri(generationId, reason === 'manual');
-      return;
     }
 
     // One code carries one network: only accounts on the chosen chain take part
@@ -1273,7 +1129,9 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
             try {
               const created = await createLightningInvoice(universalLnAccount, amountSats, note || 'Receive Bitcoin');
               if (created.invoice) {
-                collected.lightningInvoice = created.invoice;
+                if (!needsSeparateLightningInvoice(created.arkade ?? null)) {
+                  collected.lightningInvoice = created.invoice;
+                }
                 if (created.arkade) nextArkadeReceive = created.arkade;
                 addMethod({
                   key: 'lightning', label: 'Lightning invoice', value: created.invoice,
@@ -1301,7 +1159,7 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
     if (collected.sparkAddress) methods.push('Spark');
     if (collected.arkadeAddress) methods.push('Ark');
 
-    if (methods.length === 0) {
+    if (methods.length === 0 && !needsSeparateLightningInvoice(nextArkadeReceive)) {
       receiveLog('unified.empty', {
         generationId,
         ms: Math.round(nowMs() - startedAt),
@@ -1316,7 +1174,7 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
     }
 
     try {
-      const uri = buildCurrentUnifiedUri();
+      const uri = methods.length ? buildCurrentUnifiedUri() : '';
 
       // Keep addresses available for an explicit invoice refresh.
       unifiedCollectedRef.current = {
@@ -1342,50 +1200,18 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
   };
 
   const cancelScheduledUnified = useReceiveGeneration(
-    networkType === 'unified' ? JSON.stringify([unifiedAsset, amount, expirySeconds, activeChain, universalLnAccount, note]) : null,
+    networkType === 'unified' && assetRouteAvailable && assetFamily === 'BTC' ? JSON.stringify([amount, expirySeconds, activeChain, universalLnAccount, note]) : null,
     () => setUnifiedLoading(true),
     () => { void generateUnifiedUri({ includeLightning: true, reason: 'auto' }); },
     () => { unifiedGenerationRef.current += 1; },
-    isFocused && isAppActive && !unifiedUri,
+    isFocused && isAppActive && !unifiedUri && !separateArkadeInvoice,
   );
-
-  // "All networks" can only encode BTC or USD — a custom RGB asset falls back
-  // to a specific on-chain (RGB) invoice.
-  useEffect(() => {
-    const t = selectedAsset.ticker;
-    const isBtcOrUsd = t === 'BTC' || /usd/i.test(t);
-    if (!isBtcOrUsd && networkType === 'unified') {
-      setNetworkType('onchain');
-    }
-  }, [selectedAsset.asset_id, networkType, arkadeSubMode, selectedAccount]);
-
-  // Reset selected asset if not available in current network type
-  useEffect(() => {
-    if (selectedAsset && allAssets.length > 0) {
-      const isAssetAvailable =
-        selectedAsset.asset_id === NEW_RGB_ASSET_ID ||
-        // Any RGB asset can be received on-chain, held or not (picked by contract id).
-        (selectedAsset.isRGB && networkType === 'onchain') ||
-        // Synthetic 'USD' isn't a real per-network asset (it's the multi-protocol
-        // USD aggregator) so it never appears in allAssets — don't bounce it to BTC.
-        selectedAsset.asset_id === 'USD' ||
-        /usd/i.test(selectedAsset.ticker) ||
-        allAssets.some(asset => asset.asset_id === selectedAsset.asset_id);
-      if (!isAssetAvailable) {
-        // Reset to BTC if current asset is not available
-        const btcAsset = allAssets.find(asset => asset.asset_id === 'BTC');
-        if (btcAsset) {
-          setSelectedAsset(btcAsset);
-        } else if (allAssets.length > 0) {
-          setSelectedAsset(allAssets[0]);
-        }
-      }
-    }
-  }, [allAssets]);
 
   // A single request identity prevents overlapping amount/network regeneration.
   const cancelScheduledAddress = useReceiveGeneration(
-    networkType !== 'unified' && !awaitingAmount ? JSON.stringify([selectedAsset.asset_id, networkType, arkadeSubMode, routeDestination, amount, expirySeconds, note, selectedAsset.isRGB ? rgbOptionsInEffect : null]) : null,
+    networkType !== 'unified' && assetRouteAvailable && !awaitingAmount && !rgbAmountError && !rgbInvoiceEditing
+      ? JSON.stringify([selectedAsset.asset_id, networkType, arkadeSubMode, routeDestination, amount, expirySeconds, note, showRgbInvoiceOptions ? [rgbOptions, rgbAmountUnits] : null])
+      : null,
     () => { setAddress(''); setError(null); setLoading(true); },
     () => { void generateAddress(); },
     () => { addressGenerationRef.current += 1; },
@@ -1417,46 +1243,75 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
 
   // Human label for the current requested amount (BTC view + ≈USD).
   const isGeneratingReceive =
-    (networkType === 'unified' && unifiedLoading && !unifiedUri) ||
+    (networkType === 'unified' && unifiedLoading && !receiveTarget) ||
     (networkType !== 'unified' && loading && !address);
-  const deadlines = useMemo(() => receiveMethods.map(method => invoiceExpiry(method.value)).filter((deadline): deadline is number => deadline !== null), [receiveMethods]);
-  const requestNow = useForegroundClock(isFocused && deadlines.length > 0);
-  const requestPresentation = receivePresentation(depositMonitor.status, deadlines.some(deadline => deadline <= requestNow));
+  const deadlines = useMemo(() => receiveMethods
+    .filter(method => method.value !== separateArkadeInvoice?.invoice)
+    .map(method => method.expiresAt ?? invoiceExpiry(method.value)).filter((deadline): deadline is number => deadline !== null),
+  [receiveMethods, separateArkadeInvoice]);
+  // The maker's offer can close before the BOLT11 stops being payable. Keep polling old
+  // payments until they resolve, while showing new payers only an active maker request.
+  const separateExpiry = separateArkadeInvoice ? separateArkadeInvoice.expiresAt * 1000 : null;
+  const requestNow = useForegroundClock(isFocused && (deadlines.length > 0 || separateExpiry !== null));
+  const separateExpired = separateExpiry !== null && separateExpiry <= requestNow;
+  const arkadeInvoiceFailed = !!separateArkadeInvoice &&
+    depositMonitor.layer === 'lightning' && depositMonitor.protocol === 'ARKADE' && depositMonitor.status === 'failed';
+  const separateFailed = !!unifiedUri && arkadeInvoiceFailed;
+  const presentationStatus = separateFailed ? 'idle' : depositMonitor.status;
+  const requestPresentation = receivePresentation(presentationStatus,
+    deadlines.some(deadline => deadline <= requestNow) || (!unifiedUri && separateExpired));
   const showOutcome = ['expired', 'pending', 'confirmed', 'claimed', 'failed'].includes(requestPresentation);
   const refreshRequest = () => {
+    if (arkadeInvoiceFailed) {
+      setArkadeReceive(null);
+      setReceiveMethods(methods => methods.filter(method => method.value !== separateArkadeInvoice?.invoice));
+    }
     setDepositMonitor({ status: 'idle' });
     if (networkType === 'unified') void generateUnifiedUri({ includeLightning: true, preserveExisting: true, reason: 'manual' });
     else void generateAddress();
   };
   const monitorStatus: DepositMonitorStatus =
-    isGeneratingReceive ? 'generating' : depositMonitor.status === 'idle' ? 'watching' : depositMonitor.status;
+    isGeneratingReceive ? 'generating' : presentationStatus === 'idle' ? 'watching' : presentationStatus;
   const monitorVisible =
     isGeneratingReceive ||
     (!!receiveTarget && !showDepositSuccess) ||
     ['pending', 'claimed', 'failed', 'expired'].includes(depositMonitor.status);
 
+  const selectReceiveAsset = (asset: ReceiveAsset) => {
+    appliedPrefill.current = true;
+    setAwaitingPrefilledAsset(false);
+    cancelScheduledAddress.current();
+    resetReceiveSurface();
+    setRgbAmountDraft(null);
+    setRgbInvoiceEditing(false);
+    setRgbOptions(DEFAULT_RGB_RECEIVE_OPTIONS);
+    setSelectedAsset(asset);
+    const next = initialReceiveRoute(asset);
+    setSelectedAccount(next.selectedAccount);
+    setArkadeSubMode(next.arkadeSubMode);
+    setNetworkType(next.networkType);
+    if (asset.asset_id !== 'BTC') setAmount('');
+  };
+
   // An RGB asset is received on-chain into the RGB account.
   const receiveRgbAsset = (asset: RgbAssetChoice | null) => {
-    feedback.select();
-    resetReceiveSurface();
-    setSelectedAsset(asset
-      ? { asset_id: asset.asset_id, ticker: asset.ticker, name: asset.name, isRGB: true }
-      : { asset_id: NEW_RGB_ASSET_ID, ticker: 'RGB', name: 'Any RGB asset', isRGB: true });
-    setSelectedAccount('RGB');
-    setArkadeSubMode('ark');
-    setNetworkType('onchain');
+    if (assetFamily === 'RGB' && networkType === 'onchain' && selectedAsset.asset_id === (asset?.asset_id ?? NEW_RGB_ASSET_ID)) return;
+    selectReceiveAsset(asset
+      ? { ...asset, protocol: 'RGB' }
+      : { asset_id: NEW_RGB_ASSET_ID, ticker: 'RGB', name: 'Any RGB asset', protocol: 'RGB' });
   };
 
   // Prefilled from KaleidoMind once: the asset, network (Advanced only) and amount asked for.
-  const appliedPrefill = useRef(false);
   useEffect(() => {
     const p = navRoute?.params;
     if (appliedPrefill.current || !p || (!p.prefilledAmountSat && !p.prefilledNetwork && !p.prefilledAssetTicker)) return;
-    if (p.prefilledAssetTicker) {
-      const token = rgbAssets.find((a) => a.ticker.toUpperCase() === p.prefilledAssetTicker!.toUpperCase());
-      if (!token) return;
+    if (p.selectedAsset && p.selectedAsset.asset_id !== 'BTC') {
       appliedPrefill.current = true;
-      receiveRgbAsset({ asset_id: token.asset_id, ticker: token.ticker, name: token.name });
+      return;
+    }
+    if (!p.selectedAsset && p.prefilledAssetTicker) {
+      const candidates = assets.filter(asset => asset.ticker.toUpperCase() === p.prefilledAssetTicker!.toUpperCase());
+      if (candidates.length === 1) selectReceiveAsset(candidates[0]);
       return;
     }
     appliedPrefill.current = true;
@@ -1466,26 +1321,46 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
     }
     if (Number.isSafeInteger(p.prefilledAmountSat) && p.prefilledAmountSat! > 0) setAmount(String(p.prefilledAmountSat));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navRoute?.params, rgbAssets]);
+  }, [navRoute?.params, assets]);
 
   const loadRgbUtxos = async () => {
     const adapter = rgbAccountAdapter();
     if (!adapter?.isConnected()) return;
     setRgbUtxos({ loading: true });
     try {
-      const list = await runReceiveOperation('List RGB UTXOs', () => listRgbUtxos(adapter), 15_000);
+      const list = await runTimedReceiveOperation('List RGB UTXOs', () => listRgbUtxos(adapter), 15_000);
       setRgbUtxos({ loading: false, list });
     } catch {
       setRgbUtxos({ loading: false, error: 'Couldn’t load your receive slots. Try again.' });
     }
   };
 
-  const changeRgbOptions = (next: RgbReceiveOptions) => {
+  const startRgbInvoiceEdit = () => {
+    if (rgbInvoiceEditing) return;
+    cancelScheduledAddress.current();
     resetReceiveSurface();
+    setRgbInvoiceEditing(true);
+  };
+
+  const changeRgbOptions = (next: RgbReceiveOptions) => {
+    if (next.kind === rgbOptions.kind && next.durationSeconds === rgbOptions.durationSeconds && next.minConfirmations === rgbOptions.minConfirmations) return;
+    startRgbInvoiceEdit();
     setRgbOptions(next);
   };
 
-  // ── Asset tabs: BTC | USD | (custom) | + ──────────────────────────────────
+  const changeRgbAmount = (next: string) => {
+    if (next === rgbAmount || rgbPrecision === undefined) return;
+    startRgbInvoiceEdit();
+    setRgbAmountDraft({ text: next, precision: rgbPrecision });
+  };
+
+  const updateRgbInvoice = () => {
+    if (rgbAmountError) return;
+    Keyboard.dismiss();
+    setRgbInvoiceEditing(false);
+    requestScrollView.current?.scrollTo({ y: 0, animated: true });
+  };
+
   // iOS presents one modal at a time: close the options sheet before opening another.
   const afterOptions = (open: () => void) => {
     if (!showOptions) { open(); return; }
@@ -1494,29 +1369,28 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
   };
 
   const lightningAddressAvailable = receiveAccounts.some((a) => a.account === 'SPARK' && a.chain === 'mainnet');
-  const showAddressTab = selectedAsset.asset_id === 'BTC' && (lightningAddressAvailable || hasReceivingNode);
+  const showAddressTab = assetFamily === 'BTC' && !awaitingPrefilledAsset && (lightningAddressAvailable || hasReceivingNode);
+  const assetIconProtocol = assetFamily === 'BTC' ? undefined : assetFamily;
 
-  // One line saying what the request is; tap it to change asset, method or account.
+  // The RGB asset picker and the route picker are separate controls.
   const renderOptionsPill = () => {
     const asset = receiveAssetLabel(selectedAsset);
     const { text: summary, icons } = receiveSummary({
       method: route.method,
-      account: networkType === 'unified' ? (unifiedAsset === 'BTC' ? universalLnAccount : null) : routeDestination,
+      account: networkType === 'unified' ? universalLnAccount : routeDestination,
       caps,
-      included: networkType === 'unified' && unifiedAsset === 'BTC' ? universalAccounts.map((a) => a.account) : [],
+      included: networkType === 'unified' ? universalAccounts.map((a) => a.account) : [],
     });
     return (
       <TouchableOpacity
-        accessibilityRole="button" accessibilityLabel={`${asset}, ${summary}. Change receive options`}
+        accessibilityRole="button" accessibilityLabel={assetFamily === 'RGB' ? `${summary}. Change receive network` : `${asset}, ${summary}. Change receive options`}
         onPress={() => { feedback.select(); setShowOptions(true); }} activeOpacity={0.7} style={styles.optionsPill}
       >
-        {selectedAsset.asset_id === NEW_RGB_ASSET_ID
-          ? <RgbIcon size={16} />
-          : selectedAsset.ticker === 'BTC' || isUsdAsset
-            ? (isUsdAsset ? <UsdCoinIcon size={16} /> : <AssetIcon ticker="BTC" size={16} showBadge={false} />)
-            : <AssetIcon ticker={selectedAsset.ticker} protocol={selectedAsset.isRGB ? 'RGB' : undefined} size={16} showBadge={false} />}
-        <Text style={styles.optionsPillAsset} numberOfLines={1}>{asset}</Text>
-        {!!summary && <Text style={styles.optionsPillSummary}>·</Text>}
+        {assetFamily !== 'RGB' && <>
+          <AssetIcon ticker={selectedAsset.ticker} protocol={assetIconProtocol} size={16} showBadge={false} />
+          <Text style={styles.optionsPillAsset} numberOfLines={1}>{asset}</Text>
+          {!!summary && <Text style={styles.optionsPillSummary}>·</Text>}
+        </>}
         {icons.length > 0 && <NetworkStack networks={icons} size={16} />}
         {!!summary && <Text style={styles.optionsPillSummary} numberOfLines={1}>{summary}</Text>}
         <Ionicons name="chevron-down" size={14} color={theme.colors.text.secondary} />
@@ -1526,95 +1400,46 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
 
   const renderAssetTabs = () => {
     const accent = theme.colors.primary[500];
-    const t = selectedAsset.ticker;
-    const isBtc = t === 'BTC';
-    const isUsd = /usd/i.test(t);
-    const isCustom = !isBtc && !isUsd;
-
-    // BTC and USD both open on the universal code. USD always routes through the
-    // USD aggregator (RGB USDT + Spark, see generateUsdUnifiedUri), so it uses the
-    // synthetic 'USD' asset whether or not an RGB USDT is held.
-    const selectUniversal = (asset: Asset) => {
+    const isBtc = assetFamily === 'BTC' && !awaitingPrefilledAsset;
+    const isRgb = assetFamily === 'RGB';
+    const isAnyRgb = selectedAsset.asset_id === NEW_RGB_ASSET_ID;
+    const rgbChoiceLabel = isRgb ? receiveAssetLabel(selectedAsset) : 'RGB asset';
+    const selectedStyle = { borderColor: accent, backgroundColor: accent + '15' };
+    const selectBtc = () => {
       feedback.select();
-      if (asset.ticker === t && networkType === 'unified') return;
-      resetReceiveSurface();
-      setSelectedAsset(asset);
-      setSelectedAccount(null);
-      setArkadeSubMode('ark');
-      setNetworkType('unified');
+      if (isBtc && networkType === 'unified') return;
+      selectReceiveAsset(btcAsset());
     };
-    const selectBtc = () => selectUniversal(btcAsset());
-    const selectUsd = () => selectUniversal({ asset_id: 'USD', ticker: 'USD', name: 'US Dollar', isRGB: false });
-
-    const Tab = (
-      key: string,
-      active: boolean,
-      onPress: () => void,
-      icon: React.ReactNode,
-      label: string
-    ) => (
-      <TouchableOpacity
-        key={key}
-        accessibilityRole="tab" accessibilityLabel={`Receive ${label}`} accessibilityState={{ selected: active }}
-        style={[styles.assetTab, active && { borderColor: accent, backgroundColor: accent + '15' }]}
-        onPress={onPress}
-        activeOpacity={0.7}
-      >
-        {icon}
-        <Text
-          style={[styles.assetTabText, active && { color: accent, fontWeight: '700' }]}
-          numberOfLines={1}
-        >
-          {label}
-        </Text>
-      </TouchableOpacity>
-    );
-
     return (
       <View style={styles.assetTabs}>
-        {Tab('BTC', isBtc, selectBtc, <AssetIcon ticker="BTC" size={20} showBadge={false} />, 'BTC')}
-        {Tab('USD', isUsd, selectUsd, <UsdCoinIcon size={20} />, 'USD')}
-        {/* RGB one tap away, not three levels deep in the options sheet. */}
-        {rgbConnected && selectedAsset.asset_id !== NEW_RGB_ASSET_ID &&
-          Tab('RGB', false, () => { feedback.select(); setShowRgbAssets(true); }, <RgbIcon size={20} />, 'RGB')}
-        {isCustom &&
-          Tab('custom', true, () => {}, (
-            <AssetIcon
-              ticker={t}
-              protocol={selectedAsset.isRGB ? 'RGB' : undefined}
-              size={20}
-              showBadge={false}
-            />
-          ), t)}
+        <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: isBtc }} accessibilityLabel="Receive BTC"
+          style={[styles.assetTab, isRgb && styles.btcAlternativeTab, isBtc && selectedStyle]} onPress={selectBtc} activeOpacity={0.7}>
+          <AssetIcon ticker="BTC" size={20} showBadge={false} />
+          <Text style={[styles.assetTabText, isBtc && { color: accent }]}>BTC</Text>
+        </TouchableOpacity>
+        {(canChooseRgb || isRgb) && <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: showRgbAssets }}
+          accessibilityLabel={isRgb ? `Change RGB asset, ${rgbChoiceLabel}` : 'Choose an RGB asset'}
+          onPress={() => { feedback.select(); setShowRgbAssets(true); }} activeOpacity={0.7}
+          style={[styles.assetTab, isRgb && selectedStyle]}>
+          {isRgb && !isAnyRgb
+            ? <AssetIcon ticker={selectedAsset.ticker} logoUri={heldRgbAsset?.icon} protocol="RGB" size={20} showBadge={false} />
+            : <RgbIcon size={20} />}
+          <Text style={[styles.assetTabText, isRgb && { color: accent }]} numberOfLines={1}>{rgbChoiceLabel}</Text>
+          <Ionicons name="chevron-down" size={14} color={theme.colors.text.secondary} />
+        </TouchableOpacity>}
+        {rgbConnecting && !rgbConnected && !isRgb && <Text accessibilityLiveRegion="polite" style={styles.assetTabText}>RGB · Connecting…</Text>}
+        {assetFamily !== 'BTC' && !isRgb && <View style={[styles.assetTab, selectedStyle]}>
+          <AssetIcon ticker={selectedAsset.ticker} protocol={assetIconProtocol} size={20} showBadge={false} />
+          <Text style={[styles.assetTabText, { color: accent }]} numberOfLines={1}>{selectedAsset.ticker}</Text>
+        </View>}
       </View>
     );
   };
 
-  const renderRgbEntry = () => (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityLabel={rgbConnected ? 'Receive an RGB asset. Any asset, or a specific one by contract ID' : 'Receive an RGB asset. Turn on RGB in Settings first'}
-      disabled={!rgbConnected}
-      onPress={() => { feedback.select(); afterOptions(() => setShowRgbAssets(true)); }}
-      activeOpacity={0.7}
-      style={[styles.rgbEntry, !rgbConnected && { opacity: 0.6 }]}
-    >
-      <View style={styles.rgbEntryIcon}><RgbIcon size={20} /></View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.rgbEntryTitle}>Receive an RGB asset</Text>
-        <Text style={styles.rgbEntryDetail} numberOfLines={2}>
-          {rgbConnected ? 'Any asset, or a specific one by contract ID' : 'Turn on RGB in Settings, or connect your RGB node'}
-        </Text>
-      </View>
-      {rgbConnected && <Ionicons name="chevron-forward" size={18} color={theme.colors.text.tertiary} />}
-    </TouchableOpacity>
-  );
-
   // ── Amount row with pencil edit (opens the multi-currency editor) ─────────
   const renderAmountRowInner = () => {
-    // The amount editor works in BTC/sats/fiat — it can't express an RGB asset
-    // amount, and RGB invoices are open-amount anyway, so hide it for RGB assets.
-    if (selectedAsset?.isRGB) return null;
+    // This editor enters Bitcoin amounts; RGB uses the selected token's precision.
+    if (assetFamily !== 'BTC') return null;
     // Arkade and on-chain addresses don't carry an amount; offering one there
     // would suggest the payer is asked for it when they aren't.
     if (networkType === 'arkade' || networkType === 'bark' || networkType === 'onchain') return null;
@@ -1667,30 +1492,74 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
   );
 
   const qrOnScreen = networkType === 'unified'
-    ? !!unifiedUri
-    : !(awaitingAmount && routeTarget) && !loading && !error && !!address;
+    ? !!receiveTarget
+    : !(awaitingAmount && routeTarget) && !showRgbDraft && !loading && !error && !!address;
   // Arkade and Bark complete a Lightning receive from this device (a swap the
   // app claims), so the payer's money only lands while the app stays open.
   const claimsOnDevice = receiveMethods.some((m) => m.layer === 'lightning' && (m.protocol === 'ARKADE' || m.protocol === 'BARK'));
-  const detectedAmount = depositAmountLabel(depositMonitor.amount, depositMonitor.assetId, rgbAssets);
+  const detectedAmount = depositAmountLabel(depositMonitor.amount, depositMonitor.assetId, assets);
+  const mintReceipt = mintInvoice && depositMonitor.layer === 'rgb';
+  const mintMatched = mintReceipt && receiveAccountChain('RGB') === 'signet' && depositMonitor.assetId === UTEXO_USDT.signet;
+  // The contract in the transfer identifies a first Mint receipt even before the inventory refreshes.
+  let receivedTicker = assets.find(a => a.asset_id === depositMonitor.assetId)?.ticker
+    ?? (depositMonitor.assetId?.startsWith('rgb:') ? 'RGB asset' : depositMonitor.assetId && depositMonitor.assetId !== selectedAsset.asset_id ? depositMonitor.assetId : selectedAsset.ticker);
+  if (mintReceipt) receivedTicker = mintMatched ? 'Utexo USDT' : 'RGB asset';
+  else if (depositMonitor.assetId === 'MULTIPLE') receivedTicker = 'Multiple assets';
+  else if (depositMonitor.assetId === 'BTC') receivedTicker = 'BTC';
   const renderStatus = () => (
-    <ReceiveStatus visible={monitorVisible} status={monitorStatus} message={depositMonitor.message} amountLabel={detectedAmount} requestOnly={selectedAsset.isRGB}
+    <ReceiveStatus visible={monitorVisible} status={monitorStatus} message={separateFailed ? undefined : depositMonitor.message} amountLabel={detectedAmount} requestOnly={assetFamily === 'RGB'}
       hint={claimsOnDevice ? 'Keep this screen open until it arrives' : undefined} />
   );
 
   const renderOutcome = () => <ReceiveOutcomeCard status={requestPresentation} onRefresh={refreshRequest}
     detectedAmount={detectedAmount} message={depositMonitor.message}
-    requestedAmount={!selectedAsset.isRGB && (networkType !== 'unified' || unifiedAsset === 'BTC') && currentAmountSats > 0 ? `${currentAmountSats.toLocaleString('en-US')} sats` : undefined}
+    requestedAmount={assetFamily === 'BTC' && currentAmountSats > 0 ? `${currentAmountSats.toLocaleString('en-US')} sats` : requestedRgbAmount}
     onActivity={claimsOnDevice && requestPresentation === 'pending' ? undefined : () => navigation.navigate('Dashboard', { screen: 'Activity' })}
     hint={claimsOnDevice ? 'Keep this screen open until the payment arrives.' : undefined} />;
 
+  const shareAsset = assetFamily !== 'BTC'
+    ? (requestedRgbAmount ?? (selectedAsset.asset_id === NEW_RGB_ASSET_ID ? 'Any RGB asset' : selectedAsset.ticker))
+    : currentAmountSats > 0 ? `${currentAmountSats.toLocaleString()} sats` : 'BTC';
+
+  const renderSeparateArkade = () => {
+    if (!separateArkadeInvoice) return null;
+    const paid = `${separateArkadeInvoice.payAmountSats.toLocaleString()} sats`;
+    const received = `${separateArkadeInvoice.amountSats.toLocaleString()} sats`;
+    const canShareInvoice = !separateExpired && !unifiedLoading;
+    return (
+      <View style={styles.qrSection}>
+        <Text style={styles.universalRequestTitle}>Lightning into Arkade</Text>
+        <Text style={styles.promptText}>The sender pays {paid}. You receive {received} in Arkade.</Text>
+        {separateFailed ? <>
+          <Text style={styles.promptText}>This Lightning invoice could not be completed.</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={refreshRequest} style={styles.generateButton}>
+            <Text style={styles.generateButtonText}>Create a fresh Lightning invoice</Text>
+          </TouchableOpacity>
+        </> : <>
+          {canShareInvoice && <View style={styles.qrContainer}>
+            <ReceiveQr value={separateArkadeInvoice.invoice} size={qrSize} label="Arkade Lightning invoice" />
+          </View>}
+          {!unifiedLoading && <InvoiceExpiry invoice={separateArkadeInvoice.invoice} expiresAt={separateExpiry ?? undefined}
+            showCountdown={showCountdown} onRefresh={refreshRequest} />}
+          {canShareInvoice && <ReceiveRequestActions value={separateArkadeInvoice.invoice} label="Arkade Lightning invoice"
+            summary={`${paid} via Lightning · ${received} received in Arkade`} network={receiveAccountChain('ARKADE')} />}
+        </>}
+      </View>
+    );
+  };
+
   const renderUnifiedBody = () => {
-    if (showOutcome && unifiedUri) return unifiedLoading ? renderQrLoading() : renderOutcome();
+    if (showOutcome && receiveTarget) return unifiedLoading ? renderQrLoading() : renderOutcome();
     const accent = theme.colors.networks.unified;
     // Show the loader until the complete request is ready to be published.
     if (unifiedLoading && !unifiedUri) {
       return renderQrLoading();
     }
+    if (separateArkadeInvoice && !unifiedUri) return <>
+      {renderSeparateArkade()}
+      {renderStatus()}
+      {renderAmountRow()}
+    </>;
 
     if (unifiedError && !unifiedUri) {
       return (
@@ -1724,7 +1593,7 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
             confidence that one QR intentionally covers several Bitcoin rails. */}
         <View style={styles.qrTopBar}>
           <Text style={[styles.universalRequestTitle, { flex: 1 }]}>
-            Scan with any wallet{unifiedAsset === 'BTC' && activeChain && activeChain !== 'mainnet' ? ` · ${chainLabel(activeChain)}` : ''}
+            {separateArkadeInvoice ? 'Bitcoin request' : 'Scan with any wallet'}{activeChain && activeChain !== 'mainnet' ? ` · ${chainLabel(activeChain)}` : ''}
           </Text>
           <TouchableOpacity
             onPress={() => generateUnifiedUri()}
@@ -1757,16 +1626,38 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
         )}
         {renderAmountRow()}
 
-        {receiveMethods.filter(a => /^ln(bc|tb|bcrt)/i.test(a.value)).map(a => <InvoiceExpiry showCountdown={showCountdown} key={a.key} invoice={a.value} onRefresh={() => { void generateUnifiedUri({ includeLightning: true, preserveExisting: true, reason: 'manual' }); }} />)}
-        <ReceiveRequestActions value={unifiedUri} network={unifiedReceiveNetwork} />
+        {receiveMethods.filter(a => a.value !== separateArkadeInvoice?.invoice && /^ln(bc|tb|bcrt)/i.test(a.value)).map(a => <InvoiceExpiry showCountdown={showCountdown} key={a.key} invoice={a.value} onRefresh={() => { void generateUnifiedUri({ includeLightning: true, preserveExisting: true, reason: 'manual' }); }} />)}
+        <ReceiveRequestActions value={unifiedUri} summary={`${shareAsset} · Bitcoin payment request`} network={unifiedReceiveNetwork} />
+        {renderSeparateArkade()}
       </View>
     );
   };
 
   const renderContent = () => {
+    if (awaitingPrefilledAsset) return (
+      <View style={styles.promptContainer}>
+        <Text style={styles.promptText}>Choose the asset from your portfolio to receive it.</Text>
+      </View>
+    );
+    if (!assetRouteAvailable) return (
+      <View style={styles.promptContainer}>
+        <Text style={styles.promptText}>{assetFamily === 'RGB'
+          ? 'Connect the RGB account to receive this asset.'
+          : assetFamily === 'SPARK' ? 'Connect your Spark account to receive this asset.' : 'Receiving this asset is unavailable.'}</Text>
+      </View>
+    );
     if (networkType === 'unified') {
       return renderUnifiedBody();
     }
+
+    if (showRgbDraft) return (
+      <View style={styles.rgbInvoiceDraft}>
+        <Ionicons name="create-outline" size={20} color={theme.colors.primary[500]} />
+        <Text accessibilityLiveRegion="polite" style={styles.rgbInvoiceDraftText}>
+          {rgbAmountError ? 'Enter a valid amount to update the invoice.' : 'Update to create a new invoice.'}
+        </Text>
+      </View>
+    );
 
     if (showOutcome && address && !loading) return renderOutcome();
 
@@ -1824,9 +1715,15 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
 
     const method = receiveMethods[0];
     const title = method ? requestKind(method) : 'Bitcoin address';
+    const shareAmount = arkadeReceive && method?.layer === 'lightning'
+      ? `${arkadeReceive.payAmountSats.toLocaleString()} sats` : shareAsset;
+    const shareRoute = assetFamily === 'SPARK' ? 'Spark' : method?.layer === 'rgb' ? 'RGB on-chain' : title;
     const swapNote = arkadeReceive && method?.protocol === 'ARKADE' && method.layer === 'lightning'
-      ? `The sender pays ${arkadeReceive.payAmountSats.toLocaleString('en-US')} sats; ${(arkadeReceive.payAmountSats - arkadeReceive.amountSats).toLocaleString('en-US')} sats go to ${arkadeReceive.provider} for the swap.`
+      ? `The sender pays ${arkadeReceive.payAmountSats.toLocaleString()} sats. You receive ${arkadeReceive.amountSats.toLocaleString()} sats in Arkade.`
       : undefined;
+    const isRgbRequest = assetFamily === 'RGB';
+    const actions = <ReceiveRequestActions value={address} summary={`${shareAmount} · ${shareRoute}`} label={title}
+      network={method ? receiveAccountChain(method.protocol) : undefined} showNetworkLabel={!isRgbRequest} />;
     return (
       <View style={styles.qrSection}>
         <View style={styles.qrTopBar}>
@@ -1842,14 +1739,23 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.qrContainer}>
-          <ReceiveQr value={address} size={qrSize} />
+        <View style={[styles.qrContainer, isRgbRequest && styles.rgbQrContainer]}>
+          <ReceiveQr value={address} size={qrSize} label={isRgbRequest ? title : undefined} />
         </View>
+        {isRgbRequest && actions}
+        {isRgbRequest && mintInvoice && (
+          <View>
+            <Text style={styles.promptText}>Expected Utexo USDT contract · Signet</Text>
+            <Text selectable style={styles.promptText}>{UTEXO_USDT.signet}</Text>
+          </View>
+        )}
         {renderStatus()}
         {renderAmountRow()}
+        {assetFamily === 'SPARK' && <Text style={styles.promptText}>Ask the sender to select {selectedAsset.ticker} in their Spark wallet.</Text>}
+        {!!swapNote && <Text style={styles.promptText}>{swapNote}</Text>}
 
         <InvoiceExpiry showCountdown={showCountdown} invoice={address} onRefresh={() => { void generateAddress(); }} />
-        <ReceiveRequestActions value={address} label={title} network={method ? receiveAccountChain(method.protocol) : undefined} />
+        {!isRgbRequest && actions}
       </View>
     );
   };
@@ -1865,61 +1771,83 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
         }}
       />
 
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-      >
-        <ReceiveConnectionNotice hasRequest={!!(unifiedUri || address)} />
-        {showAddressTab && (
-          <SegmentedControl<'request' | 'address'>
-            accessibilityLabel="Receive with a one-time request or your address"
-            options={[
-              { key: 'request', label: 'Request', icon: 'qr-code-outline' },
-              { key: 'address', label: 'My address', icon: 'at-outline' },
-            ]}
-            value={receiveTab}
-            onChange={(tab) => { feedback.select(); setReceiveTab(tab); }}
-            style={{ marginBottom: theme.spacing[3] }}
-          />
-        )}
-        {showAddressTab && receiveTab === 'address' ? (
-          <MyAddressPanel
-            walletId={walletId}
-            qrSize={qrSize}
-            showLightningAddress={lightningAddressAvailable}
-            showOffer={merchantOfferOn && hasReceivingNode}
-            onManageAddress={() => { cancelReceiveWork(); navigation.navigate('LightningAddress'); }}
-            onOpenOffer={() => { cancelReceiveWork(); navigation.navigate('MerchantOffer'); }}
-          />
-        ) : <>
-          {renderAssetTabs()}
-          {renderOptionsPill()}
-          {renderContent()}
+      <KeyboardAvoidingView style={styles.requestBody} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          ref={requestScrollView}
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
+          <ReceiveConnectionNotice hasRequest={!!receiveTarget} />
+          {showAddressTab && (
+            <SegmentedControl<'request' | 'address'>
+              accessibilityLabel="Receive with a one-time request or your address"
+              options={[
+                { key: 'request', label: 'Request', icon: 'qr-code-outline' },
+                { key: 'address', label: 'My address', icon: 'at-outline' },
+              ]}
+              value={receiveTab}
+              onChange={(tab) => { feedback.select(); setReceiveTab(tab); }}
+              style={{ marginBottom: theme.spacing[3] }}
+            />
+          )}
+          {showAddressTab && receiveTab === 'address' ? (
+            <MyAddressPanel
+              walletId={walletId}
+              qrSize={qrSize}
+              showLightningAddress={lightningAddressAvailable}
+              showOffer={merchantOfferOn && hasReceivingNode}
+              onManageAddress={() => { cancelReceiveWork(); navigation.navigate('LightningAddress'); }}
+              onOpenOffer={() => { cancelReceiveWork(); navigation.navigate('MerchantOffer'); }}
+            />
+          ) : <>
+            {renderAssetTabs()}
+            {!awaitingPrefilledAsset && renderOptionsPill()}
+            {showRgbInvoiceOptions && <PaymentNetworkLabel request={address} network={routeTarget?.chain} />}
+            {showRgbInvoiceOptions && (rgbPrecision === undefined
+              ? <Text style={styles.rgbOpenAmount}>Any amount</Text>
+              : <Input
+                  label={`Amount (${selectedAsset.ticker || selectedAsset.name})`}
+                  accessibilityHint="Leave blank to accept any amount."
+                  placeholder="Any amount"
+                  value={rgbAmount}
+                  onChangeText={changeRgbAmount}
+                  onSubmitEditing={rgbInvoiceEditing ? updateRgbInvoice : undefined}
+                  error={rgbAmountError}
+                  keyboardType={rgbPrecision === 0 ? 'number-pad' : 'decimal-pad'}
+                  returnKeyType="done"
+                  size="sm"
+                  style={styles.rgbAmount}
+                />)}
+            {renderContent()}
+            {showRgbInvoiceOptions && <RgbInvoiceOptions
+              key={`${selectedAsset.asset_id}:${route.method}`}
+              support={rgbOnchain ? rgbSupport : { ...NO_RGB_RECEIVE_SUPPORT, expiry: true }}
+              options={rgbOptions}
+              onChange={changeRgbOptions}
+              requestExpirySeconds={expirySeconds}
+              proxyV1={rgbProxyV1}
+              utxos={rgbUtxos}
+              onLoadUtxos={() => { void loadRgbUtxos(); }}
+              onCreateUtxos={rgbSupport.createUtxos ? () => setShowCreateUtxos(true) : undefined}
+            />}
 
-          {networkType === 'bark' && arkadeSubMode === 'boarding' && <BarkBoardingPanel />}
-          {/* With a QR on screen the status sits right under it; otherwise here. */}
-          {!qrOnScreen && renderStatus()}
-        </>}
+            {networkType === 'bark' && arkadeSubMode === 'boarding' && <BarkBoardingPanel />}
+            {/* With a QR on screen the status sits right under it; otherwise here. */}
+            {!qrOnScreen && renderStatus()}
+          </>}
 
-      </ScrollView>
+        </ScrollView>
+        {showRgbDraft && <View style={styles.rgbEditFooter}>
+          <Button title="Update invoice" onPress={updateRgbInvoice} disabled={!!rgbAmountError} fullWidth />
+        </View>}
+      </KeyboardAvoidingView>
 
       {/* The pill opens the routes directly: one sheet, not a sheet inside a sheet. */}
       <Sheet visible={showOptions} onClose={() => setShowOptions(false)} title="How they pay">
         <ScrollView style={{ maxHeight: 520 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          {showRgbAdvanced && (
-            <RgbReceiveAdvanced
-              support={rgbSupport}
-              options={rgbOptions}
-              onChange={changeRgbOptions}
-              requestExpirySeconds={expirySeconds}
-              utxos={rgbUtxos}
-              onLoadUtxos={() => { void loadRgbUtxos(); }}
-              onCreateUtxos={rgbSupport.createUtxos ? () => afterOptions(() => setShowCreateUtxos(true)) : undefined}
-            />
-          )}
           <ReceiveRoutePicker embedded
             methods={receiveMethodIds}
             method={route.method}
@@ -1928,7 +1856,7 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
             destination={routeDestination}
             onDestination={(account) => { selectRoute(route.method, account); setShowOptions(false); }}
             amountSats={requestedSats}
-            chains={unifiedAsset === 'BTC' ? chainGroups : undefined}
+            chains={chainGroups}
             accountLabel={(account) => accountLabel(account, caps)}
             iconFor={(account) => receiveAccountIcon(account, caps)}
             methodIcons={Object.fromEntries(receiveMethodIds.map((m) => [m, methodIcons(m, receiveAccounts, caps)]))}
@@ -1940,7 +1868,7 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
               setUniversalChain(chain);
               setUniversalLn(null);
             }}
-            lightningDestinations={unifiedAsset === 'BTC' ? universalLnOptions : undefined}
+            lightningDestinations={universalLnOptions}
             lightningDestination={universalLnAccount}
             onLightningDestination={(account) => {
               feedback.select();
@@ -1949,7 +1877,7 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
               setShowOptions(false);
             }}
           />
-          <BridgeEntryCard onPress={() => afterOptions(() => { cancelReceiveWork(); navigation.navigate('Bridge'); })} />
+          {connectedNow.SPARK && <BridgeEntryCard onPress={() => afterOptions(() => { cancelReceiveWork(); navigation.navigate('Bridge'); })} />}
         </ScrollView>
       </Sheet>
 
@@ -1957,7 +1885,8 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
         visible={showRgbAssets}
         onClose={() => setShowRgbAssets(false)}
         accountLabel={rgbLabel}
-        held={rgbAssets.filter((a) => getAssetFamily(a.asset_id, a.ticker) === 'RGB')}
+        held={rgbAssets}
+        selectedAssetId={selectedAsset.asset_id}
         onPickAny={() => receiveRgbAsset(null)}
         onPickAsset={receiveRgbAsset}
       />
@@ -1993,13 +1922,15 @@ export default function ReceiveScreen({ navigation, route: navRoute }: Props) {
 
       <DepositSuccessOverlay
         visible={showDepositSuccess}
-        // A newly received RGB asset is named once the asset list refreshes; never show its raw id meanwhile.
-        ticker={depositMonitor.assetId === 'MULTIPLE' ? 'Multiple assets' : depositMonitor.assetId === 'BTC' ? 'BTC' : rgbAssets.find(a => a.asset_id === depositMonitor.assetId)?.ticker
-          ?? (depositMonitor.assetId?.startsWith('rgb:') ? 'RGB asset' : depositMonitor.assetId && depositMonitor.assetId !== selectedAsset.asset_id ? depositMonitor.assetId : selectedAsset.ticker)}
-        amountLabel={detectedAmount}
+        ticker={receivedTicker}
+        rgbContract={mintReceipt && depositMonitor.assetId?.startsWith('rgb:') ? depositMonitor.assetId : undefined}
+        amountLabel={mintReceipt && !mintMatched ? undefined : detectedAmount}
         amountIsBalanceChange={depositMonitor.amountSource === 'balance'}
         account={depositMonitor.protocol === 'RGB' ? rgbLabel : depositMonitor.protocol === 'ARKADE' ? 'Arkade' : depositMonitor.protocol === 'SPARK' ? 'Spark' : depositMonitor.protocol === 'BARK' ? 'Bark' : undefined}
         network={depositMonitor.layer ? formatDepositLayer(depositMonitor.layer) : networkType === 'unified' ? undefined : networkType}
+        receivedAt={depositMonitor.updatedAt}
+        backup={depositMonitor.layer === 'rgb' && rgbAccountIsOnDevice() ? backup : undefined}
+        onBackup={() => { void runRgbBackup(true); }}
         onActivity={() => { setShowDepositSuccess(false); cancelReceiveWork(); navigation.navigate('Dashboard', { screen: 'Activity' }); }}
         onDone={() => {
           setShowDepositSuccess(false);

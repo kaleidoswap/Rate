@@ -179,6 +179,8 @@ export default function SettingsScreen({ navigation }: Props) {
     ...(!RGB_VIA_NWC ? [{ page: 'advanced', terms: 'direct node connectivity url' }] : []),
     { page: 'connections', terms: 'prismo kaleidomind ai assistant mind personalize voice memory budget model' },
     { page: 'connections', terms: 'wallet connection lightning nwc rgb node' },
+    { page: 'connections', terms: 'connected apps webrgb nostr nwc qr' },
+    { page: 'connections', terms: 'browser connection passkey phone rgb' },
     { page: 'security', terms: APP_LOCK_TERMS },
     { page: 'security', terms: BACKUP_TERMS },
     { page: 'preferences', terms: 'preferences bitcoin balance unit sats satoshis btc denomination sound sounds payment currency fiat notifications language lingua italiano english espanol francais deutsch portugues crash reports bugs privacy' },
@@ -336,6 +338,11 @@ export default function SettingsScreen({ navigation }: Props) {
   // either its node is paired or RGB on this phone is on.
   const [accountEnabled, setAccountEnabledState] = useState<Partial<Record<SettingsAccount, boolean>>>({});
   const [protocolErrors, setProtocolErrors] = useState<Partial<Record<SettingsAccount, string>>>({});
+  // TestFlight users can opt in here. The held onboarding feature keeps their
+  // default wallet Spark-only and leaves any saved RGB selection in place.
+  const allowNewPhoneSetup = feature.rgbOnDevice || (CHANNEL === 'beta' && RGB_L1_ENABLED);
+  const showRgbDataBackup = allowNewPhoneSetup || !!protoNetworks.rgbL1
+    || !!protocolManager.getAdapterIfAvailable('RGB_L1')?.isConnected();
   const refreshProtocolStatus = useCallback(() => {
     setProtocolStatus({
       RGB: rgbNodeConnected() || !!protocolManager.getAdapterIfAvailable('RGB_L1')?.isConnected(),
@@ -937,6 +944,17 @@ export default function SettingsScreen({ navigation }: Props) {
         </Group>
         </>}
 
+        {showSection('connected apps webrgb nostr nwc qr') && <>
+        <SectionLabel>WebRGB</SectionLabel>
+        <Group>
+          <Row first icon="link-outline" label="Connected apps" description="Manage WebRGB connections" onPress={() => navigation.navigate('WebRgbConnections')} />
+        </Group>
+        </>}
+
+        {showSection('browser connection passkey phone rgb') && <>
+          <SectionLabel>Browser connection</SectionLabel>
+          <Group><Row first icon="desktop-outline" label="Pair a browser" description="Approve RGB payments on this phone" onPress={() => navigation.navigate('PhoneWallet')} /></Group>
+        </>}
         {showSection(APP_LOCK_TERMS) && <>
         <SectionLabel>App lock</SectionLabel>
         <Group>
@@ -987,7 +1005,7 @@ export default function SettingsScreen({ navigation }: Props) {
             value={isWalletUnlocked ? 'Unlocked' : 'Locked'}
             onPress={handleRecoverMnemonic}
           />
-          {activeWallet?.id != null && <Row icon="cloud-upload-outline" label="RGB data backup"
+          {activeWallet?.id != null && showRgbDataBackup && <Row icon="cloud-upload-outline" label="RGB data backup"
             description="RGB assets need an encrypted data backup as well as your recovery phrase. Check the last backup, retry or export a copy."
             onPress={() => { Keyboard.dismiss(); setAccount('rgb-backup'); }} />}
         </Group>
@@ -1056,17 +1074,14 @@ export default function SettingsScreen({ navigation }: Props) {
         </Group>
         </>}
 
-        {accountView === 'rgb-backup' && activeWallet?.id != null && <Group>
-          <RgbOnDeviceSettings key={activeWallet.id} walletId={activeWallet.id} backupOnly nodeActive={rgbNodeConnected()}
-            onOpenNode={openRgbNode} onChanged={rgbChanged} />
-        </Group>}
-        {accountView === 'RGB' && activeWallet?.id != null && (
-          <RgbAccountSettings key={activeWallet.id} walletId={activeWallet.id} allowDeviceSetup={feature.rgbOnDevice || hasSavedRgbData}
-            node={{
-              connected: rgbNodeConnected(), alias: rgbConnection?.alias, network: rgbConnection?.network ?? protoNetworks.rln,
-              relays: rgbConnection?.relays, connectionId: rgbConnection?.id, transport: RGB_VIA_NWC ? 'nwc' : 'http',
-            }}
-            onOpenNode={openRgbNode} onChanged={rgbChanged} />
+        {account === 'RGB' && activeWallet?.id != null && (
+          <RgbAccountSettings walletId={activeWallet.id}
+            allowNewPhoneSetup={feature.rgbOnDevice || hasSavedRgbData}
+            node={{ connected: rgbNodeConnected(), alias: selectedNwcConnection?.alias, network: selectedNwcConnection?.network ?? protoNetworks.rln }}
+            onOpenNode={() => feature.rgbNode || (nostrState.nwcConnections ?? []).length > 0
+              ? navigation.navigate('RgbNode')
+              : Alert.alert(t('RGB Lightning node'), t('Turn on RGB Lightning node in Settings → Labs to connect one.'))}
+            onChanged={() => { refreshProtocolStatus(); setRgbRevision((r) => r + 1); void dispatch(loadBtcBalance()); }} />
         )}
         {account && account !== 'RGB' && activeWallet?.id != null && <AccountSettings account={account} walletId={activeWallet.id}
           network={account === 'BARK' ? protoNetworks.bark ?? currentBarkHost()?.network ?? 'mainnet' : protoNetworks[PROTOCOL_TO_NETWORK_TYPE[account]] ?? PROTOCOL_DEFAULT_NETWORK[PROTOCOL_TO_NETWORK_TYPE[account]]}

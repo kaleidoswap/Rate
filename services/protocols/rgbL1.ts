@@ -22,7 +22,10 @@
  */
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+import { rgbL1WalletKey } from './rgbL1WalletKey'
+export { rgbL1WalletKey } from './rgbL1WalletKey'
 import DatabaseService from '../DatabaseService'
+import { libNetwork } from './rgbLibRn'
 
 export const RGB_L1_ENABLED = process.env.EXPO_PUBLIC_RGB_L1 !== '0'
 
@@ -78,28 +81,37 @@ export interface RgbL1Host {
   transportEndpoint: string
 }
 
+const RGB_PROXY_V1 = 'rpcs://proxy-v1.kaleidoswap.com/json-rpc'
+
+/** Upgrade the known legacy proxy paths within their original providers. */
+const rgbProxyEndpoint = (endpoint?: string) => (endpoint || RGB_PROXY_V1)
+  .replace(/^https:/i, 'rpcs:')
+  .replace(/^http:/i, 'rpc:')
+  .replace(/^rpcs:\/\/proxy\.kaleidoswap\.com\/json-rpc\/?$/i, RGB_PROXY_V1)
+  .replace(/^(rpcs:\/\/proxy\.iriswallet\.com)\/0\.2(\/json-rpc\/?$)/i, '$1/1.0$2')
+
 // EXPO_PUBLIC_* vars are inlined at build time only on direct member access.
 const DEFAULTS: Record<RgbL1Network, RgbL1Host> = {
   signet: {
     network: 'signet',
     indexerUrl: process.env.EXPO_PUBLIC_RGB_L1_SIGNET_INDEXER_URL || 'https://mempool.space/signet/api',
-    transportEndpoint: process.env.EXPO_PUBLIC_RGB_L1_SIGNET_PROXY_ENDPOINT || 'rpcs://proxy.iriswallet.com/0.2/json-rpc',
+    transportEndpoint: rgbProxyEndpoint(process.env.EXPO_PUBLIC_RGB_L1_SIGNET_PROXY_ENDPOINT),
   },
   testnet: {
     network: 'testnet',
     indexerUrl: process.env.EXPO_PUBLIC_RGB_L1_TESTNET_INDEXER_URL || 'https://blockstream.info/testnet/api',
-    transportEndpoint: process.env.EXPO_PUBLIC_RGB_L1_TESTNET_PROXY_ENDPOINT || 'rpcs://proxy.iriswallet.com/0.2/json-rpc',
+    transportEndpoint: rgbProxyEndpoint(process.env.EXPO_PUBLIC_RGB_L1_TESTNET_PROXY_ENDPOINT),
   },
   mainnet: {
     network: 'mainnet',
     indexerUrl: process.env.EXPO_PUBLIC_RGB_L1_MAINNET_INDEXER_URL || 'https://blockstream.info/api',
-    transportEndpoint: process.env.EXPO_PUBLIC_RGB_L1_MAINNET_PROXY_ENDPOINT || 'rpcs://proxy.iriswallet.com/0.2/json-rpc',
+    transportEndpoint: rgbProxyEndpoint(process.env.EXPO_PUBLIC_RGB_L1_MAINNET_PROXY_ENDPOINT),
   },
   mutinynet: {
     network: 'mutinynet',
     // KaleidoSwap's Esplora for Mutinynet (KaleidoSwap's signet).
     indexerUrl: process.env.EXPO_PUBLIC_RGB_L1_INDEXER_URL || 'https://esplora.signet.kaleidoswap.com',
-    transportEndpoint: process.env.EXPO_PUBLIC_RGB_L1_PROXY_ENDPOINT || 'rpcs://proxy.iriswallet.com/0.2/json-rpc',
+    transportEndpoint: rgbProxyEndpoint(process.env.EXPO_PUBLIC_RGB_L1_PROXY_ENDPOINT),
   },
 }
 
@@ -117,7 +129,7 @@ export async function loadRgbL1Host(mnemonic: string, network: RgbL1Network): Pr
   return {
     ...DEFAULTS[network],
     ...(custom.indexerUrl ? { indexerUrl: custom.indexerUrl } : {}),
-    ...(custom.transportEndpoint ? { transportEndpoint: custom.transportEndpoint } : {}),
+    ...(custom.transportEndpoint ? { transportEndpoint: rgbProxyEndpoint(custom.transportEndpoint) } : {}),
   }
 }
 
@@ -137,11 +149,6 @@ export async function saveRgbL1Endpoints(mnemonic: string, network: RgbL1Network
     ? JSON.stringify({ indexerUrl: validateRgbEndpoint('indexer', endpoints.indexerUrl), transportEndpoint: validateRgbEndpoint('proxy', endpoints.transportEndpoint) })
     : ''
   await DatabaseService.getInstance().setSetting(endpointsKey(mnemonic, network), value)
-}
-
-/** Non-secret per-seed key, so one phone with several wallets keeps separate choices. */
-export function rgbL1WalletKey(mnemonic: string): string {
-  return bytesToHex(sha256(utf8ToBytes(`kaleidoswap/rgb-l1/v1:${mnemonic.trim()}`))).slice(0, 32)
 }
 
 const settingKey = (mnemonic: string) => `rgb-l1-network-v1-${rgbL1WalletKey(mnemonic)}`
@@ -235,14 +242,16 @@ export async function claimRgbL1DataFolder(mnemonic: string, network: RgbL1Netwo
   return rgbL1DataFolder(mnemonic, network)
 }
 
-/** rgb-lib's `restoreBackup`, into `folder` (null: the original folder). */
-export function rgbL1NativeRestore(folder: string | null): (path: string, password: string) => Promise<void> {
-  return (path, password) => rgbLibModule().restoreBackup(path, password, folder)
-}
-
-/** A restore for `network`'s RGB data: picks (and claims) its folder right before rgb-lib writes it. */
+/** A checked restore for this wallet and network. A failed backup cannot claim the folder. */
 export function rgbL1Restorer(mnemonic: string, network: RgbL1Network): (path: string, password: string) => Promise<void> {
-  return async (path, password) => rgbL1NativeRestore(await claimRgbL1DataFolder(mnemonic, network))(path, password)
+  return async (path, password) => {
+    const lib = rgbLibModule()
+    const nativeNetwork = libNetwork(network)
+    const keys = await lib.restoreKeys(nativeNetwork, mnemonic)
+    const folder = await rgbL1DataFolder(mnemonic, network)
+    await lib.restoreBackupForWallet(path, password, folder, nativeNetwork, keys)
+    await claimRgbL1DataFolder(mnemonic, network)
+  }
 }
 
 /**

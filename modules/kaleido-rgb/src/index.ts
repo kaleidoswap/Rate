@@ -9,8 +9,8 @@ import { BRIDGE_ERROR_CODES, RgbLibError, toRgbLibError } from './errors'
 import { legacyBdkCacheAction } from './legacy'
 import { getNativeModule, type KaleidoRgbNative } from './native'
 import type {
-  AssetCfa, AssetIfa, AssetNia, AssetSchema, AssetUda, Assets, Assignment, Balance, BitcoinNetwork, BtcBalance,
-  InvoiceData, Keys, Metadata, OperationResult, ReceiveData, Recipient, RefreshFilter, RefreshResult, SyncOptions,
+  AssetCfa, AssetIfa, AssetNia, AssetSchema, AssetUda, Assets, Assignment, Balance, BitcoinNetwork, BtcBalance, CheckedMint,
+  Encryption, InvoiceData, Keys, Metadata, OnlineOptions, OperationResult, ReceiveData, Recipient, RefreshFilter, RefreshResult, SyncOptions,
   Transaction, Transfer, Unspent, WalletOptions, WitnessVersion,
 } from './types'
 
@@ -19,7 +19,7 @@ export * from './errors'
 export { legacyBdkCacheAction } from './legacy'
 
 /** The rgb-lib release this module is built on. */
-export const RGB_LIB_VERSION = '0.3.0-beta.7'
+export const RGB_LIB_VERSION = '0.3.0-beta.7-upstream-dev-bfa.8-bfa'
 /** rgb-lib's old defaults (before expirations became mandatory in 0.3.0-beta.7). */
 export const DEFAULT_RECEIVE_SECONDS = 86_400
 export const DEFAULT_SEND_SECONDS = 3_600
@@ -63,7 +63,27 @@ export function isAvailable(): boolean {
 
 /** The rgb-lib version of the native build, or null without one. */
 export function nativeRgbLibVersion(): string | null {
-  return getNativeModule()?.rgbLibVersion() ?? null
+  return getNativeModule()?.rgbLibVersion?.() ?? null
+}
+
+/** Exact version match keeps a JS update from requesting BFA on older binaries. */
+export function supportsBfa(): boolean {
+  return nativeRgbLibVersion() === RGB_LIB_VERSION
+}
+
+export function supportsReceivedMint(): boolean {
+  return supportsBfa() && typeof getNativeModule()?.checkedMint === 'function'
+}
+
+export function supportsUtxoReview(): boolean {
+  const native = getNativeModule()
+  return typeof native?.previewCreateUtxos === 'function' && typeof native?.finishCreateUtxos === 'function'
+}
+
+export interface RgbUtxoPreview {
+  psbt: string
+  feeSat: number
+  outputs: { amountSat: number; address: string }[]
 }
 
 /** Wallets in folders of their own (`subdir`): always, with this module. */
@@ -84,6 +104,22 @@ export function restoreKeys(network: BitcoinNetwork, mnemonic: string, witnessVe
 export function restoreBackup(backupPath: string, password: string, subdir?: string | null): Promise<void> {
   const folder = checkSubdir(subdir)
   return call((m) => m.restoreBackup({ backupPath, password, subdir: folder }))
+}
+
+/** Restores only after native validation of the backup's network and wallet identity. */
+export function restoreBackupForWallet(
+  backupPath: string,
+  password: string,
+  subdir: string | null,
+  network: BitcoinNetwork,
+  keys: Pick<Keys, 'masterFingerprint' | 'accountXpubVanilla' | 'accountXpubColored' | 'witnessVersion'>,
+): Promise<void> {
+  const folder = checkSubdir(subdir)
+  const { masterFingerprint, accountXpubVanilla, accountXpubColored, witnessVersion } = keys
+  return call(m => {
+    if (!m.restoreBackupForWallet) throw new Error('Update the app before restoring an RGB backup.')
+    return m.restoreBackupForWallet({ backupPath, password, subdir: folder, network, masterFingerprint, accountXpubVanilla, accountXpubColored, witnessVersion })
+  })
 }
 
 export function decodeInvoice(invoice: string): Promise<InvoiceData> {
@@ -146,8 +182,8 @@ export class Wallet {
    * Connects to the indexer. Unless skipped, rgb-lib full-scans both keychains and
    * checks its database against the chain: that also rebuilds a BDK cache moved aside.
    */
-  goOnline(indexerUrl: string, skipConsistencyCheck = false, vanillaSyncLookback = DEFAULT_VANILLA_SYNC_LOOKBACK): Promise<void> {
-    return this.op('goOnline', { indexerUrl, skipConsistencyCheck, vanillaSyncLookback })
+  goOnline(indexerUrl: string, skipConsistencyCheck = false, vanillaSyncLookback = DEFAULT_VANILLA_SYNC_LOOKBACK, options?: OnlineOptions): Promise<void> {
+    return this.op('goOnline', { ...options, indexerUrl, skipConsistencyCheck, vanillaSyncLookback })
   }
 
   getBtcBalance(skipSync = false): Promise<BtcBalance> {
@@ -192,18 +228,18 @@ export class Wallet {
   }
 
   /** An invoice for a blinded UTXO; expires `durationSeconds` from now (default a day). */
-  blindReceive(assetId: string | null, assignment: Assignment, durationSeconds: number | null, transportEndpoints: string[], minConfirmations: number): Promise<ReceiveData> {
-    return this.op('blindReceive', { assetId, assignment, expirationTimestamp: expiresAt(durationSeconds, DEFAULT_RECEIVE_SECONDS), transportEndpoints, minConfirmations })
+  blindReceive(assetId: string | null, assignment: Assignment, durationSeconds: number | null, transportEndpoints: string[], minConfirmations: number, encryption?: Encryption): Promise<ReceiveData> {
+    return this.op('blindReceive', { assetId, assignment, expirationTimestamp: expiresAt(durationSeconds, DEFAULT_RECEIVE_SECONDS), transportEndpoints, minConfirmations, ...(encryption ? { encryption } : {}) })
   }
 
   /** An invoice whose output the sender creates; expires `durationSeconds` from now (default a day). */
-  witnessReceive(assetId: string | null, assignment: Assignment, durationSeconds: number | null, transportEndpoints: string[], minConfirmations: number): Promise<ReceiveData> {
-    return this.op('witnessReceive', { assetId, assignment, expirationTimestamp: expiresAt(durationSeconds, DEFAULT_RECEIVE_SECONDS), transportEndpoints, minConfirmations })
+  witnessReceive(assetId: string | null, assignment: Assignment, durationSeconds: number | null, transportEndpoints: string[], minConfirmations: number, encryption?: Encryption): Promise<ReceiveData> {
+    return this.op('witnessReceive', { assetId, assignment, expirationTimestamp: expiresAt(durationSeconds, DEFAULT_RECEIVE_SECONDS), transportEndpoints, minConfirmations, ...(encryption ? { encryption } : {}) })
   }
 
   /** Sends assets; the transfer expires (if never acknowledged) at `expirationTimestamp`, default an hour from now. */
-  send(recipientMap: Record<string, Recipient[]>, donation: boolean, feeRate: number, minConfirmations: number, expirationTimestamp?: number): Promise<OperationResult> {
-    return this.op('send', { recipientMap, donation, feeRate, minConfirmations, expirationTimestamp: expirationTimestamp ?? expiresAt(null, DEFAULT_SEND_SECONDS) })
+  send(recipientMap: Record<string, Recipient[]>, donation: boolean, feeRate: number, minConfirmations: number, expirationTimestamp?: number, senderTransportEndpoint?: string): Promise<OperationResult> {
+    return this.op('send', { recipientMap, donation, feeRate, minConfirmations, expirationTimestamp: expirationTimestamp ?? expiresAt(null, DEFAULT_SEND_SECONDS), ...(senderTransportEndpoint ? { senderTransportEndpoint } : {}) })
   }
 
   sendBtc(address: string, amount: number, feeRate: number, skipSync = false): Promise<string> {
@@ -230,6 +266,19 @@ export class Wallet {
 
   createUtxos(upTo: boolean, num: number | null, size: number | null, feeRate: number, skipSync = false): Promise<number> {
     return this.op('createUtxos', { upTo, num, size, feeRate, skipSync })
+  }
+
+  /** The path comes only from this wallet's transfer record for the exact owned invoice. */
+  checkedMint(recipientId: string, consignmentPath: string | null): Promise<CheckedMint | null> {
+    return this.op('checkedMint', { recipientId, consignmentPath })
+  }
+
+  previewCreateUtxos(num: number, size: number, feeRate: number): Promise<RgbUtxoPreview> {
+    return this.op('previewCreateUtxos', { num, size, feeRate })
+  }
+
+  finishCreateUtxos(psbt: string): Promise<number> {
+    return this.op('finishCreateUtxos', { psbt })
   }
 
   /** Fails pending transfers (one batch, or all eligible with null). True when any failed. */

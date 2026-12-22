@@ -18,12 +18,13 @@ import { MindCharacterBadge } from './components/mind/MindCharacter';
 import { defineBackgroundPaymentCheck, scheduleBackgroundPaymentCheck } from './services/paymentNotifications';
 import { ThemeProvider } from '@react-navigation/native';
 import { BrandLoading } from './components/brand/BrandLoading';
-import { BrandIntro } from './components/brand/BrandIntro';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/Toast';
 import { PersistenceLoading } from './components/PersistenceLoading';
 import { AppLockGate } from './components/AppLockGate';
 import { KaleidoPayRecovery } from './components/KaleidoPayRecovery';
+import { PhoneWalletApprover } from './components/PhoneWalletApprover';
+import PhoneWalletScreen from './screens/PhoneWalletScreen';
 import { NwcPaymentApprover } from './components/NwcPaymentApprover';
 import ChatNotifications from './components/ChatNotifications';
 import PaymentNotifications from './components/PaymentNotifications';
@@ -77,10 +78,12 @@ import LSPScreen from './screens/LSPScreen';
 import LightningAddressScreen from './screens/LightningAddressScreen';
 import MindSettingsScreen from './screens/MindSettingsScreen';
 import AgentWalletScreen from './screens/AgentWalletScreen';
+import WebRgbConnectionsScreen from './screens/WebRgbConnectionsScreen';
+import { WebRgbApprover } from './components/WebRgbApprover';
 import NWCConnectScreen from './screens/NWCConnectScreen';
 import RgbNodeScreen from './screens/RgbNodeScreen';
 
-type RootStackParamList = {
+export type RootStackParamList = {
   InitialLoad: undefined;
   WalletSetup: undefined;
   WalletRestore: undefined;
@@ -89,9 +92,9 @@ type RootStackParamList = {
   Settings: undefined;
   Send: { selectedAsset?: any; preferredAccount?: 'BARK'; prefilledAddress?: string; contactName?: string; prefilledAmountSat?: number; resumePayment?: boolean } | undefined;
   MerchantOffer: undefined;
-  Receive: { selectedAsset?: any; prefilledAmountSat?: number; prefilledNetwork?: 'lightning' | 'onchain'; prefilledAssetTicker?: string } | undefined;
+  Receive: import('./utils/receive-routes').ReceiveParams | undefined;
   Bridge: undefined;
-  QRScanner: { mode?: 'payment' | 'contact'; returnScreen?: string } | undefined;
+  QRScanner: { mode?: 'payment' | 'contact' | 'browser'; returnScreen?: string } | undefined;
   Assets: { issue?: boolean } | undefined;
   DesignSystem: undefined;
   WalletReview: undefined;
@@ -109,6 +112,8 @@ type RootStackParamList = {
   MindSettings: undefined;
   AgentWallet: undefined;
   LightningAddress: undefined;
+  WebRgbConnections: undefined;
+  PhoneWallet: { scanned?: string } | undefined;
   NWCConnect: { scanned?: string } | undefined;
   RgbNode: undefined;
   Chat: { pubkey: string; name?: string; npub?: string; avatarUrl?: string };
@@ -287,9 +292,11 @@ function AppNavigator() {
         {/* Settings and its pages: full screen, slide in sideways, back arrow. */}
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
+        <Stack.Screen name="PhoneWallet" component={PhoneWalletScreen} />
         <Stack.Screen name="NostrSettings" component={NostrSettingsScreen} />
         {features.prismo && <Stack.Screen name="MindSettings" component={MindSettingsScreen} />}
         {features.prismo && <Stack.Screen name="AgentWallet" component={AgentWalletScreen} />}
+        <Stack.Screen name="WebRgbConnections" component={WebRgbConnectionsScreen} />
         {(features.nwc || features.rgbNode || hasNwc) && <Stack.Screen name="NWCConnect" component={NWCConnectScreen} />}
         {(features.rgbNode || hasNwc) && <Stack.Screen name="RgbNode" component={RgbNodeScreen} />}
         <Stack.Screen name="OnboardingProfile" component={OnboardingProfileScreen} />
@@ -347,17 +354,11 @@ function QVACEnabledSync() {
   return null;
 }
 
-function AppLoadingScreen() {
-  // Same branded loader the BrandIntro fades into — keeps startup seamless.
-  return <BrandLoading />;
-}
-
 export default function App() {
   const navigationTheme = createNavigationTheme();
-  const [introDone, setIntroDone] = React.useState(false);
   // Load the Satoshi brand typeface (shipped by kaleido-ui) before first paint
   // so the app-wide Text patch resolves real faces rather than the system fallback.
-  const [fontsLoaded] = useFonts(kaleidoFonts);
+  const [fontsLoaded, fontError] = useFonts(kaleidoFonts);
 
   React.useEffect(() => {
     // The background balance check and its task definition live outside Redux
@@ -382,9 +383,9 @@ export default function App() {
     };
   }, []);
 
-  // Hold on the branded loader until Satoshi is registered (all hooks above run first).
-  if (!fontsLoaded) {
-    return <AppLoadingScreen />;
+  // Keep wallets accessible even if a bundled font fails to load.
+  if (!fontsLoaded && !fontError) {
+    return <BrandLoading />;
   }
 
   return (
@@ -405,13 +406,14 @@ export default function App() {
                     <AppNavigator />
                     <ToastContainer />
                     <NwcPaymentApprover />
+                    <WebRgbApprover />
+                    <PhoneWalletApprover />
                     <AppLockGate />
                   </ThemeProvider>
                 </KaleidoThemeProvider>
               </AppThemeProvider>
             </PersistGate>
           </Provider>
-          {!introDone && <BrandIntro onFinish={() => setIntroDone(true)} />}
         </ErrorBoundary>
       </SafeAreaProvider>
     </GestureHandlerRootView>

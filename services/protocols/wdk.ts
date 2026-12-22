@@ -44,7 +44,9 @@ import {
   isRgbL1NetworkSwitchSupported, isRgbL1Ready, loadRgbL1Network, loadRgbL1Host, markRgbL1Ready, rgbL1Restorer, rgbLibModule, saveRgbL1Network, type RgbL1Network,
 } from './rgbL1'
 import { createRgbLibRnModule } from './rgbLibRn'
+import { rgbOnlineOptions } from './rgbOnlineOptions'
 import { findRgbCloudBackup, restoreRgbFromCloud, runRgbBackup, scheduleRgbBackup, setRgbBackupContext } from './rgbBackup'
+import { RgbBackupLegacyConflict } from './rgbVss'
 import { isRgbNode, rgbOnDeviceStep } from './rgbAccount'
 import { clearRgbConnectionError, describeRgbError, recordRgbConnectionError, recordRgbDiagnostic } from './rgbDiagnostics'
 import { clearStaleRgbRuntimeLock } from './rgbRuntimeLock'
@@ -104,6 +106,7 @@ function registerWdkModuleLoaders(): void {
       onChange: scheduleRgbBackup,
       onEvent: recordRgbDiagnostic,
       clearStaleLock: async (subdir, fingerprint) => clearStaleRgbRuntimeLock(await rgbLibModule().dataDir(subdir), fingerprint),
+      onlineOptions: rgbOnlineOptions,
     }))
   }
 }
@@ -307,6 +310,19 @@ export async function initializeWdkProtocols(
  * Same per-protocol contract as the loop above: record the outcome, never throw.
  * Calls run one at a time: two opens of rgb-lib's data folder would collide.
  */
+let rgbConnecting = false
+const rgbConnectionListeners = new Set<() => void>()
+export const isRgbConnecting = () => rgbConnecting
+export function subscribeRgbConnecting(listener: () => void) {
+  rgbConnectionListeners.add(listener)
+  return () => { rgbConnectionListeners.delete(listener) }
+}
+function setRgbConnecting(value: boolean) {
+  if (rgbConnecting === value) return
+  rgbConnecting = value
+  rgbConnectionListeners.forEach(listener => listener())
+}
+
 let rgbL1Queue: Promise<void> = Promise.resolve()
 /** The network the connected RGB_L1 wallet is on. */
 let rgbL1ConnectedNetwork: RgbL1Network | null = null
@@ -411,6 +427,7 @@ async function connectRgbL1Once(
       results.set('RGB_L1', { success: true })
       return
     }
+    setRgbConnecting(true)
     if (!isRgbLibNativeAvailable()) {
       const error = 'This app build does not include RGB. Install a newer build.'
       recordRgbConnectionError(network, error)
@@ -426,7 +443,9 @@ async function connectRgbL1Once(
         restored = await restoreRgbFromCloud({ mnemonic, network, restore: rgbL1Restorer(mnemonic, network) })
         console.log(`[initializeWdkProtocols] RGB_L1 cloud restore: ${restored}`)
       } catch (e: unknown) {
-        const error = `Couldn't restore your RGB backup (${describeRgbError(e)}). Check your connection and try again.`
+        const error = e instanceof RgbBackupLegacyConflict
+          ? e.message
+          : `Couldn't restore your RGB backup (${describeRgbError(e)}). Check your connection and try again.`
         recordRgbConnectionError(network, error)
         results.set('RGB_L1', { success: false, error })
         return
@@ -459,6 +478,8 @@ async function connectRgbL1Once(
     const msg = recordRgbConnectionError(network, error).message
     console.error('[initializeWdkProtocols] RGB_L1 failed:', msg)
     results.set('RGB_L1', { success: false, error: msg })
+  } finally {
+    setRgbConnecting(false)
   }
 }
 

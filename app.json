@@ -2,7 +2,7 @@
   "expo": {
     "name": "KaleidoSwap",
     "slug": "rate",
-    "version": "0.17.0",
+    "version": "0.21.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -17,7 +17,8 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.kaleidoswap.wallet",
-      "buildNumber": "655",
+      "associatedDomains": ["webcredentials:kaleidoswap.com"],
+      "buildNumber": "656",
       "infoPlist": {
         "NSCameraUsageDescription": "This app uses the camera to scan QR codes for Bitcoin addresses and Lightning invoices.",
         "NSFaceIDUsageDescription": "Use Face ID to unlock your wallet securely.",
@@ -48,7 +49,7 @@
     },
     "android": {
       "package": "com.kaleidoswap.wallet",
-      "versionCode": 2,
+      "versionCode": 3,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -60,6 +61,10 @@
         "USE_BIOMETRIC",
         "USE_FINGERPRINT",
         "FOREGROUND_SERVICE"
+      ],
+      "blockedPermissions": [
+        "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+        "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
       ]
     },
     "plugins": [
@@ -78,7 +83,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow KaleidoSwap to use your location to show Bitcoin-accepting venues near you.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
           "locationWhenInUsePermission": "Allow KaleidoSwap to use your location to show Bitcoin-accepting venues near you.",
           "isAndroidForegroundServiceEnabled": false
         }

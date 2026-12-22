@@ -144,6 +144,11 @@ export function createOrchestraSparkClientManager(deps: OrchestraSparkSwapDeps) 
         accepted: true,
         outboundTransferId: submitted?.orderId ?? submitted?.id ?? txHash ?? quote.quoteId,
         quoteId: quote.quoteId,
+        amountOut: submitted?.amountOut ?? quote.estimatedOut,
+        error: submitted?.error as string | undefined,
+        refundTransferId: submitted?.refundTransferId as string | undefined,
+        refundedAssetAddress: submitted?.refundedAssetAddress as string | undefined,
+        refundedAmount: submitted?.refundedAmount as string | undefined,
       };
     },
   };

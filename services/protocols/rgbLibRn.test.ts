@@ -4,6 +4,7 @@ jest.mock('../../modules/kaleido-rgb/src/native', () => ({ getNativeModule: () =
 import { RgbLibWdkAdapter, registerWdkModule } from '@kaleidorg/wallet-engine/adapters/wdk';
 import * as KaleidoRgb from '../../modules/kaleido-rgb';
 import { createRgbLibRnModule, libNetwork, rgbLibSchemas, rgbLibSubdir } from './rgbLibRn';
+import { rgbOnlineOptions } from './rgbOnlineOptions';
 
 // A stand-in for modules/kaleido-rgb: records calls, returns rgb-lib shapes.
 function fakeLib() {
@@ -39,15 +40,27 @@ function fakeLib() {
     close: jest.fn(async () => undefined),
   };
   const lib = {
+    DEFAULT_SEND_SECONDS: KaleidoRgb.DEFAULT_SEND_SECONDS,
     restoreKeys: jest.fn(async (network: string, mnemonic: string) => ({ mnemonic, network, xpub: 'x', accountXpubVanilla: 'v', accountXpubColored: 'c', masterFingerprint: 'f' })),
     decodeInvoice: jest.fn(async () => ({ recipientId: 'their-rid', transportEndpoints: ['rpcs://their-proxy'], invoice: 'i', assignment: { type: 'ANY' }, network: 'SIGNET_CUSTOM', expirationTimestamp: null })),
     Wallet: jest.fn(() => wallet),
     supportsSubdir: jest.fn(() => true),
+    supportsBfa: jest.fn(() => false),
   };
   return { lib, wallet };
 }
 
 const options = { network: 'mutinynet', indexerUrl: 'https://mutinynet.example/api', transportEndpoint: 'rpcs://proxy.example/json-rpc' };
+const evmChains = { '11155111': { rpcUrl: 'https://sepolia.example/rpc', minMintLockBlocks: 12, maxMintLockBlocks: 120 } };
+const previousBridgeConfig = process.env.EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS;
+const previousSignetBridgeConfig = process.env.EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS;
+
+afterEach(() => {
+  if (previousBridgeConfig === undefined) delete process.env.EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS;
+  else process.env.EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS = previousBridgeConfig;
+  if (previousSignetBridgeConfig === undefined) delete process.env.EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS;
+  else process.env.EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS = previousSignetBridgeConfig;
+});
 
 test('maps app networks to rgb-lib networks; Mutinynet is a custom signet', () => {
   expect(libNetwork('mutinynet')).toBe('SIGNET_CUSTOM');
@@ -62,7 +75,7 @@ test('the account restores keys for the network and goes online at the indexer',
   const manager = new WalletManagerRgb('seed words', options);
   const account = await manager.getAccount();
   expect(lib.restoreKeys).toHaveBeenCalledWith('SIGNET_CUSTOM', 'seed words');
-  expect(lib.Wallet).toHaveBeenCalledWith(expect.objectContaining({ mnemonic: 'seed words' }), { network: 'SIGNET_CUSTOM', supportedSchemas: ['NIA', 'CFA', 'UDA', 'IFA', 'BFA'] });
+  expect(lib.Wallet).toHaveBeenCalledWith(expect.objectContaining({ mnemonic: 'seed words' }), { network: 'SIGNET_CUSTOM', supportedSchemas: ['NIA', 'CFA', 'UDA', 'IFA'] });
   expect(wallet.goOnline).toHaveBeenCalledWith('https://mutinynet.example/api');
   expect(await manager.getAccount()).toBe(account); // one wallet per manager
   await manager.dispose();
@@ -79,6 +92,19 @@ test('receive takes the node-style options too, and witness invoices are the def
   expect(wallet.blindReceive).toHaveBeenCalledWith(null, { type: 'FUNGIBLE', amount: 7 }, null, ['rpcs://proxy.example/json-rpc'], 1);
 });
 
+test('reception of a known collectible encodes an explicit single unit as non-fungible', async () => {
+  const { lib, wallet } = fakeLib();
+  wallet.listAssets.mockResolvedValueOnce({ nia: [], uda: [{ assetId: 'rgb:nft', ticker: 'NFT', precision: 0 }], cfa: [], ifa: [] } as any);
+  const account = await open(lib);
+  await account.listAssets();
+  await expect(account.receiveAsset({ asset_id: 'rgb:nft', amount: 2 })).rejects.toThrow('Enter 1 unit to request this collectible.');
+  expect(wallet.witnessReceive).not.toHaveBeenCalled();
+  await account.receiveAsset({ asset_id: 'rgb:nft', amount: 1 });
+  expect(wallet.witnessReceive).toHaveBeenLastCalledWith('rgb:nft', { type: 'NON_FUNGIBLE' }, null, ['rpcs://proxy.example/json-rpc'], 1);
+  await account.receiveAsset({ asset_id: 'rgb:nft' });
+  expect(wallet.witnessReceive).toHaveBeenLastCalledWith('rgb:nft', { type: 'ANY' }, null, ['rpcs://proxy.example/json-rpc'], 1);
+});
+
 test('send decodes the invoice and pays its recipient over the proxy it names', async () => {
   const { lib, wallet } = fakeLib();
   const account = await new (createRgbLibRnModule(() => lib as any).WalletManagerRgb)('seed', options).getAccount();
@@ -86,6 +112,160 @@ test('send decodes the invoice and pays its recipient over the proxy it names', 
   expect(wallet.send).toHaveBeenCalledWith({
     'rgb:usdt': [{ recipientId: 'their-rid', assignment: { type: 'FUNGIBLE', amount: 1_000_000 }, transportEndpoints: ['rpcs://their-proxy'], witnessData: { amountSat: 1000 } }],
   }, false, 2, 1);
+});
+
+test('BFA is available through the engine on test networks and uses encrypted invoices', async () => {
+  const { lib, wallet } = fakeLib();
+  lib.supportsBfa.mockReturnValue(true);
+  const asset = {
+    assetId: 'rgb:bridged', ticker: 'USDT', name: 'Bridged token', precision: 6,
+    knownCirculatingSupply: 1_000_000_000, timestamp: 0, addedAt: 0,
+    balance: { settled: 12_000_000, future: 12_000_000, spendable: 12_000_000 },
+  };
+  wallet.listAssets.mockResolvedValue({ nia: [], uda: [], cfa: [], ifa: [], bfa: [asset] } as any);
+  process.env.EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS = JSON.stringify(evmChains);
+  registerWdkModule('@utexo/wdk-wallet-rgb', () => createRgbLibRnModule(() => lib as any, { onlineOptions: rgbOnlineOptions }));
+  const adapter = new RgbLibWdkAdapter();
+  await adapter.connect({ protocol: 'RGB_L1', mnemonic: 'seed', dataDir: '.', ...options } as any);
+  expect(lib.Wallet).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ supportedSchemas: ['NIA', 'CFA', 'UDA', 'IFA', 'BFA'] }));
+  expect(rgbLibSchemas('mainnet', true)).toEqual(['NIA', 'CFA', 'UDA']);
+  expect(wallet.goOnline).toHaveBeenCalledWith(options.indexerUrl, false, undefined, { evmChains });
+  expect(await adapter.listAssets()).toEqual(expect.arrayContaining([expect.objectContaining({ id: asset.assetId, ticker: 'USDT' })]));
+  await adapter.createInvoice({ asset: asset.assetId, assetAmount: 1_000_000 } as any);
+  expect(wallet.witnessReceive).toHaveBeenCalledWith(asset.assetId, { type: 'FUNGIBLE', amount: 1_000_000 }, null, [options.transportEndpoint], 1, 'REQUIRED');
+  await adapter.disconnect();
+});
+
+test('public Signet and Mutinynet use separate bridge RPCs only with a BFA native build', async () => {
+  const signetChains = { '42161': { rpcUrl: 'https://arb1.arbitrum.io/rpc', minMintLockBlocks: 1200, maxMintLockBlocks: 28800 } };
+  process.env.EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS = JSON.stringify(evmChains);
+  delete process.env.EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS;
+  const { lib, wallet } = fakeLib();
+  const { WalletManagerRgb } = createRgbLibRnModule(() => lib as any, { onlineOptions: rgbOnlineOptions });
+  const legacyManager = new WalletManagerRgb('seed', options);
+  await legacyManager.getAccount();
+  expect(wallet.goOnline).toHaveBeenLastCalledWith(options.indexerUrl);
+  await legacyManager.dispose();
+
+  lib.supportsBfa.mockReturnValue(true);
+  const signetIndexer = 'https://mempool.space/signet/api';
+  const signetManager = new WalletManagerRgb('seed', { ...options, network: 'signet', indexerUrl: signetIndexer });
+  await signetManager.getAccount();
+  expect(lib.restoreKeys).toHaveBeenLastCalledWith('SIGNET', 'seed');
+  expect(wallet.goOnline).toHaveBeenLastCalledWith(signetIndexer, false, undefined, { evmChains: signetChains });
+  await signetManager.dispose();
+  expect(rgbOnlineOptions('mutinynet')).toEqual({ evmChains });
+  expect(rgbOnlineOptions('mainnet')).toBeUndefined();
+});
+
+test('an explicit Signet build override replaces the public Arbitrum profile', () => {
+  process.env.EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS = JSON.stringify(evmChains);
+  expect(rgbOnlineOptions('signet')).toEqual({ evmChains });
+  process.env.EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS = '{}';
+  expect(rgbOnlineOptions('signet')).toEqual({ evmChains: {} });
+  process.env.EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS = 'bad';
+  expect(() => rgbOnlineOptions('signet')).toThrow(/Signet RGB bridge configuration is invalid/);
+});
+
+test.each([
+  '{',
+  '[]',
+  JSON.stringify({ '0': evmChains['11155111'] }),
+  JSON.stringify({ '18446744073709551616': evmChains['11155111'] }),
+  JSON.stringify({ '11155111': { ...evmChains['11155111'], rpcUrl: 'http://sepolia.example' } }),
+  JSON.stringify({ '11155111': { ...evmChains['11155111'], rpcUrl: 'https://user:secret@sepolia.example' } }),
+  JSON.stringify({ '11155111': { ...evmChains['11155111'], maxMintLockBlocks: 1 } }),
+])('invalid bridge configuration fails before opening a native wallet (%#)', async (config) => {
+  process.env.EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS = config;
+  const { lib } = fakeLib();
+  lib.supportsBfa.mockReturnValue(true);
+  const { WalletManagerRgb } = createRgbLibRnModule(() => lib as any, { onlineOptions: rgbOnlineOptions });
+  await expect(new WalletManagerRgb('seed', options).getAccount()).rejects.toThrow('The Mutinynet RGB bridge configuration is invalid.');
+  expect(lib.Wallet).not.toHaveBeenCalled();
+});
+
+test('proxy v1 only creates invoices with enough time left for a sender operation', async () => {
+  const { lib, wallet } = fakeLib();
+  lib.supportsBfa.mockReturnValue(true);
+  const account = await new (createRgbLibRnModule(() => lib as any).WalletManagerRgb)('seed', options).getAccount();
+
+  await expect(account.receiveAsset({ durationSeconds: 600 })).rejects.toMatchObject({ code: 'RGB_INVOICE_INVALID' });
+  await expect(account.receiveAsset({ duration_seconds: 900, witness: false })).rejects.toMatchObject({ code: 'RGB_INVOICE_INVALID' });
+  expect(wallet.witnessReceive).not.toHaveBeenCalled();
+  expect(wallet.blindReceive).not.toHaveBeenCalled();
+
+  await account.receiveAsset({ durationSeconds: 1800 });
+  expect(wallet.witnessReceive).toHaveBeenCalledWith(null, { type: 'ANY' }, 1800, [options.transportEndpoint], 1, 'REQUIRED');
+  await account.receiveAsset({ duration_seconds: 604_800, witness: false });
+  expect(wallet.blindReceive).toHaveBeenCalledWith(null, { type: 'ANY' }, 604_800, [options.transportEndpoint], 1, 'REQUIRED');
+});
+
+test('proxy v1 transfer uses the invoice encryption and a separate sender proxy deadline', async () => {
+  const { lib, wallet } = fakeLib();
+  lib.supportsBfa.mockReturnValue(true);
+  const nowSeconds = 1_800_000_000;
+  const now = jest.spyOn(Date, 'now').mockReturnValue(nowSeconds * 1000);
+  const publicKey = 'ab'.repeat(32);
+  const invoiceExpiry = nowSeconds + 1_800;
+  try {
+    lib.decodeInvoice.mockResolvedValue({
+      recipientId: 'sbc:utxob:fixture', network: 'SIGNET_CUSTOM', assignment: { type: 'FUNGIBLE', amount: 25 },
+      assetId: 'rgb:bridged', transportEndpoints: ['rpcs://recipient/1.0/json-rpc'],
+      publicKey, encryption: 'OPTIONAL', expirationTimestamp: invoiceExpiry,
+    } as any);
+    const account = await open(lib);
+    await account.transfer({ token: 'rgb:bridged', recipient: 'rgb:invoice', amount: 25 });
+    expect(wallet.send).toHaveBeenCalledWith({
+      'rgb:bridged': [{
+        recipientId: 'sbc:utxob:fixture', assignment: { type: 'FUNGIBLE', amount: 25 },
+        transportEndpoints: ['rpcs://recipient/1.0/json-rpc'], publicKey, encryption: 'OPTIONAL', expirationTimestamp: invoiceExpiry,
+      }],
+    }, false, 2, 1, nowSeconds + 1_200, options.transportEndpoint);
+    expect(await account.decodeRgbInvoice('rgb:invoice')).toEqual(expect.objectContaining({ public_key: publicKey, encryption: 'OPTIONAL' }));
+  } finally { now.mockRestore(); }
+});
+
+test.each(['NIA', 'CFA'] as const)('pays an open-amount %s proxy v1 invoice on mainnet', async (assetSchema) => {
+  const { lib, wallet } = fakeLib();
+  lib.supportsBfa.mockReturnValue(true);
+  const assetId = 'rgb:open-amount';
+  const transportEndpoints = ['rpcs://recipient/1.0/json-rpc'];
+  const recipientId = 'bc:utxob:fixture';
+  const publicKey = 'ab'.repeat(32);
+  const expirationTimestamp = Math.floor(Date.now() / 1000) + 3600;
+  lib.decodeInvoice.mockResolvedValue({
+    recipientId, network: 'MAINNET', assetId, assetSchema, transportEndpoints,
+    assignment: { type: 'FUNGIBLE', amount: 0 }, encryption: 'REQUIRED', publicKey, expirationTimestamp,
+  } as any);
+  const account = await open(lib, 'mainnet');
+
+  expect((await account.decodeRgbInvoice('rgb:invoice')).assignment).toEqual({ type: 'Any' });
+  await account.transfer({ token: assetId, recipient: 'rgb:invoice', amount: 25 });
+  expect(wallet.send).toHaveBeenCalledWith({
+    [assetId]: [{
+      recipientId, assignment: { type: 'FUNGIBLE', amount: 25 }, transportEndpoints,
+      publicKey, encryption: 'REQUIRED', expirationTimestamp,
+    }],
+  }, false, 2, 1, expect.any(Number), options.transportEndpoint);
+});
+
+test.each([
+  [{ publicKey: null }, /proxy v1/],
+  [{ transportEndpoints: [] }, /proxy v1/],
+  [{ expiresInSeconds: 600 }, /15 minutes/],
+  [{ assignment: { type: 'MINT_RIGHT' } }, /requests an asset right/],
+])('rejects a proxy invoice the mobile wallet cannot pay: %j', async (fields, error) => {
+  const { lib, wallet } = fakeLib();
+  lib.supportsBfa.mockReturnValue(true);
+  const { expiresInSeconds, ...invoiceFields } = fields as { expiresInSeconds?: number };
+  lib.decodeInvoice.mockResolvedValue({
+    recipientId: 'sbc:utxob:fixture', network: 'SIGNET_CUSTOM', assignment: { type: 'ANY' },
+    publicKey: 'ab'.repeat(32), encryption: 'REQUIRED', transportEndpoints: ['rpcs://recipient/1.0/json-rpc'],
+    expirationTimestamp: Math.floor(Date.now() / 1000) + (expiresInSeconds ?? 3600), ...invoiceFields,
+  } as any);
+  const account = await open(lib);
+  await expect(account.transfer({ token: 'rgb:bridged', recipient: 'rgb:invoice', amount: 25 })).rejects.toThrow(error);
+  expect(wallet.send).not.toHaveBeenCalled();
 });
 
 test('transfers read like the node’s, and refreshes are throttled', async () => {
@@ -243,7 +423,7 @@ test('collectible assets are listed by name next to NIA, and issued with optiona
   (wallet as any).issueAssetCfa = jest.fn(async () => ({ assetId: 'rgb:art', name: 'Art' }));
   const account = await new (createRgbLibRnModule(() => lib as any).WalletManagerRgb)('seed', options).getAccount();
   const listed = await account.listAssets();
-  expect(wallet.listAssets).toHaveBeenCalledWith(['NIA', 'CFA', 'UDA', 'IFA', 'BFA']);
+  expect(wallet.listAssets).toHaveBeenCalledWith(['NIA', 'CFA', 'UDA', 'IFA']);
   expect(listed.nia).toEqual([expect.objectContaining({ assetId: 'rgb:art', ticker: 'Art' })]);
   await account.issueAssetCfa({ name: 'Art', details: '', precision: 0, amounts: [10] });
   expect((wallet as any).issueAssetCfa).toHaveBeenCalledWith('Art', null, 0, [10], null);
@@ -331,7 +511,7 @@ test('over kaleido-rgb’s own Wallet: every feature is offered and calls reach 
   });
   const account = await open(KaleidoRgb);
   expect(account.capabilities()).toEqual({ metadata: true, issueUda: true, issueIfa: true, inflate: true, drain: true, deleteTransfers: true });
-  expect(mockNative.openWallet).toHaveBeenCalledWith(expect.objectContaining({ network: 'SIGNET_CUSTOM', supportedSchemas: ['NIA', 'CFA', 'UDA', 'IFA', 'BFA'] }));
+  expect(mockNative.openWallet).toHaveBeenCalledWith(expect.objectContaining({ network: 'SIGNET_CUSTOM', supportedSchemas: ['NIA', 'CFA', 'UDA', 'IFA'] }));
   await account.drainTo({ address: 'tb1qdest', feeRate: 4 });
   expect(mockNative.drainTo).toHaveBeenCalledWith(3, { address: 'tb1qdest', feeRate: 4 });
   await account.issueAssetIfa({ ticker: 'IFA', name: 'Inflatable', precision: 2, amounts: [100], inflationAmounts: [500] });
@@ -399,6 +579,21 @@ test('preserves the invoice deadline in native send', async () => {
   expect(wallet.send).toHaveBeenCalledWith(expect.anything(), false, 2, 1, deadline);
 });
 
+test('phone requests use the bound native wallet, recheck approval at dispatch and schedule its normal backup', async () => {
+  const { lib, wallet } = fakeLib();
+  const backup = jest.fn();
+  const manager = new (createRgbLibRnModule(() => lib as any, { onChange: backup }).WalletManagerRgb)('seed', options);
+  const account = await manager.getAccount();
+  const request = { token: 'rgb:asset', recipient: 'invoice', amount: 25 };
+  await expect(account.transfer(request, () => { throw new Error('revoked'); })).rejects.toThrow('revoked');
+  expect(wallet.send).not.toHaveBeenCalled();
+  expect(backup).not.toHaveBeenCalled();
+  await account.transfer(request, () => undefined);
+  expect(wallet.send).toHaveBeenCalledTimes(1);
+  expect(backup).toHaveBeenCalledTimes(1);
+  await manager.dispose();
+});
+
 test('an invoice expiring while queued behind a backup is never sent', async () => {
   const { lib, wallet } = fakeLib();
   const account = await open(lib);
@@ -461,4 +656,73 @@ test('an open that never finishes fails with ERR_RGB_OPEN_TIMEOUT instead of spi
   finish();
   await new Promise((r) => setTimeout(r, 0));
   expect(wallet.close).toHaveBeenCalled();
+});
+
+test('a WebRGB request revoked in the native queue cannot allocate or send', async () => {
+  const { lib, wallet } = fakeLib();
+  const account = await new (createRgbLibRnModule(() => lib as any).WalletManagerRgb)('seed', options).getAccount();
+  let release!: () => void;
+  const syncing = new Promise<void>(resolve => { release = resolve; });
+  wallet.sync.mockImplementationOnce(async () => { await syncing; return undefined; });
+  const pendingSync = account.syncWallet();
+  let allowed = true;
+  const guard = () => { if (!allowed) throw new Error('Request expired'); };
+  const receive = account.receiveAsset({ amount: 4, witness: true }, guard);
+  const create = account.createReviewedUtxos(2, 1000, 2, async () => {}, guard);
+  const send = account.transfer({ token: 'rgb:usdt', recipient: 'rgb:invoice', amount: 25 }, guard);
+  const finished = Promise.allSettled([receive, create, send]);
+  allowed = false;
+  release();
+  await pendingSync;
+  const results = await finished;
+  expect(results.map(r => r.status)).toEqual(['rejected', 'rejected', 'rejected']);
+  expect(wallet.witnessReceive).not.toHaveBeenCalled();
+  expect(wallet.createUtxos).not.toHaveBeenCalled();
+  expect(wallet.send).not.toHaveBeenCalled();
+});
+
+test('the reviewed UTXO transaction signs exactly the inspected PSBT, and rejection leaves it unsigned', async () => {
+  const { lib, wallet } = fakeLib();
+  const outputs = [{ amountSat: 10000, address: 'test-output' }];
+  const prepared = { outputs, feeSat: 321, psbt: 'exact-native-psbt' };
+  const finishCreateUtxos = jest.fn(async () => 1);
+  Object.assign(wallet, { previewCreateUtxos: jest.fn(async () => prepared), finishCreateUtxos });
+  const account = await new (createRgbLibRnModule(() => lib as any).WalletManagerRgb)('seed', options).getAccount();
+  const guard = jest.fn();
+  const review = jest.fn(async () => {});
+  expect(await account.createReviewedUtxos(2, 10000, 2, review, guard)).toBe(1);
+  expect(review).toHaveBeenCalledWith({ outputs, feeSat: 321 });
+  expect(finishCreateUtxos).toHaveBeenCalledWith(prepared.psbt);
+  review.mockRejectedValueOnce(new Error('declined'));
+  await expect(account.createReviewedUtxos(2, 10000, 2, review, guard)).rejects.toThrow('declined');
+  expect(finishCreateUtxos).toHaveBeenCalledTimes(1);
+});
+
+test('pre-deposit proof binds the exact invoice to the matching incoming consignment before a txid exists', async () => {
+  const { lib, wallet } = fakeLib();
+  const row = { invoiceString: 'rgb:full/invoice', kind: 'RECEIVE_WITNESS', status: 'WAITING_COUNTERPARTY',
+    idx: 45, batchTransferIdx: 7, recipientId: 'their-rid', consignmentPath: '/private/proof', txid: null };
+  const listTransfers = jest.fn().mockResolvedValue([row]);
+  const checkedMint = jest.fn().mockResolvedValue({ assetId: 'rgb:bfa', amount: '100', opid: 'opid' });
+  Object.assign(wallet, { listTransfers, checkedMint });
+  Object.assign(lib, { supportsReceivedMint: () => true });
+  lib.supportsBfa.mockReturnValue(true);
+  const account = await new (createRgbLibRnModule(() => lib as any).WalletManagerRgb)('seed', options).getAccount();
+  expect(account.supportsReceivedMint()).toBe(true);
+  const guard = jest.fn();
+  const proof = await account.getReceivedMintForInvoice(row.invoiceString, guard);
+  expect(proof).toMatchObject({ network: options.network, invoice: row.invoiceString, assetId: 'rgb:bfa' });
+  expect(proof).not.toHaveProperty('txid');
+  expect(checkedMint).toHaveBeenCalledWith('their-rid', row.consignmentPath);
+  expect(wallet.refresh).toHaveBeenCalledWith(undefined, expect.arrayContaining([{ status: 'WAITING_COUNTERPARTY', incoming: true }]), false);
+  await expect(account.getReceivedMintForInvoice('rgb:same-recipient/different-invoice', guard)).rejects.toThrow('Unknown');
+  wallet.refresh.mockResolvedValueOnce({ 7: { failure: { code: 'PROXY_ERROR' }, updatedStatus: null } });
+  await expect(account.getReceivedMintForInvoice(row.invoiceString, guard)).rejects.toThrow('could not verify');
+  expect(checkedMint).toHaveBeenCalledTimes(1);
+  checkedMint.mockResolvedValueOnce(null);
+  expect(await account.getReceivedMintForInvoice(row.invoiceString, guard)).toBeNull();
+  listTransfers.mockResolvedValue([row, { ...row, invoiceString: 'rgb:another-invoice-for-the-same-recipient' }]);
+  await expect(account.getReceivedMintForInvoice(row.invoiceString, guard)).rejects.toThrow('ambiguous');
+  listTransfers.mockResolvedValue([{ ...row, status: 'FAILED' }]);
+  await expect(account.getReceivedMintForInvoice(row.invoiceString, guard)).rejects.toThrow('failed');
 });

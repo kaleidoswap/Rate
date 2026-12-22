@@ -29,6 +29,7 @@ import {
     ACTIVITY_NETWORK_LABEL,
     LAYER_LABEL,
     activityNetworks,
+    isRgbPaymentInProgress,
     layerNetworkIcon,
     matchesActivityFilter,
     type ActivityNetwork,
@@ -37,21 +38,20 @@ import {
 import { NetworkIcon } from '../components/NetworkIcon';
 import {
     type ActivityItem,
-    type ActivityItemType,
     type ActivityLayer,
-    type ActivityStatus,
     type AssetMeta,
 } from '../services/ActivityService';
 import { dismissPendingPayment, loadPendingPaymentActivity, loadSwapAttemptActivity, PAYMENT_ATTEMPT_KIND, paymentAttemptIdOf } from '../services/kaleidoPay/activity';
 import { confirmRemovePayment } from '../components/payments/confirmRemovePayment';
 import { ACTIVITY_STATUS_VISUAL } from '../utils/paymentStatus';
 import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityShortTime, activityTypeLabel, activityToneColor } from '../utils/activity-presentation';
+import { rgbTransferProgressLabel } from '../utils/rgb-wallet';
 import { SearchField } from '../components/SearchField';
 import { useFiatRates } from '../hooks/useFiatRates';
 import { formatSatoshisToUSD } from '../utils/bitcoinUnits';
 import { ActivityDetailSheet } from '../components/ActivityDetailSheet';
 import { AgentWalletStore, type AgentLedgerEntry } from '../services/agentWallet/store';
-import { AGENT_ACTIVITY_KIND, agentActivityItems } from '../services/agentWallet/activity';
+import { agentActivityItems } from '../services/agentWallet/activity';
 
 const FILTERS: { key: ActivityTab; label: string }[] = [
     { key: 'all', label: 'All' },
@@ -145,22 +145,12 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
             precision: a.precision ?? 0,
             protocol: a.protocol,
         })),
-        swaps: (swapHistory || []).map((s: any) => ({
-            rfq_id: s.rfq_id,
-            status: s.status,
-            created_at: s.created_at,
-            txid: s.txid,
-            from_asset: s.from_asset,
-            to_asset: s.to_asset,
-            from_amount: s.from_amount,
-            to_amount: s.to_amount,
-            venue: s.venue,
-        })),
+        swaps: swapHistory ?? [],
         loadSwapAttempts: () => loadSwapAttemptActivity(),
         walletId,
     }), [rgbAssets, swapHistory, walletId]);
     const feed = useActivityFeed(feedOptions, 15000);
-    const { result } = feed;
+    const { result, refresh } = feed;
 
     // A payment still being checked sits in the history like any other pending item.
     useEffect(() => {
@@ -192,8 +182,9 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
             (event.attemptId && item.id === `payment-attempt-${event.attemptId}`)));
         return contact ? { ...item, contactName: contact.contactName } : item;
     }), [demo, pendingPayment, feed.items, agentEntries, contactEvents]);
+    const visibleItems = useMemo(() => items.filter(item => !isRgbPaymentInProgress(item)), [items]);
     const agentItems = useMemo(() => agentActivityItems(agentEntries), [agentEntries]);
-    const loadingFirst = !demo && feed.updating && items.length === 0;
+    const loadingFirst = !demo && feed.updating && visibleItems.length === 0;
 
     const softError = useMemo(() => {
         if (demo || !result) return null;
@@ -204,11 +195,11 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
 
     const onRefresh = useCallback(async () => {
         setRefreshing(true);
-        try { if (!demo) await feed.refresh(); } finally { setRefreshing(false); }
-    }, [feed.refresh, demo]);
+        try { if (!demo) await refresh(); } finally { setRefreshing(false); }
+    }, [refresh, demo]);
 
     // Which network a payment used is Advanced detail: Lite has no network filter.
-    const networks = useMemo(() => (policy.showNetworks ? activityNetworks(items) : []), [items, policy.showNetworks]);
+    const networks = useMemo(() => (policy.showNetworks ? activityNetworks(visibleItems) : []), [visibleItems, policy.showNetworks]);
     const activeNetwork = networks.includes(network as ActivityNetwork) ? network : 'all';
     const networkOptions = useMemo((): FilterOption<ActivityNetwork | 'all'>[] => [
         { key: 'all' as const, label: 'All networks' },
@@ -226,7 +217,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
         ...(activeNetwork !== 'all' ? [{ key: 'network', label: ACTIVITY_NETWORK_LABEL[activeNetwork], onRemove: () => setNetwork('all') }] : []),
     ];
 
-    const filtered = (filter === 'agent' ? agentItems : items)
+    const filtered = (filter === 'agent' ? agentItems : visibleItems)
         .filter((it) => matchesActivityFilter(it, filter, activeNetwork) && matchesActivityPeriod(it, period))
         .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
     const searched = query.trim()
@@ -259,11 +250,13 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
         const v = activityIcon(item.type);
         const vColor = activityToneColor(v.tone, theme);
         const st = statusVisual[item.status];
+        const pendingRgb = item.status === 'pending' ? item.rgbTransfer : undefined;
+        const progressLabel = pendingRgb ? rgbTransferProgressLabel(pendingRgb) : st.label;
         const chip = layerChipColors(item.layer, theme);
         const hasAmount = item.amount !== '';
         const fiat = hasAmount && item.rawSats != null && usdRate ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
         return (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${typeLabel(item)}${item.contactName ? ` · ${item.contactName}` : ''}, ${item.amount} ${item.assetTicker}${fiat ? `, ${fiat}` : ''}, ${st.label}. Open details`} activeOpacity={0.7} style={styles.row} onPress={() => item.kind === PAYMENT_ATTEMPT_KIND ? navigation.navigate('Send', { resumePayment: true, paymentAttemptId: item.id.replace('payment-attempt-', '') }) : setSelectedItem(item)}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${typeLabel(item)}${item.contactName ? ` · ${item.contactName}` : ''}, ${item.amount} ${item.assetTicker}${fiat ? `, ${fiat}` : ''}, ${progressLabel}. ${pendingRgb ? 'View status' : 'Open details'}`} activeOpacity={0.7} style={styles.row} onPress={() => item.kind === PAYMENT_ATTEMPT_KIND ? navigation.navigate('Send', { resumePayment: true, paymentAttemptId: item.id.replace('payment-attempt-', '') }) : setSelectedItem(item)}
                 onLongPress={paymentAttemptIdOf(item) ? () => removePayment(item) : undefined}
                 accessibilityActions={paymentAttemptIdOf(item) ? [{ name: 'longpress', label: 'Remove from Activity' }] : undefined}
                 onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'longpress') removePayment(item); }}>
@@ -304,13 +297,22 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                                 </Text>
                             )}
                         </View>
-                        {item.status !== 'confirmed' && (
+                        {pendingRgb ? (
+                            <View style={styles.statusRow}>
+                                <Text style={styles.statusAction}>View status</Text>
+                                <Ionicons name="chevron-forward" size={12} color={theme.colors.primary[500]} />
+                            </View>
+                        ) : item.status !== 'confirmed' ? (
                             <View style={styles.statusRow}>
                                 <View style={[styles.statusDot, { backgroundColor: st.color }]} />
-                                <Text style={[styles.statusText, { color: st.color }]}>{st.label}</Text>
+                                <Text style={[styles.statusText, { color: st.color }]}>{progressLabel}</Text>
                             </View>
-                        )}
+                        ) : null}
                     </View>
+                    {pendingRgb && <View style={styles.statusRow}>
+                        <View style={[styles.statusDot, { backgroundColor: st.color }]} />
+                        <Text style={[styles.statusText, styles.progressText, { color: st.color }]}>{progressLabel}</Text>
+                    </View>}
                 </View>
             </TouchableOpacity>
         );
@@ -361,7 +363,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                 </View>
             )}
 
-            {!demo && feed.updating && !refreshing && items.length > 0 && (
+            {!demo && feed.updating && !refreshing && visibleItems.length > 0 && (
                 <View style={styles.updatingRow}>
                     <ActivityIndicator size="small" color={theme.colors.text.tertiary} />
                     <Text style={styles.loadingText}>Updating…</Text>
@@ -409,7 +411,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                     )}
                 />
 
-            <ActivityDetailSheet onRefresh={demo ? undefined : feed.refresh} item={items.find(item => item.id === selectedItem?.id) ?? selectedItem} onClose={() => setSelectedItem(null)} />
+            <ActivityDetailSheet onRefresh={demo ? undefined : refresh} item={items.find(item => item.id === selectedItem?.id) ?? selectedItem} onClose={() => setSelectedItem(null)} />
         </View>
     );
 }
@@ -530,6 +532,8 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        columnGap: theme.spacing[2],
     },
     metaRow: {
         flexDirection: 'row',
@@ -567,6 +571,15 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     statusText: {
         fontSize: theme.typography.fontSize.xs,
         fontWeight: '600',
+    },
+    progressText: {
+        flexShrink: 1,
+        fontSize: theme.typography.fontSize.sm,
+    },
+    statusAction: {
+        fontSize: theme.typography.fontSize.xs,
+        fontWeight: '600',
+        color: theme.colors.primary[500],
     },
     amountColumn: {
         alignItems: 'flex-end',

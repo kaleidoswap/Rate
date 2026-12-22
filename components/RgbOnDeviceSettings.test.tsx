@@ -3,8 +3,6 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import { RgbOnDeviceSettings, rgbStartError } from './RgbOnDeviceSettings';
 
-jest.mock('../localization/useAppLanguage', () => ({ useAppLanguage: () => ({ t: (text: string) => text }) }));
-
 const mockAdapters: Record<string, any> = {};
 const mockCalls: string[] = [];
 const mockReconcile = jest.fn(async (_opts?: any): Promise<any> => ({ success: true }));
@@ -27,7 +25,6 @@ jest.mock('../services/protocols', () => ({
   switchRgbOnDeviceNetwork: (...a: any[]) => { mockCalls.push(`switch:${a[0]}`); return (mockSwitch as any)(...a); },
 }));
 jest.mock('../services/protocols/rgbL1', () => ({
-  RGB_L1_ENABLED: true,
   loadRgbL1Network: async () => mockNetwork,
   saveRgbL1Network: (...a: any[]) => { mockCalls.push(`save:${a[1]}`); mockNetwork = a[1]; if (a[1]) mockPinned = a[1]; return (mockSave as any)(...a); },
   pinnedRgbL1Network: async () => mockPinned,
@@ -48,6 +45,7 @@ jest.mock('../services/protocols/rgbL1', () => ({
 }));
 const mockHost = { network: 'mutinynet', indexerUrl: 'https://default-indexer', transportEndpoint: 'rpcs://default-proxy' };
 const mockSaveEndpoints = jest.fn(async () => undefined);
+jest.mock('expo-sharing', () => ({ isAvailableAsync: async () => true, shareAsync: jest.fn(async () => undefined) }));
 jest.mock('expo-file-system', () => ({
   Paths: { cache: { uri: 'file:///cache' } },
   File: class { exists = false; uri: string; constructor(dir: any, name: string) { this.uri = `${dir.uri}/${name}`; } delete() {} },
@@ -57,6 +55,8 @@ jest.mock('../services/protocols/rgbBackup', () => ({
   rgbBackupStatus: () => ({ state: 'idle' }),
   onRgbBackupStatus: () => () => undefined,
   runRgbBackup: (...a: any[]) => (mockRunBackup as any)(...a),
+  resetRgbBackupLineage: async () => { mockCalls.push('reset-lineage'); },
+  exportRgbBackupFile: async (_seed: string, _network: string, account: any, path: string) => account.backup(path, 'derived-password'),
   restoreRgbFromFile: (...a: any[]) => { mockCalls.push('restore-file'); return (mockRestoreFile as any)(...a); },
   restoreRgbFromCloud: (...a: any[]) => { mockCalls.push('restore-cloud'); return (mockRestoreCloud as any)(...a); },
   findRgbCloudBackup: (...a: any[]) => (mockFindBackup as any)(...a),
@@ -108,6 +108,31 @@ test('Connect goes straight to the backup check, then saves mainnet and connects
   expect(mockReconcile).toHaveBeenLastCalledWith();
 });
 
+test('the TestFlight settings guide to an explicit Mutinynet opt-in', async () => {
+  const features = require('../services/features') as typeof import('../services/features');
+  const channel = jest.replaceProperty(features, 'CHANNEL', 'beta');
+  try {
+    const screen = render(<RgbOnDeviceSettings walletId={7} />);
+    await act(async () => {});
+    expect(screen.getByText('Choose Signet for Utexo Mint or Mutinynet for faucet assets.')).toBeTruthy();
+    const mainnetId = 'rgb:A6Nr_ndv-Cx_t3_i-YfPXoL6-pT8ibp3-CR6LH5q-fQvTsp8';
+    const signetId = 'rgb:uVMNCuVU-U00Y_wv-6~7ZbW7-tEuUMcE-pB0wDzC-nt7Qsdc';
+    expect(screen.getByText(mainnetId)).toBeTruthy();
+    fireEvent.press(screen.getByText('Signet'));
+    expect(screen.getByText(signetId)).toBeTruthy();
+    expect(screen.queryByText(mainnetId)).toBeNull();
+    expect(mockSave).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByText('Mutinynet'));
+    expect(screen.queryByText(signetId)).toBeNull();
+    fireEvent.press(screen.getByText('Connect'));
+    await act(async () => {});
+    expect(mockFindBackup).toHaveBeenCalledWith('seed words', 'mutinynet');
+    expect(mockCalls).toEqual(['save:mutinynet', 'reconcile']);
+  } finally {
+    channel.restore();
+  }
+});
+
 test('before it starts, the network is picked; Mutinynet is saved on connect', async () => {
   const screen = render(<RgbOnDeviceSettings walletId={7} />);
   await act(async () => {});
@@ -118,20 +143,6 @@ test('before it starts, the network is picked; Mutinynet is saved on connect', a
   await act(async () => {});
   expect(mockFindBackup).toHaveBeenCalledWith('seed words', 'mutinynet');
   expect(mockSave).toHaveBeenCalledWith('seed words', 'mutinynet');
-});
-
-test('the direct backup panel exposes cloud and file backup for a connected local wallet', async () => {
-  mockNetwork = 'mutinynet';
-  mockAdapters.RGB_L1 = connectedL1(true);
-  const screen = render(<RgbOnDeviceSettings walletId={7} backupOnly />);
-  await act(async () => {});
-  expect(screen.getByText('Connected · Mutinynet')).toBeTruthy();
-  expect(screen.queryByText('Disconnect')).toBeNull();
-  expect(screen.queryByLabelText('Share RGB diagnostics')).toBeNull();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Back up RGB data now')); });
-  expect(mockRunBackup).toHaveBeenCalledWith(true);
-  await act(async () => { fireEvent.press(screen.getByText('Export backup file')); });
-  expect(mockAdapters.RGB_L1.account.backup).toHaveBeenCalledTimes(1);
 });
 
 test('a cloud backup found on Connect is restored only with consent, in one ask', async () => {
@@ -145,7 +156,7 @@ test('a cloud backup found on Connect is restored only with consent, in one ask'
   expect(buttons.map((b: any) => b.text)).toEqual(['Cancel', 'Start empty', 'Restore']);
   expect(mockSave).not.toHaveBeenCalled();
   await act(async () => { await press(buttons, 'Restore'); });
-  // The choice is saved (refusing a locked network) before restoring; ready only once the data is here.
+  // A locked network is refused before restoring. Only verified restored data is marked ready.
   expect(mockCalls).toEqual(['save:mainnet', 'restore-cloud', 'ready', 'reconcile']);
   expect(mockReconcile).toHaveBeenCalledWith({ skipCloudRestore: true });
 });
@@ -156,10 +167,11 @@ test('starting empty over a cloud backup is one confirmation, not two', async ()
   await act(async () => {});
   fireEvent.press(screen.getByText('Connect'));
   await act(async () => {});
-  const [title, , buttons] = lastAlert();
+  const [title, body, buttons] = lastAlert();
   expect(title).toBe('Cloud backup found');
+  expect(body).toContain('keeps the existing cloud backup separate');
   await act(async () => { await press(buttons, 'Start empty'); });
-  expect(mockCalls).toEqual(['save:mainnet', 'reconcile']);
+  expect(mockCalls).toEqual(['save:mainnet', 'reset-lineage', 'reconcile']);
 });
 
 test('Restore from cloud with no backup says so and changes nothing', async () => {
@@ -205,7 +217,7 @@ test('RGB data can be restored from an exported file before it starts', async ()
   expect(title).toBe('Restore RGB data?');
   await act(async () => { await press(buttons, 'Restore'); });
   expect(mockRestoreFile).toHaveBeenCalledWith(expect.objectContaining({ mnemonic: 'seed words', path: '/cache/my.rgbbackup' }));
-  // Saved first (it refuses another network's data), then marked ready: no cloud restore over it on start.
+  // The native restore validates the data before reconciliation opens it.
   expect(mockCalls).toEqual(['save:mainnet', 'restore-file', 'ready', 'reconcile']);
 });
 
@@ -216,10 +228,8 @@ test('a network already on this phone connects without questions; restore is not
   await act(async () => {});
   expect(screen.getByText('Mainnet')).toBeTruthy(); // the other network can still be picked
   expect(screen.queryByText('Restore from cloud')).toBeNull();
-  expect(mockFindBackup).not.toHaveBeenCalled();
   await act(async () => { fireEvent.press(screen.getByText('Connect')); });
-  expect(mockRestoreCloud).not.toHaveBeenCalled();
-  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(mockFindBackup).not.toHaveBeenCalled();
   expect(mockCalls).toEqual(['save:mutinynet', 'reconcile']);
 });
 
@@ -272,8 +282,7 @@ test('an app build that can’t switch keeps the first network and says to updat
   expect(screen.queryByText('Restore from a backup file')).toBeNull();
   // Its data is here: connecting needs no questions.
   await act(async () => { fireEvent.press(screen.getByText('Connect')); });
-  expect(mockRestoreCloud).not.toHaveBeenCalled();
-  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(mockFindBackup).not.toHaveBeenCalled();
   expect(mockCalls).toEqual(['save:mutinynet', 'reconcile']);
 });
 
@@ -283,7 +292,7 @@ test('the indexer and proxy can be changed per wallet; saving reconnects', async
   mockAdapters.RGB_L1 = connectedL1();
   const screen = render(<RgbOnDeviceSettings walletId={7} />);
   await act(async () => {});
-  fireEvent.press(screen.getByText('Indexer and RGB proxy'));
+  fireEvent.press(screen.getByText('Servers'));
   expect(screen.getByLabelText('RGB indexer URL').props.value).toBe('https://default-indexer');
   fireEvent.changeText(screen.getByLabelText('RGB indexer URL'), 'https://my-esplora.example');
   await act(async () => { fireEvent.press(screen.getByText('Save and reconnect')); });

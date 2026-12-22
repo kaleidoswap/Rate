@@ -22,6 +22,14 @@ on:
         description: 'Build & sign both platforms but skip TestFlight upload + GitHub Release'
         type: boolean
         default: true
+      marketing_version:
+        description: 'Optional marketing version for a branch build, e.g. 0.20.0'
+        type: string
+        required: false
+      android_shrink:
+        description: 'Build only Android with R8 and resource shrinking for comparison (dry run)'
+        type: boolean
+        default: false
 
 # Never run two releases for the same ref at once.
 concurrency:
@@ -31,13 +39,19 @@ concurrency:
 # Inlined into the JS bundle at build time. The Flashnet Orchestra client key
 # (fnp_*) is public by design; without it, cross-chain deposit and send are off.
 # EXPO_PUBLIC_CHANNEL (dev | beta | store) sets which features the build ships
-# (services/features.ts); set the APP_CHANNEL repo variable to cut a beta.
+# (services/features.ts) and comes from the APP_CHANNEL repo variable: a tag or
+# an uploading run needs beta or store; only a dry run may build dev.
 env:
   EXPO_PUBLIC_FLASHNET_ORCHESTRA_KEY: ${{ vars.FLASHNET_ORCHESTRA_KEY }}
-  EXPO_PUBLIC_CHANNEL: ${{ vars.APP_CHANNEL || 'dev' }}
+  EXPO_PUBLIC_CHANNEL: ${{ vars.APP_CHANNEL }}
   # Sentry DSN (public by design). Without it the app has no crash reporting
   # and Settings hides the opt-in switch.
   EXPO_PUBLIC_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+  EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS: ${{ vars.RGB_L1_MUTINYNET_EVM_CHAINS }}
+  EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS: ${{ vars.RGB_L1_SIGNET_EVM_CHAINS }}
+
+permissions:
+  contents: read
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -48,13 +62,42 @@ jobs:
       name: ${{ steps.v.outputs.name }}
       code: ${{ steps.v.outputs.code }}
     steps:
+      - name: Check release channel
+        env:
+          DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '1' || '0' }}
+          ANDROID_SHRINK: ${{ (github.event_name == 'workflow_dispatch' && inputs.android_shrink) && '1' || '0' }}
+        run: |
+          if [ "$ANDROID_SHRINK" = "1" ] && [ "$DRY_RUN" != "1" ]; then
+            echo '::error::Android shrinking can only be enabled in a dry run.'
+            exit 1
+          fi
+          case "$EXPO_PUBLIC_CHANNEL" in
+            beta|store) ;;
+            dev)
+              if [ "$DRY_RUN" != "1" ]; then
+                echo "::error::APP_CHANNEL=dev is only allowed for dry runs"
+                exit 1
+              fi ;;
+            *)
+              echo "::error::APP_CHANNEL must be beta or store (dev for dry runs), got '$EXPO_PUBLIC_CHANNEL'"
+              exit 1 ;;
+          esac
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0   # full history — versionCode = commit count
       - id: v
+        env:
+          MARKETING_VERSION: ${{ inputs.marketing_version }}
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             NAME="${GITHUB_REF_NAME#v}"
+          elif [ -n "$MARKETING_VERSION" ]; then
+            if ! [[ "$MARKETING_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo '::error::Enter a marketing version in major.minor.patch format.'
+              exit 1
+            fi
+            NAME="$MARKETING_VERSION"
           else
             NAME="0.0.0-${GITHUB_SHA::7}"   # dry-run / manual dispatch
           fi
@@ -79,6 +122,8 @@ jobs:
           df -h / | tail -1
 
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # KaleidoPay imports packages from the sibling kaleidoswap/kaleido-pay
       # checkout (see services/kaleidoPay/README.md); without it Metro can't
@@ -89,6 +134,7 @@ jobs:
         run: echo "ref=$(tr -d '[:space:]' < kaleido-pay.ref)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           repository: kaleidoswap/kaleido-pay
           ref: ${{ steps.kaleido-pay.outputs.ref }}
           path: universal-bolt12
@@ -138,7 +184,15 @@ jobs:
           ORG_GRADLE_PROJECT_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ORG_GRADLE_PROJECT_VERSION_NAME: ${{ needs.version.outputs.name }}
           ORG_GRADLE_PROJECT_VERSION_CODE: ${{ needs.version.outputs.code }}
-        run: ./gradlew :app:assembleRelease --no-daemon
+          # Set together with the domain association when Android passkeys are released.
+          EXPO_PUBLIC_PASSKEY_ANDROID_CERT_SHA256: ${{ vars.RATE_ANDROID_PASSKEY_CERT_SHA256 }}
+          ANDROID_SHRINK: ${{ (github.event_name == 'workflow_dispatch' && inputs.android_shrink) && '1' || '0' }}
+        run: |
+          flags=()
+          if [ "$ANDROID_SHRINK" = "1" ]; then
+            flags+=(-Pandroid.enableMinifyInReleaseBuilds=true -Pandroid.enableShrinkResourcesInReleaseBuilds=true)
+          fi
+          ./gradlew :app:assembleRelease --no-daemon "${flags[@]}"
 
       - name: Rename APK
         env:
@@ -147,6 +201,9 @@ jobs:
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk \
              "dist/kaleidoswap-${VERSION_NAME}.apk"
+
+      - name: Report APK size
+        run: python3 scripts/report-apk-size.py dist/*.apk | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -159,8 +216,11 @@ jobs:
     name: iOS TestFlight
     runs-on: macos-15
     needs: version
+    if: github.event_name != 'workflow_dispatch' || !inputs.android_shrink
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # KaleidoPay imports packages from the sibling kaleidoswap/kaleido-pay
       # checkout (see services/kaleidoPay/README.md); without it Metro can't
@@ -171,6 +231,7 @@ jobs:
         run: echo "ref=$(tr -d '[:space:]' < kaleido-pay.ref)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           repository: kaleidoswap/kaleido-pay
           ref: ${{ steps.kaleido-pay.outputs.ref }}
           path: universal-bolt12
@@ -255,7 +316,7 @@ jobs:
     needs: [version, android, ios]
     # Only on a real tag push — never on a dry-run dispatch. An Apple-side
     # failure (signing, membership) must not hold back the Android APK.
-    if: always() && startsWith(github.ref, 'refs/tags/') && needs.version.result == 'success' && needs.android.result == 'success'
+    if: always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && needs.version.result == 'success' && needs.android.result == 'success'
     permissions:
       contents: write
     steps:

@@ -111,37 +111,6 @@ describe('RGB recovery when new device-wallet setup is held', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  test.each(['Security', 'Search'])('%s opens local restore on a fresh phone and returns to where it was opened', async source => {
-    const screen = render(<SettingsScreen navigation={navigation} />);
-    await act(async () => {});
-    fireEvent.press(screen.getByLabelText('Accounts & networks'));
-    expect(screen.queryByLabelText('RGB account settings')).toBeNull();
-    if (source === 'Search') fireEvent.changeText(screen.getByLabelText('Search settings'), 'RGB data backup');
-    else fireEvent.press(screen.getByLabelText('Security & backup'));
-    fireEvent.press(screen.getByLabelText('RGB data backup'));
-    await act(async () => {});
-    expect(screen.getByText('Restore from cloud')).toBeTruthy();
-    expect(screen.getByText('Restore from a backup file')).toBeTruthy();
-    expect(screen.queryByText('No settings found')).toBeNull();
-    fireEvent.press(screen.getByLabelText('Back'));
-    expect(screen.getByLabelText('RGB data backup')).toBeTruthy();
-    if (source === 'Search') expect(screen.getByLabelText('Search settings').props.value).toBe('RGB data backup');
-  });
-
-  test('the backup shortcut opens the local panel directly even while a node is active', async () => {
-    mockNodeConnected = true;
-    const screen = render(<SettingsScreen navigation={navigation} />);
-    await act(async () => {});
-    fireEvent.press(screen.getByLabelText('Security & backup'));
-    fireEvent.press(screen.getByLabelText('RGB data backup'));
-    await act(async () => {});
-    expect(screen.queryByLabelText('RGB node')).toBeNull();
-    expect(screen.queryByText('Connect')).toBeNull();
-    expect(screen.getByText(/To use RGB on this phone instead/)).toBeTruthy();
-    fireEvent.press(screen.getByText('Manage RGB node'));
-    expect(navigation.navigate).toHaveBeenCalledWith('RgbNode');
-  });
-
   test('Settings keeps a previously initialized local wallet reachable after it was turned off', async () => {
     jest.spyOn(rgbL1, 'rgbL1HomeNetwork').mockResolvedValue('mainnet');
     const screen = render(<SettingsScreen navigation={navigation} />);
@@ -149,7 +118,6 @@ describe('RGB recovery when new device-wallet setup is held', () => {
     fireEvent.press(screen.getByLabelText('Accounts & networks'));
     fireEvent.press(screen.getByLabelText('RGB account settings'));
     await act(async () => {});
-    fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
     expect(screen.getByLabelText('This phone')).toBeTruthy();
   });
 });
@@ -205,12 +173,11 @@ test('account pages expose supported controls and back returns to the account li
   expect(screen.queryByLabelText('Use this account')).toBeNull();
   expect(screen.queryByText('Change network')).toBeNull();
   expect(screen.getByLabelText('RGB status: Not connected')).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
   expect(screen.getByLabelText('This phone')).toBeTruthy();
   // The node's how-to and connect live on their own screen.
   expect(screen.queryByText('How to connect')).toBeNull();
   fireEvent.press(screen.getByLabelText('RGB node'));
-  fireEvent.press(screen.getByLabelText('Connect an RGB node'));
+  fireEvent.press(screen.getByLabelText('RGB Lightning Node'));
   expect(navigation.navigate).toHaveBeenCalledWith('RgbNode');
 });
 

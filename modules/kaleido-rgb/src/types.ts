@@ -108,6 +108,24 @@ export interface Recipient {
 /** `entropy` is a u64: a decimal string so it keeps every digit. */
 export interface OperationResult { txid: string; batchTransferIdx: number; entropy: string }
 
+export type Encryption = 'REQUIRED' | 'UNSUPPORTED' | 'OPTIONAL'
+
+export interface OnlineOptions {
+  failedWitnessReceiveGraceSecs?: number
+  proxyAuthKeys?: Record<string, string>
+  evmChains?: Record<string, { rpcUrl: string; minMintLockBlocks: number; maxMintLockBlocks: number }>
+}
+
+export interface CheckedMint {
+  assetId: string
+  opid: string
+  lockId: string
+  amount: string
+  beforeBlock: string
+  evmChainId: string
+  bridgeContract: string
+}
+
 export interface InvoiceData {
   recipientId: string
   assetSchema: AssetSchema | null
@@ -118,6 +136,8 @@ export interface InvoiceData {
   expirationTimestamp: number | null
   transportEndpoints: string[]
   unknownQueryParams: Record<string, string>
+  publicKey?: string | null
+  encryption?: Encryption | string | null
 }
 
 export interface BlockTime { height: number; timestamp: number }

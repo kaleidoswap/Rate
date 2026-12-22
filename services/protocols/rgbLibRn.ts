@@ -12,7 +12,10 @@
  * the app's private files; the adapter's `dataDir` names a folder inside them
  * for this wallet (see `rgbLibSubdir`), else rgb-lib's original folder.
  */
+import { signWebRgbMessage } from '../webrgb/message'
+import { rgbL1WalletKey } from './rgbL1WalletKey'
 import type * as RgbLib from '../../modules/kaleido-rgb'
+import { RGB_COLLECTIBLE_RECEIVE_AMOUNT_ERROR, RGB_PROXY_V1_RECEIVE_DURATION_ERROR } from '../../utils/rgb-receive'
 
 type RgbModule = typeof RgbLib
 type LibNetwork = RgbLib.BitcoinNetwork
@@ -40,11 +43,12 @@ export function libNetwork(network: string): LibNetwork {
 }
 
 /**
- * The schemas a wallet opens with: rgb-lib's usual three, plus IFA where rgb-lib
- * allows it (it refuses IFA on mainnet).
+ * The usual three schemas plus IFA on test networks. The BFA fork adds BFA on
+ * test networks and rejects both IFA and BFA on mainnet.
  */
-export function rgbLibSchemas(network: string): RgbLib.AssetSchema[] {
-  return network === 'mainnet' ? ['NIA', 'CFA', 'UDA'] : ['NIA', 'CFA', 'UDA', 'IFA', 'BFA']
+export function rgbLibSchemas(network: string, supportsBfa = true): RgbLib.AssetSchema[] {
+  if (network === 'mainnet') return ['NIA', 'CFA', 'UDA']
+  return supportsBfa ? ['NIA', 'CFA', 'UDA', 'IFA', 'BFA'] : ['NIA', 'CFA', 'UDA', 'IFA']
 }
 
 /** The folder to open the wallet in, or null for rgb-lib's original folder. */
@@ -56,6 +60,9 @@ export function rgbLibSubdir(dataDir?: string | null): string | null {
 // reads refresh at most this often so balances stay current without hammering the indexer.
 const REFRESH_EVERY_MS = 30_000
 const DEFAULT_FEE_RATE = 2
+// Proxy v1 tolerates up to five minutes of clock skew on each side.
+const PROXY_CLOCK_SKEW_SECONDS = 300
+const INVOICE_EXPIRATION_MARGIN_SECONDS = 2 * PROXY_CLOCK_SKEW_SECONDS
 // The output a sender creates for a witness invoice: rgb-lib's colorable-UTXO size, above dust.
 const WITNESS_OUTPUT_SAT = 1000
 /** Recipient IDs may include a chain prefix, e.g. Mutinynet `sbc:wvout:…`. */
@@ -85,12 +92,17 @@ function pascal(value: string): string {
   return value.toLowerCase().replace(/(^|_)([a-z])/g, (_, __, c: string) => c.toUpperCase())
 }
 
+function invalidInvoice(message: string): Error {
+  return Object.assign(new Error(message), { code: 'RGB_INVOICE_INVALID' })
+}
+
 /** The account the adapter talks to, over one native rgb-lib wallet. */
 export class RgbLibRnAccount {
   private lastRefresh = 0
   private refreshing: Promise<boolean> | null = null
   private queue: Promise<unknown> = Promise.resolve()
   private udaIds = new Set<string>()
+  private readonly supportsBfa: boolean
 
   constructor(
     private readonly lib: RgbModule,
@@ -99,15 +111,23 @@ export class RgbLibRnAccount {
     /** Called after anything that changes what a backup holds (send, receive, settle). */
     private readonly onChange: () => void = () => undefined,
     /** App network name ('mainnet', 'mutinynet', …). */
-    private readonly network: string = '',
+    readonly network: string = '',
     /** Diagnostics (./rgbDiagnostics.ts): background failures nobody awaits. */
     private readonly onEvent: (stage: string, detail?: string) => void = () => undefined,
-  ) {}
+    readonly ownerKey?: string,
+    readonly signMessage?: (message: string) => string,
+  ) {
+    this.supportsBfa = lib.supportsBfa?.() === true
+  }
+
+  private schemas(): RgbLib.AssetSchema[] {
+    return rgbLibSchemas(this.network, this.supportsBfa)
+  }
 
   capabilities(): RgbDeviceCapabilities {
     const w = this.wallet as MaybeWallet
     const has = (name: keyof RgbLib.Wallet) => typeof w[name] === 'function'
-    const ifa = rgbLibSchemas(this.network).includes('IFA')
+    const ifa = this.schemas().includes('IFA')
     return {
       metadata: has('getAssetMetadata'),
       issueUda: has('issueAssetUda'),
@@ -186,15 +206,15 @@ export class RgbLibRnAccount {
   }
 
   /**
-   * Every asset under `nia`, the list the adapter reads: NIA and IFA tokens, CFA named
+   * Every asset under `nia`, the list the adapter reads: NIA, IFA and BFA tokens, CFA named
    * by their name, and UDA collectibles (one unit each).
    */
   async listAssets(): Promise<RgbLib.Assets> {
     await this.refresh().catch(() => undefined)
-    const assets = await this.serial(() => this.wallet.listAssets(rgbLibSchemas(this.network)))
+    const assets = await this.serial(() => this.wallet.listAssets(this.schemas()))
     const cfa = (assets.cfa ?? []).map((a) => ({ ...a, ticker: a.name }))
     const ifa = (assets.ifa ?? []).map((a) => ({ ...a, issuedSupply: a.knownCirculatingSupply ?? a.initialSupply }))
-    const bfa = (assets.bfa ?? []).map((a) => ({ ...a, ticker: a.ticker ?? a.name, issuedSupply: a.knownCirculatingSupply }))
+    const bfa = (assets.bfa ?? []).map((a) => ({ ...a, assetSchema: 'BFA' as const, ticker: a.ticker ?? a.name, issuedSupply: a.knownCirculatingSupply }))
     const uda = (assets.uda ?? []).map((a) => ({ ...a, issuedSupply: 1 }))
     this.udaIds = new Set(uda.map((a) => a.assetId))
     return { ...assets, nia: [...(assets.nia ?? []), ...cfa, ...ifa, ...bfa, ...uda] as RgbLib.AssetNia[] }
@@ -212,18 +232,56 @@ export class RgbLibRnAccount {
     witness?: boolean
     durationSeconds?: number; duration_seconds?: number
     minConfirmations?: number; min_confirmations?: number
-  } = {}) {
+  } = {}, beforeCommit?: () => void) {
     const assetId = params.assetId ?? params.asset_id ?? null
-    const assignment: RgbLib.Assignment = params.amount && params.amount > 0
-      ? { type: 'FUNGIBLE', amount: params.amount }
+    const duration = params.durationSeconds ?? params.duration_seconds ?? null
+    if (this.supportsBfa && duration !== null &&
+      (!Number.isSafeInteger(duration) || duration <= PROXY_CLOCK_SKEW_SECONDS + INVOICE_EXPIRATION_MARGIN_SECONDS)) {
+      throw invalidInvoice(RGB_PROXY_V1_RECEIVE_DURATION_ERROR)
+    }
+    const amount = params.amount ?? 0
+    const collectible = assetId !== null && this.udaIds.has(assetId)
+    if (collectible && amount > 0 && amount !== 1) {
+      throw invalidInvoice(RGB_COLLECTIBLE_RECEIVE_AMOUNT_ERROR)
+    }
+    const assignment: RgbLib.Assignment = amount > 0
+      ? (collectible ? { type: 'NON_FUNGIBLE' } : { type: 'FUNGIBLE', amount })
       : { type: 'ANY' }
     const receive = params.witness === false ? this.wallet.blindReceive.bind(this.wallet) : this.wallet.witnessReceive.bind(this.wallet)
-    const data = await this.serial(() => receive(
-      assetId, assignment, params.durationSeconds ?? params.duration_seconds ?? null,
-      [this.transportEndpoint], params.minConfirmations ?? params.min_confirmations ?? 1,
-    ))
+    const transportEndpoints = [this.transportEndpoint]
+    const receiveArgs = [
+      assetId, assignment, duration,
+      transportEndpoints, params.minConfirmations ?? params.min_confirmations ?? 1,
+    ] as const
+    const data = await this.serial(() => {
+      beforeCommit?.()
+      return this.supportsBfa ? receive(...receiveArgs, 'REQUIRED') : receive(...receiveArgs)
+    })
     this.onChange()
     return { ...data, recipient_id: data.recipientId, expiration_timestamp: data.expirationTimestamp }
+  }
+
+  /** Proxy v1 needs a verifiable recipient and time to collect its acknowledgement. */
+  private proxySendExpiration(invoice: RgbLib.InvoiceData): number {
+    const expiry = invoice.expirationTimestamp
+    if (!invoice.transportEndpoints?.length || !invoice.publicKey || !/^[a-f0-9]{64}$/i.test(invoice.publicKey)
+        || !invoice.encryption || expiry == null || !Number.isSafeInteger(expiry)) {
+      throw invalidInvoice('This RGB request needs a proxy v1 invoice with encryption and an expiry. Ask the recipient for a new invoice.')
+    }
+    const now = Math.floor(Date.now() / 1000)
+    if (expiry <= now) throw invalidInvoice('This RGB invoice has expired. Ask the recipient for a new invoice.')
+    const operationExpiry = Math.min(now + this.lib.DEFAULT_SEND_SECONDS, expiry - INVOICE_EXPIRATION_MARGIN_SECONDS)
+    if (operationExpiry <= now + PROXY_CLOCK_SKEW_SECONDS) {
+      throw invalidInvoice('This RGB invoice needs more than 15 minutes remaining. Ask the recipient for a new invoice.')
+    }
+    return operationExpiry
+  }
+
+  private checkInvoiceAssignment(invoice: RgbLib.InvoiceData): void {
+    const type = invoice.assignment?.type
+    if (type === 'LINK_RIGHT' || type === 'MINT_RIGHT' || type === 'INFLATION_RIGHT') {
+      throw invalidInvoice('This RGB invoice requests an asset right. Ask the recipient for an asset payment invoice.')
+    }
   }
 
   /** Send an RGB asset to an invoice (the adapter's `sendAsset`). */
@@ -234,18 +292,21 @@ export class RgbLibRnAccount {
     feeRate?: number
     minConfirmations?: number
     witnessData?: { amountSat: number; blinding?: number }
-  }): Promise<RgbLib.OperationResult> {
+  }, beforeCommit?: () => void): Promise<RgbLib.OperationResult> {
     const invoice = await this.lib.decodeInvoice(params.recipient)
     if (invoice.expirationTimestamp != null && invoice.expirationTimestamp <= Math.floor(Date.now() / 1000)) {
-      throw Object.assign(new Error('This RGB invoice has expired. Ask the recipient for a new invoice.'), { code: 'RGB_INVOICE_INVALID' })
+      throw invalidInvoice('This RGB invoice has expired. Ask the recipient for a new invoice.')
     }
     if (this.network && invoice.network !== libNetwork(this.network)) {
       throw Object.assign(new Error('This RGB invoice belongs to a different network. Switch to the recipient’s network.'), { code: 'RGB_INVOICE_INVALID' })
     }
     if (invoice.assetId && invoice.assetId !== params.token) throw Object.assign(new Error('The invoice asks for a different asset.'), { code: 'RGB_INVOICE_INVALID' })
-    if (invoice.assignment?.type === 'FUNGIBLE' && invoice.assignment.amount !== params.amount) {
+    // rgb-lib uses Fungible(0) for an open-amount invoice tied to a fungible asset.
+    if (invoice.assignment?.type === 'FUNGIBLE' && invoice.assignment.amount > 0 && invoice.assignment.amount !== params.amount) {
       throw Object.assign(new Error('The invoice asks for a different amount.'), { code: 'RGB_INVOICE_INVALID' })
     }
+    this.checkInvoiceAssignment(invoice)
+    if (this.supportsBfa) this.proxySendExpiration(invoice)
     const endpoints = invoice.transportEndpoints?.length ? invoice.transportEndpoints : [this.transportEndpoint]
     // A witness invoice asks the sender to create the receiving output: fund it with
     // rgb-lib's usual colorable-UTXO size unless the caller chose otherwise.
@@ -257,14 +318,22 @@ export class RgbLibRnAccount {
       assignment: nonFungible ? { type: 'NON_FUNGIBLE' } : { type: 'FUNGIBLE', amount: params.amount },
       transportEndpoints: endpoints,
       ...(witnessData ? { witnessData } : {}),
+      ...(this.supportsBfa ? { publicKey: invoice.publicKey, encryption: invoice.encryption, expirationTimestamp: invoice.expirationTimestamp } : {}),
     }
     const result = await this.serial(() => {
       // A queued refresh/backup may have held the wallet beyond the invoice deadline.
       if (invoice.expirationTimestamp != null && invoice.expirationTimestamp <= Math.floor(Date.now() / 1000)) {
-        throw Object.assign(new Error('This RGB invoice has expired. Ask the recipient for a new invoice.'), { code: 'RGB_INVOICE_INVALID' })
+        throw invalidInvoice('This RGB invoice has expired. Ask the recipient for a new invoice.')
+      }
+      beforeCommit?.()
+      const recipients = { [params.token]: [recipient] }
+      const feeRate = params.feeRate ?? DEFAULT_FEE_RATE
+      const minConfirmations = params.minConfirmations ?? 1
+      if (this.supportsBfa) {
+        return this.wallet.send(recipients, false, feeRate, minConfirmations, this.proxySendExpiration(invoice), this.transportEndpoint)
       }
       return this.wallet.send(
-        { [params.token]: [recipient] }, false, params.feeRate ?? DEFAULT_FEE_RATE, params.minConfirmations ?? 1,
+        recipients, false, feeRate, minConfirmations,
         ...(invoice.expirationTimestamp != null ? [invoice.expirationTimestamp] : []),
       )
     })
@@ -273,17 +342,26 @@ export class RgbLibRnAccount {
     return result
   }
 
+  /** Reads invoice terms even when the invoice is no longer payable. */
+  inspectInvoice(invoice: string): Promise<RgbLib.InvoiceData> {
+    return this.lib.decodeInvoice(invoice)
+  }
+
   /** An RGB invoice decoded on the device, in the RGB node's shape (what Send reads). */
   async decodeRgbInvoice(invoice: string) {
     const d = await this.lib.decodeInvoice(invoice)
-    const fungible = d.assignment?.type === 'FUNGIBLE' && d.assignment.amount
+    this.checkInvoiceAssignment(d)
+    if (this.supportsBfa) this.proxySendExpiration(d)
+    const assignment: RgbLib.Assignment = d.assignment?.type === 'FUNGIBLE' && d.assignment.amount === 0 ? { type: 'ANY' } : d.assignment
+    const fungible = assignment?.type === 'FUNGIBLE' && assignment.amount
     return {
       ...d,
       asset_id: d.assetId,
       recipient_id: d.recipientId,
       transport_endpoints: d.transportEndpoints,
       expiration_timestamp: d.expirationTimestamp,
-      assignment: fungible ? { type: 'Fungible', value: fungible } : { type: pascal(d.assignment?.type ?? 'ANY') },
+      ...(d.publicKey ? { public_key: d.publicKey } : {}),
+      assignment: fungible ? { type: 'Fungible', value: fungible } : { type: pascal(assignment?.type ?? 'ANY') },
     }
   }
 
@@ -341,7 +419,7 @@ export class RgbLibRnAccount {
     return deleted
   }
 
-  /** An asset's contract data, plus its media file (CFA, UDA, IFA) when the wallet holds one. */
+  /** An asset's contract data and its media file when the wallet holds one. */
   async getAssetMetadata(assetId: string): Promise<RgbLib.Metadata & { assetId: string; media?: RgbLib.Media }> {
     const metadata = await this.serial(() => this.wallet.getAssetMetadata(assetId))
     const media = await this.assetMedia(assetId).catch(() => undefined)
@@ -349,8 +427,8 @@ export class RgbLibRnAccount {
   }
 
   private async assetMedia(assetId: string): Promise<RgbLib.Media | undefined> {
-    const assets = await this.serial(() => this.wallet.listAssets(rgbLibSchemas(this.network)))
-    const found = [...(assets.cfa ?? []), ...(assets.uda ?? []), ...(assets.ifa ?? [])].find((a) => a.assetId === assetId)
+    const assets = await this.serial(() => this.wallet.listAssets(this.schemas()))
+    const found = [...(assets.cfa ?? []), ...(assets.uda ?? []), ...(assets.ifa ?? []), ...(assets.bfa ?? [])].find((a) => a.assetId === assetId)
     if (!found) return undefined
     return found.media ?? ('token' in found ? found.token?.media ?? undefined : undefined)
   }
@@ -364,6 +442,7 @@ export class RgbLibRnAccount {
       params.ticker, params.name, params.details || null, params.precision ?? 0,
       params.mediaFilePath ?? null, params.attachmentsFilePaths ?? [],
     ))
+    this.udaIds.add(asset.assetId)
     this.onChange()
     return asset
   }
@@ -409,6 +488,77 @@ export class RgbLibRnAccount {
 
   listUnspents(): Promise<RgbLib.Unspent[]> {
     return this.serial(() => this.wallet.listUnspents(false, true))
+  }
+
+  async refreshForWebRgb(assetId: string | undefined, guard: () => void): Promise<boolean> {
+    return this.serial(async () => {
+      guard()
+      const result = Object.values(await this.wallet.refresh(assetId ?? null, [], false))
+      const moved = result.some(entry => entry.updatedStatus != null)
+      if (moved) this.onChange()
+      if (result.some(entry => entry.failure)) throw new Error('Could not refresh one or more transfers.')
+      return moved
+    })
+  }
+
+  supportsReceivedMint(): boolean {
+    return this.schemas().includes('BFA') && this.lib.supportsReceivedMint?.() === true
+  }
+
+  async getReceivedMintForInvoice(invoice: string, guard: () => void) {
+    const reject = (reason: string): never => { throw Object.assign(new Error(reason), { code: 'INVALID_PARAMS' }) }
+    return this.serial(async () => {
+      guard()
+      const decoded = await this.lib.decodeInvoice(invoice)
+      if (decoded.network !== libNetwork(this.network)) reject('Wrong invoice network.')
+      const ownedReceive = async () => {
+        const records = (await this.wallet.listTransfers(null)).filter(t =>
+          (t.kind === 'RECEIVE_WITNESS' || t.kind === 'RECEIVE_BLIND') &&
+          t.recipientId === decoded.recipientId)
+        // bfa.8 keys checked terms and the consignment file by recipient. Two
+        // invoices sharing that recipient cannot be distinguished by this build.
+        if (records.length !== 1 || records[0].invoiceString !== invoice) reject('Unknown or ambiguous receive invoice.')
+        const transfer = records[0]
+        if (transfer.status === 'FAILED' || (decoded.expirationTimestamp !== null &&
+            decoded.expirationTimestamp <= Date.now() / 1000)) reject('This receive has failed or expired.')
+        return transfer
+      }
+      const before = await ownedReceive()
+      guard()
+      const statuses: RgbLib.RefreshTransferStatus[] = ['WAITING_COUNTERPARTY', 'WAITING_SAFE_HEIGHT', 'WAITING_BROADCAST', 'WAITING_CONFIRMATIONS']
+      const result = await this.wallet.refresh(decoded.assetId, statuses.map(status => ({ status, incoming: true })), false)
+      if (Object.values(result).some(r => r.updatedStatus != null)) this.onChange()
+      if (result[before.batchTransferIdx]?.failure) reject('The wallet could not verify the incoming consignment.')
+      const transfer = await ownedReceive()
+      if (transfer.batchTransferIdx !== before.batchTransferIdx) reject('The receive changed during refresh.')
+      guard()
+      const terms = await this.wallet.checkedMint(decoded.recipientId, transfer.consignmentPath)
+      if (!terms) return null
+      if (decoded.assetId && terms.assetId !== decoded.assetId) reject('The checked mint is for another asset.')
+      if (decoded.assignment.type === 'FUNGIBLE' && decoded.assignment.amount > 0 &&
+          terms.amount !== String(decoded.assignment.amount)) reject('The checked mint has a different amount.')
+      return { ...terms, invoice, recipientId: decoded.recipientId, network: this.network,
+        ...(transfer.txid ? { txid: transfer.txid } : {}) }
+    })
+  }
+
+  supportsUtxoReview(): boolean {
+    return this.lib.supportsUtxoReview?.() === true
+  }
+
+  /** Prepare, inspect, then sign the same wallet-generated transaction, serialized with other spends. */
+  async createReviewedUtxos(num: number, size: number, feeRate: number,
+    review: (tx: Pick<RgbLib.RgbUtxoPreview, 'feeSat' | 'outputs'>) => Promise<void>, guard: () => void): Promise<number> {
+    const created = await this.serial(async () => {
+      guard()
+      const preview = await this.wallet.previewCreateUtxos(num, size, feeRate)
+      await review({ feeSat: preview.feeSat, outputs: preview.outputs })
+      guard()
+      return this.wallet.finishCreateUtxos(preview.psbt)
+    })
+    this.lastRefresh = 0
+    this.onChange()
+    return created
   }
 
   /** Colorable UTXOs for receiving assets; broadcasts a transaction. */
@@ -486,6 +636,8 @@ export interface RgbLibRnHooks {
    */
   clearStaleLock?: (subdir: string | null, masterFingerprint: string) => Promise<boolean>
   openTimeoutMs?: number
+  /** Trusted proxy and chain options for the BFA wallet to validate transfers. */
+  onlineOptions?: (network: string) => RgbLib.OnlineOptions | undefined
 }
 
 /**
@@ -556,12 +708,18 @@ export function createRgbLibRnModule(load: () => RgbModule, hooks: RgbLibRnHooks
           emit('stale_lock_check_failed', errorText(e))
         }
       }
-      const supportedSchemas = rgbLibSchemas(this.options.network)
+      const supportsBfa = lib.supportsBfa?.() === true
+      const onlineOptions = supportsBfa ? hooks.onlineOptions?.(this.options.network) : undefined
+      const supportedSchemas = rgbLibSchemas(this.options.network, supportsBfa)
       const wallet = new lib.Wallet(keys, subdir ? { network, subdir, supportedSchemas } : { network, supportedSchemas })
       markOpen(key)
       const started = Date.now()
       try {
-        await wallet.goOnline(this.options.indexerUrl)
+        if (onlineOptions) {
+          await wallet.goOnline(this.options.indexerUrl, false, undefined, onlineOptions)
+        } else {
+          await wallet.goOnline(this.options.indexerUrl)
+        }
       } catch (e) {
         emit('go_online_failed', `${errorText(e)} (after ${Date.now() - started} ms)`)
         // Never leave the native wallet open behind a failed connect: the next try opens it again.
@@ -571,7 +729,8 @@ export function createRgbLibRnModule(load: () => RgbModule, hooks: RgbLibRnHooks
       }
       const migrated = (wallet as { migratedLegacyBdkCache?: string | null }).migratedLegacyBdkCache
       emit('online', `${this.options.network} in ${Date.now() - started} ms${migrated ? `; old BDK cache moved aside as ${migrated}` : ''}`)
-      const account = new RgbLibRnAccount(lib, wallet, this.options.transportEndpoint, hooks.onChange, this.options.network, emit)
+      const account = new RgbLibRnAccount(lib, wallet, this.options.transportEndpoint, hooks.onChange, this.options.network, emit, rgbL1WalletKey(this.mnemonic),
+        message => signWebRgbMessage(message, this.mnemonic))
       const dispose = account.dispose.bind(account)
       let closed = false
       account.dispose = () => dispose().finally(() => { if (!closed) { closed = true; markClosed(key) } })

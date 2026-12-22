@@ -7,9 +7,9 @@ import { feedback } from '../utils/feedback';
 import { PressableScale } from './PressableScale';
 
 interface ActionButtonsProps {
-    onSend: () => void;
-    onReceive: () => void;
-    onSwap: () => void;
+    onSend?: () => void;
+    onReceive?: () => void;
+    onSwap?: () => void;
 }
 
 type Tone = 'receive' | 'swap' | 'send';
@@ -64,23 +64,30 @@ export const ActionButtons: React.FC<ActionButtonsProps> = (props) => {
             {ACTION_ITEMS.map(item => {
                 const style = cardStyle(theme, item.tone);
                 const label = t(item.label);
+                const handler = props[item.action];
+                const disabled = !handler;
                 return (
                     <PressableScale
                         key={item.key}
+                        accessible
                         scaleTo={0.96}
+                        disabled={disabled}
                         style={[
                             styles.actionPill,
                             {
                                 backgroundColor: style.surface,
                                 borderColor: style.border,
+                                opacity: disabled ? 0.45 : 1,
                             },
                         ]}
                         onPress={() => {
+                            if (disabled) return;
                             feedback.tap();
-                            props[item.action]?.();
+                            handler();
                         }}
                         accessibilityRole="button"
                         accessibilityLabel={label}
+                        accessibilityState={{ disabled }}
                     >
                         <View style={[styles.iconBadge, { backgroundColor: style.badgeBg }]}>
                             <Ionicons name={item.icon} size={18} color={style.glyph} />
@@ -104,7 +111,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
         flex: 1,
         minHeight: 68,
         borderRadius: theme.borderRadius.xl,
-        borderWidth: StyleSheet.hairlineWidth,
+        borderWidth: 1,
         paddingVertical: theme.spacing[2.5],
         paddingHorizontal: theme.spacing[2],
         alignItems: 'center',

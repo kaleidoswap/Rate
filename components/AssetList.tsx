@@ -1,232 +1,229 @@
-import React, { useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import React, { memo, useMemo, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { FadeInDown } from 'react-native-reanimated';
-import { motion } from '../theme';
 import { useAppTheme } from '../theme/ThemeProvider';
-import { useSafeAppLanguage } from '../localization/useSafeAppLanguage';
-import { Card } from './Card';
-import { AssetIcon } from './AssetIcon';
-import { NetworkIcon } from './NetworkIcon';
-import { SectionHeader } from './SectionHeader';
-import { AmountText } from './AmountText';
-import { PressableScale } from './PressableScale';
-import { feedback } from '../utils/feedback';
-import { formatAssetAmount, getAssetBaseUnitBalance, type AssetBalanceLike } from '../utils/assetAmount';
+import { formatBitcoinAmount } from '../utils/bitcoinUnits';
 import { formatUsd } from '../utils/portfolio';
-
-interface NiaAsset {
-    asset_id: string;
-    ticker: string;
-    name: string;
-    precision: number;
-    balance: AssetBalanceLike;
-    protocol?: 'RGB' | 'SPARK' | 'ARKADE';
-    icon?: string;
-    /** Unit shown after the amount (e.g. "sats" for BTC). Defaults to the ticker. */
-    unit?: string;
-    /** USD value of the balance, when the asset has a known price. */
-    fiatValue?: number;
-}
-
-interface AssetListProps {
-    assets: NiaAsset[];
-    onViewAll: () => void;
-    onAssetPress: (asset: NiaAsset) => void;
-}
-
-const VISIBLE = 4;
-
-const PROTOCOL_LABEL: Record<string, string> = { RGB: 'RGB', SPARK: 'Spark', ARKADE: 'Arkade' };
-
-/** "21000" → "21,000", "1234.5678" → "1,234.5678": the integer part gets separators. */
-function groupThousands(amount: string): string {
-    const [int, frac] = amount.split('.');
-    return int.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (frac !== undefined ? `.${frac}` : '');
-}
+import { feedback } from '../utils/feedback';
+import { btcNetworkLabel, formatTokenAmount, liteUsdHoldings, LITE_USD_KEY, networkLabel, type AssetListItem } from '../utils/asset-list-model';
+import { AmountText } from './AmountText';
+import { AssetIcon } from './AssetIcon';
+import { EmptyState } from './EmptyState';
+import { NetworkStack } from './NetworkStack';
+import { PressableScale } from './PressableScale';
 
 export { formatUsd };
 
-/** One asset: what it is on the left, how much (and what it's worth) on the right. */
-const AssetRow: React.FC<{
-    asset: NiaAsset;
-    index: number;
-    last: boolean;
-    onPress: () => void;
-    styles: ReturnType<typeof createStyles>;
-}> = ({ asset, index, last, onPress, styles }) => {
-    const baseUnits = getAssetBaseUnitBalance(asset.balance);
-    const amount = groupThousands(formatAssetAmount(baseUnits, asset.precision));
-    const unit = asset.unit ?? asset.ticker;
-    const empty = baseUnits <= 0;
-    const ticker = asset.ticker !== asset.name ? asset.ticker : null;
-    const network = asset.protocol ? PROTOCOL_LABEL[asset.protocol] : null;
-    const fiat = asset.fiatValue !== undefined && asset.fiatValue > 0 ? formatUsd(asset.fiatValue) : null;
+interface Props {
+  items: readonly AssetListItem[];
+  walletKey?: string | null;
+  bitcoinUnit: 'BTC' | 'sats';
+  showNetworks: boolean;
+  hideBalances?: boolean;
+  emptyReason?: 'search' | 'network' | 'hidden';
+  onOpenSettings?: () => void;
+  onAssetPress: (item: AssetListItem) => void;
+}
 
-    return (
-        <Animated.View entering={FadeInDown.delay(index * motion.stagger).duration(motion.duration.base)}>
-            <PressableScale
-                scaleTo={0.98}
-                onPress={() => { feedback.select(); onPress(); }}
-                accessibilityRole="button"
-                accessibilityLabel={`${asset.name}, ${amount} ${unit}${fiat ? `, about ${fiat}` : ''}`}
-                style={[styles.row, !last && styles.rowDivider]}
-            >
-                <AssetIcon ticker={asset.ticker} protocol={asset.protocol} logoUri={asset.icon} size={40} />
-                <View style={styles.info}>
-                    <Text style={styles.name} numberOfLines={1}>{asset.name}</Text>
-                    {(!!ticker || !!network) && (
-                        <View style={styles.subtitleRow}>
-                            {!!ticker && <Text style={styles.subtitle} numberOfLines={1}>{ticker}</Text>}
-                            {!!ticker && !!network && <Text style={styles.subtitle}>·</Text>}
-                            {!!network && <NetworkIcon network={asset.protocol!} size={12} />}
-                            {!!network && <Text style={styles.subtitle} numberOfLines={1}>{network}</Text>}
-                        </View>
-                    )}
-                </View>
-                <View style={styles.amounts}>
-                    <AmountText style={[styles.amount, empty && styles.amountEmpty]} numberOfLines={1}>
-                        {amount} <Text style={styles.unit}>{unit}</Text>
-                    </AmountText>
-                    {fiat && <AmountText style={styles.fiat} numberOfLines={1}>≈ {fiat}</AmountText>}
-                </View>
-            </PressableScale>
-        </Animated.View>
-    );
-};
+const HIDDEN = '••••';
 
-export const AssetList: React.FC<AssetListProps> = ({
-    assets,
-    onViewAll,
-    onAssetPress,
-}) => {
-    const theme = useAppTheme();
-    const { t } = useSafeAppLanguage();
-    const styles = useMemo(() => createStyles(theme), [theme]);
-    const shown = assets.slice(0, VISIBLE);
-    return (
-        <View style={styles.section}>
-            <SectionHeader title={t('Assets')} eyebrow actionLabel={t('View All')} onAction={onViewAll} />
+const EMPTY_STATES = {
+  search: { icon: 'search-outline', title: 'No matching assets', message: 'Try another name, ticker or asset ID.' },
+  network: { icon: 'layers-outline', title: 'Nothing on this network', message: 'Choose another network in Asset settings.' },
+  hidden: { icon: 'eye-off-outline', title: 'Assets are hidden', message: 'Choose which assets to show in Asset settings.' },
+  default: { icon: 'layers-outline', title: 'No assets yet', message: 'Assets you receive will appear here.' },
+} as const;
 
-            {assets.length === 0 ? (
-                <Card style={styles.emptyCard}>
-                    <View style={styles.emptyState}>
-                        <View style={styles.emptyIcon}>
-                            <Ionicons name="layers-outline" size={28} color={theme.colors.text.tertiary} />
-                        </View>
-                        <Text style={styles.emptyTitle}>{t('No assets yet')}</Text>
-                        <Text style={styles.emptyDescription}>
-                            Your tokens and assets will appear here
-                        </Text>
-                    </View>
-                </Card>
-            ) : (
-                <View style={styles.group}>
-                    {shown.map((asset, i) => (
-                        <AssetRow key={asset.asset_id} asset={asset} index={i} last={i === shown.length - 1}
-                            styles={styles} onPress={() => onAssetPress(asset)} />
-                    ))}
-                </View>
-            )}
-        </View>
-    );
-};
+export function AssetListSettingsButton({ onPress, filtered = false }: { onPress: () => void; filtered?: boolean }) {
+  const theme = useAppTheme();
+  const styles = makeStyles(theme);
+  return (
+    <PressableScale
+      onPress={() => { feedback.select(); onPress(); }}
+      style={styles.settingsButton}
+      accessibilityRole="button"
+      accessibilityLabel="Asset settings"
+      accessibilityHint={filtered ? 'List filters are active' : 'Filter the list or change which assets are shown'}
+    >
+      <Ionicons name="options-outline" size={20} color={filtered ? theme.colors.primary[500] : theme.colors.text.secondary} />
+      {filtered && <View style={styles.filterIndicator} />}
+    </PressableScale>
+  );
+}
 
-const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
-    section: {
-        marginTop: theme.spacing[6],
-        paddingHorizontal: theme.spacing[4],
-    },
-    // All assets in one surface: rows separated by hairlines read as a single list.
-    group: {
-        borderRadius: theme.borderRadius.xl,
-        backgroundColor: theme.colors.surface.primary,
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: theme.colors.border.light,
-        overflow: 'hidden',
-    },
-    row: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: theme.spacing[3],
-        minHeight: 64,
-        paddingVertical: theme.spacing[3],
-        paddingHorizontal: theme.spacing[4],
-    },
-    rowDivider: {
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: theme.colors.border.light,
-    },
-    info: {
-        flex: 1,
-        minWidth: 0,
-        gap: 2,
-    },
-    name: {
-        fontSize: theme.typography.fontSize.base,
-        fontWeight: '600',
-        color: theme.colors.text.primary,
-    },
-    subtitleRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: theme.spacing[1],
-    },
-    subtitle: {
-        fontSize: theme.typography.fontSize.xs,
-        color: theme.colors.text.secondary,
-    },
-    amounts: {
-        alignItems: 'flex-end',
-        gap: 2,
-        maxWidth: '48%',
-    },
-    amount: {
-        fontSize: theme.typography.fontSize.base,
-        fontWeight: '600',
-        color: theme.colors.text.primary,
-    },
-    amountEmpty: {
-        color: theme.colors.text.tertiary,
-    },
-    unit: {
-        fontSize: theme.typography.fontSize.sm,
-        fontWeight: '500',
-        color: theme.colors.text.secondary,
-    },
-    fiat: {
-        fontSize: theme.typography.fontSize.xs,
-        color: theme.colors.text.secondary,
-    },
-    emptyCard: {
-        padding: theme.spacing[6],
-        alignItems: 'center',
-        backgroundColor: theme.colors.surface.secondary,
-        borderWidth: 1,
-        borderColor: theme.colors.border.light,
-        shadowOpacity: 0,
-    },
-    emptyState: {
-        alignItems: 'center',
-    },
-    emptyIcon: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: theme.colors.background.secondary,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: theme.spacing[3],
-    },
-    emptyTitle: {
-        fontSize: theme.typography.fontSize.base,
-        fontWeight: '600',
-        color: theme.colors.text.primary,
-        marginBottom: theme.spacing[1],
-    },
-    emptyDescription: {
-        fontSize: theme.typography.fontSize.sm,
-        color: theme.colors.text.secondary,
-        textAlign: 'center',
-    },
+/** Group the portfolio rows within the owning screen's vertical scroll. */
+export function AssetList({ items, walletKey, bitcoinUnit, showNetworks, hideBalances = false, emptyReason, onOpenSettings, onAssetPress }: Props) {
+  const theme = useAppTheme();
+  const styles = useMemo(() => makeStyles(theme), [theme]);
+  if (items.length) return (
+    <View style={styles.group}>
+      {items.map((item, index) => {
+        const row = { item, bitcoinUnit, showNetworks, hideBalances, divider: index < items.length - 1, onAssetPress, styles, theme };
+        return item.key === LITE_USD_KEY
+          ? <LiteUsdRow key={`${item.key}:${walletKey ?? ''}`} {...row} />
+          : <AssetRow key={item.key} {...row} />;
+      })}
+    </View>
+  );
+  const empty = EMPTY_STATES[emptyReason ?? 'default'];
+  return <EmptyState {...empty} actionLabel={emptyReason ? 'Edit asset settings' : undefined} onAction={onOpenSettings} />;
+}
+
+interface AssetRowProps extends Required<Pick<Props, 'bitcoinUnit' | 'showNetworks' | 'hideBalances' | 'onAssetPress'>> {
+  item: AssetListItem;
+  divider: boolean;
+  styles: ReturnType<typeof makeStyles>;
+  theme: ReturnType<typeof useAppTheme>;
+  nested?: boolean;
+  expanded?: boolean;
+}
+
+function LiteUsdRow(props: AssetRowProps) {
+  const [expanded, setExpanded] = useState(false);
+  const { item, divider } = props;
+  const holdings = useMemo(() => expanded ? liteUsdHoldings(item) : [], [expanded, item]);
+  return (
+    <>
+      <AssetRow {...props} expanded={expanded} divider={expanded || divider}
+        onAssetPress={() => setExpanded(value => !value)} />
+      {holdings.map((holding, index) => (
+        <AssetRow {...props} key={holding.key} item={holding} nested
+          divider={divider || index < holdings.length - 1} />
+      ))}
+    </>
+  );
+}
+
+const AssetRow = memo(function AssetRow({ item, bitcoinUnit, showNetworks, hideBalances, onAssetPress, divider, styles, theme, nested, expanded }: AssetRowProps) {
+  const unit = item.isBtc ? bitcoinUnit : item.ticker;
+  const amount = item.isBtc ? formatBitcoinAmount(item.amount, bitcoinUnit) : formatTokenAmount(item.amount, item.precision);
+  const fiat = !hideBalances && item.usdValue !== undefined && item.usdValue > 0 ? formatUsd(item.usdValue) : null;
+  const empty = !hideBalances && item.amount <= 0;
+  const ticker = item.ticker !== item.name ? item.ticker : '';
+  const networkNames = showNetworks ? item.networks.map(network => {
+    const chain = item.isBtc ? item.holdings.find(holding => holding.network === network)?.chain : undefined;
+    return chain ? btcNetworkLabel(network, chain) : networkLabel(network);
+  }) : [];
+  const location = networkNames.length ? `, on ${networkNames.join(', ')}` : '';
+  const where = networkNames.length === 1 ? networkNames[0] : `${networkNames.length} networks`;
+  const identifier = item.assetIdLabel ? `, asset ID ${item.holdings[0].token?.asset_id}` : '';
+  const chevron = expanded === undefined ? 'chevron-forward' : expanded ? 'chevron-up' : 'chevron-down';
+  return (
+    <PressableScale
+      scaleTo={0.98}
+      onPress={() => { feedback.select(); onAssetPress(item); }}
+      accessibilityRole="button"
+      accessibilityLabel={hideBalances
+        ? `${item.name}${location}, balance hidden${identifier}`
+        : `${item.name}, ${amount} ${unit}${fiat ? `, about ${fiat}` : ''}${location}${identifier}`}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      style={[styles.row, nested && styles.nestedRow, divider && styles.rowDivider]}
+    >
+      <AssetIcon ticker={item.ticker} logoUri={item.icon} size={nested ? 32 : 40} showBadge={false} />
+      <View style={styles.info}>
+        <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+        {networkNames.length ? (
+          <View style={styles.subtitleRow}>
+            {!!ticker && <Text style={styles.subtitle}>{ticker}</Text>}
+            {!!ticker && <Text style={styles.subtitle}>·</Text>}
+            <NetworkStack networks={item.networks} label={where} />
+          </View>
+        ) : (
+          !!ticker && <Text style={styles.subtitle} numberOfLines={1}>{ticker}</Text>
+        )}
+        {item.assetIdLabel && <Text style={styles.subtitle} numberOfLines={1}>{item.assetIdLabel}</Text>}
+      </View>
+      <View style={styles.amounts}>
+        <AmountText
+          style={[styles.amount, empty && styles.amountEmpty]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+        >
+          {hideBalances ? HIDDEN : amount}{!hideBalances && <Text style={styles.unit}>{` ${unit}`}</Text>}
+        </AmountText>
+        {fiat && <AmountText style={styles.fiat} numberOfLines={1}>{`≈ ${fiat}`}</AmountText>}
+      </View>
+      <Ionicons name={chevron} size={16} color={theme.colors.text.tertiary} />
+    </PressableScale>
+  );
+});
+
+const makeStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
+  settingsButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: theme.borderRadius.full,
+  },
+  filterIndicator: {
+    position: 'absolute', top: 9, right: 9,
+    width: 6, height: 6, borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.primary[500],
+  },
+  group: {
+    borderRadius: theme.borderRadius.xl,
+    backgroundColor: theme.colors.surface.primary,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border.light,
+    overflow: 'hidden',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[3],
+    minHeight: 64,
+    paddingVertical: theme.spacing[3],
+    paddingHorizontal: theme.spacing[4],
+  },
+  nestedRow: {
+    paddingLeft: theme.spacing[6],
+    backgroundColor: theme.colors.surface.secondary,
+  },
+  rowDivider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.border.light,
+  },
+  info: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  name: {
+    fontSize: theme.typography.fontSize.base,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+  },
+  subtitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[1],
+  },
+  subtitle: {
+    fontSize: theme.typography.fontSize.xs,
+    color: theme.colors.text.secondary,
+  },
+  amounts: {
+    alignItems: 'flex-end',
+    gap: 2,
+    maxWidth: '48%',
+  },
+  amount: {
+    fontSize: theme.typography.fontSize.base,
+    fontWeight: '600',
+    color: theme.colors.text.primary,
+  },
+  amountEmpty: {
+    color: theme.colors.text.tertiary,
+  },
+  unit: {
+    fontSize: theme.typography.fontSize.sm,
+    fontWeight: '500',
+    color: theme.colors.text.secondary,
+  },
+  fiat: {
+    fontSize: theme.typography.fontSize.xs,
+    color: theme.colors.text.secondary,
+  },
 });

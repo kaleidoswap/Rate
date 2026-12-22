@@ -35,7 +35,7 @@ overrides:
   minimatch@10: ^11.0.10
   minimatch@11: ^11.0.10
   nanoid@3: ^3.3.18
-  node-forge@1: ^1.4.2
+  node-forge@1: 1.4.3
   postcss@8: ^8.5.23
   protobufjs@7: ^7.6.5
   rocksdb-native: 3.18.1
@@ -93,6 +93,9 @@ importers:
       '@kaleidorg/wallet-engine':
         specifier: npm:@kaleidoswap/wallet-engine@1.0.0-beta.117
         version: '@kaleidoswap/wallet-engine@1.0.0-beta.117(f68eef014dd7b899425d50f0bb085999)'
+      '@levischuck/tiny-cbor':
+        specifier: ^0.3.6
+        version: 0.3.6
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
@@ -249,9 +252,6 @@ importers:
       light-bolt11-decoder:
         specifier: ^3.2.0
         version: 3.2.0
-      metro:
-        specifier: ^0.83.8
-        version: 0.83.8
       metro-config:
         specifier: ^0.83.8
         version: 0.83.8
@@ -282,6 +282,9 @@ importers:
       react-native-markdown-display:
         specifier: ^7.0.2
         version: 7.0.2(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)
+      react-native-passkey:
+        specifier: ^3.6.2
+        version: 3.7.1(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)
       react-native-qrcode-svg:
         specifier: ^6.3.21
         version: 6.3.21(react-native-svg@15.15.5(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)
@@ -349,6 +352,9 @@ importers:
       '@types/react':
         specifier: ~19.1.17
         version: 19.1.17
+      '@utexo/webrgb':
+        specifier: 0.2.0
+        version: 0.2.0
       babel-jest:
         specifier: ^29.7.0
         version: 29.7.0(@babel/core@7.29.7)
@@ -1494,6 +1500,9 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
+  '@levischuck/tiny-cbor@0.3.6':
+    resolution: {integrity: sha512-uh1K62xhRZbEbnXEPUJ1WHd7uJTAKg65EX/7S/DDX3u2lexCvSjqrOOR3rb+5TDhCyGVHflu/HEtFjuEQ6y+qw==}
+
   '@lightsparkdev/core@1.5.2':
     resolution: {integrity: sha512-7EiV/Ld+IqAQJYvSLN2gS6E/UrcCCQ/H4voUz+nAPUDSk8U1P06afTKALh1FeizAXIzqxt1jFQWmQlXPSXmxIA==}
     engines: {node: '>=18'}
@@ -2493,6 +2502,10 @@ packages:
     resolution: {integrity: sha512-TQMCz2pFJMfpNxmSfX1VSfTjwUIFx/mL+p1bnfM1xjjdla7Z+KnGMW/EhFbpckp3LyWAH4PgOsMwOMnIN+MBFg==}
     peerDependencies:
       '@urql/core': ^5.0.0
+
+  '@utexo/webrgb@0.2.0':
+    resolution: {integrity: sha512-sf13pZ/AUqXBLnK7P2R5hnETBuRwV9bv8/eQ/ctZVt5E4LXCm3o33A/nGh8Og+ZiUhC74Jj9pkWRHPb3N3dQag==}
+    engines: {node: '>=20'}
 
   '@xmldom/xmldom@0.8.15':
     resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
@@ -5500,8 +5513,8 @@ packages:
       encoding:
         optional: true
 
-  node-forge@1.4.4:
-    resolution: {integrity: sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==}
+  node-forge@1.4.3:
+    resolution: {integrity: sha512-P6wzfh6t70avmV8FrVEAd/36sOPJQ+hkaJVX1Laap9J/77m7M0eyozDvc8SwnDf4P7MP94gwbAAo0rg3YVXT+g==}
     engines: {node: '>= 6.13.0'}
 
   node-int64@0.4.0:
@@ -5944,6 +5957,12 @@ packages:
     peerDependencies:
       react: '>=16.2.0'
       react-native: '>=0.50.4'
+
+  react-native-passkey@3.7.1:
+    resolution: {integrity: sha512-eJLEwC1ZgElkOSkMBfu5CWDxQVeMxM+s+4cQiKp8wtH/qxwFZBCCHrFxYk7i9R4V1iLKWRTtwDp5Ewxw94sDiA==}
+    peerDependencies:
+      react: '*'
+      react-native: '*'
 
   react-native-qr-svg@1.5.0:
     resolution: {integrity: sha512-Pk/QeZ9OHiDgbhU0xSCoXAn5/EIbhVJ5nNpZQ5AJ+uoFbmkwLndPdQXE6deSsYAXY7mZReQuftPRR5N4iJd3WQ==}
@@ -7986,7 +8005,7 @@ snapshots:
       glob: 14.0.9
       lan-network: 0.2.1
       minimatch: 11.0.13
-      node-forge: 1.4.4
+      node-forge: 1.4.3
       npm-package-arg: 11.0.3
       ora: 3.4.0
       picomatch: 4.0.4
@@ -8022,7 +8041,7 @@ snapshots:
 
   '@expo/code-signing-certificates@0.0.6':
     dependencies:
-      node-forge: 1.4.4
+      node-forge: 1.4.3
 
   '@expo/config-plugins@54.0.5':
     dependencies:
@@ -8615,6 +8634,8 @@ snapshots:
       keyv: 5.6.0
 
   '@keyv/serialize@1.1.1': {}
+
+  '@levischuck/tiny-cbor@0.3.6': {}
 
   '@lightsparkdev/core@1.5.2':
     dependencies:
@@ -9968,6 +9989,8 @@ snapshots:
     dependencies:
       '@urql/core': 5.2.0(graphql@16.14.2)
       wonka: 6.3.6
+
+  '@utexo/webrgb@0.2.0': {}
 
   '@xmldom/xmldom@0.8.15': {}
 
@@ -14684,7 +14707,7 @@ snapshots:
     optionalDependencies:
       encoding: 0.1.13
 
-  node-forge@1.4.4: {}
+  node-forge@1.4.3: {}
 
   node-int64@0.4.0: {}
 
@@ -15263,6 +15286,11 @@ snapshots:
       react: 19.1.4
       react-native: 0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)
       react-native-fit-image: 1.5.5
+
+  react-native-passkey@3.7.1(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4):
+    dependencies:
+      react: 19.1.4
+      react-native: 0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)
 
   react-native-qr-svg@1.5.0(react-native-svg@15.15.5(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4):
     dependencies:

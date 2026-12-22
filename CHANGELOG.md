@@ -11,26 +11,59 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 ## [Unreleased]
 
 ### Added
-- **RGB `0.3.0-beta.9` (RGB `0.11.2-rc.4`)** — upgraded `modules/kaleido-rgb` native bindings (iOS Swift + Android Kotlin) with `IndexerConfig`, `AssetBFA` support, `AssetFilter`/`TransferScope`, `ReceiveAmountPolicy`, and updated SHA-256 verification.
-- **Maker v2 Swaps (Labs)** — added pure-TypeScript Maker v2 client (`services/makerV2.ts`) for Submarine & Reverse swaps (`Spark ↔ BTC / USDT-RGB`), 1-tap Spark invoice payment, 1-tap on-chain lockup funding, inline Maker URL switcher, and durable swap status tracking.
-- **Extension UI/UX parity (Base vs Advanced)** — 4-slot Tab Bar (`Wallet · Scan · Activity · Settings`), 1-tap **Advanced mode** toggle and quick account network pills in Settings, `NetworkStatusHeader` and `NetworkFilterStrip` on Dashboard (Advanced mode), collapsible `SwapRouteSummary`, and `pnpm run check:tokens` gate.
-- **Settings → Labs.** Experimental features have a switch each: RGB on this phone, KaleidoSwap maker swaps, Arkade, Prismo, contacts and chat, places to pay, wallet connections, the RGB Lightning node and Lightning channels. Beta and store builds start them off; development builds start them on.
-- **Build channels.** A build is `dev`, `beta` or `store`. Beta and store builds leave out Bark and merchant offers.
-
-### Removed
-- Removed `@secondts/bark-react-native` (+ `prepare-bark-native.js` UniFFI patch), `@flashnet/sdk` (deprecated AMM pools), `@kaleidorg/wdk-protocol-swap-kaleidoswap`, `@kaleidorg/wdk-wallet-rln`, and duplicate `bip39` (unified on `@scure/bip39`).
+- **Settings → Labs.** Experimental features have a switch each: Arkade,
+  Prismo, contacts and chat, places to pay, wallet connections, the RGB
+  Lightning node and Lightning channels. Beta and store builds start them
+  off; development builds start them on.
+- **Build channels.** A build is `dev`, `beta` or `store`. Beta and store
+  builds leave out maker swaps, Bark and merchant offers. On beta, users can
+  enable RGB on this phone in Settings after wallet setup.
+- **Profile sharing.** The Nostr QR card explains how to add the profile and
+  has labeled copy and share actions.
 
 ### Changed
-- Aligned core SDK versions with `rate-extension 1.0.3` (`@kaleidoswap/wallet-engine@1.0.0-beta.116`, `kaleido-ui@^0.1.125`, `@arkade-os/sdk@0.5.21`, `@arkade-os/swap@0.1.23`).
-- **A new wallet starts with Spark only** in beta and store builds. Advanced
-  setup offers only the accounts the build ships, and skips the RGB node step
-  unless it is turned on in Labs.
+- **Account selection** is part of setup and restore. Spark is preselected
+  in all builds, along with RGB on this phone where available. The optional
+  RGB node setup follows its Labs setting.
+- **Receive** shows BTC and the available RGB asset picker. Shared requests
+  include the asset or amount and the payment method.
+- **Send and Activity** show how to recover from a blocked payment and
+  distinguish an RGB transfer waiting for the counterparty from one waiting
+  for confirmations.
+- **RGB backup status** appears after an on-device RGB payment. The latest
+  successful backup time is saved per wallet and network. Connected RGB
+  Lightning node settings explain how to verify the operator's backup.
 - **An account the wallet already uses never disappears.** Arkade, Bark or
   RGB set up in an earlier version stay in Settings and keep connecting, so
   their funds can always be sent out.
 - **Swap shows Flashnet only** while maker swaps are left out of the build.
 - **The Android release no longer waits for iOS.** A failed iOS build still
   publishes the APK, and the release notes say iOS is missing.
+
+### Security
+- Expo's tooling uses the patched `node-forge` 1.4.3. The redundant direct
+  Metro dependency was removed.
+- Android release builds omit two unused permissions and the Expo development
+  URL scheme. The iOS map requests location only while the app is in use.
+- The recovery phrase enters the view only after the user taps to reveal it.
+  An interrupted migration retries removing the legacy SQLite copy when it
+  matches the value in secure storage.
+- CI and release checkouts use read-only repository access and discard
+  checkout credentials. The release publishing job keeps write access.
+- Opt-in JavaScript crash reports contain fixed error labels, bundle
+  locations and selected build and OS fields.
+
+## [0.20.0] — 2026-11-25
+
+- Pair the browser extension with Rate on iOS by scanning its QR code. Review
+  the requesting site, asset, amount, recipient, network and fee on the phone
+  before approving each RGB payment with a passkey. Revoke the browser in
+  Settings. Android passkey approval will follow in a later release.
+- Connect compatible WebRGB dApps directly over Nostr Wallet Connect. On
+  Mutinynet, Mosaik shows the Bitcoin outputs and mining fee before you sign.
+- Utexo Mint supports a one-day, amountless invoice on Bitcoin Signet, where
+  Rate uses Arbitrum One for BFA. Rate recognizes Utexo USDT by its RGB
+  contract on Signet and mainnet. The expected contract is visible in RGB settings.
 
 ## [0.17.0] — 2026-11-15
 

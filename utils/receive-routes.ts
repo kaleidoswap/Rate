@@ -5,11 +5,33 @@
  *
  * Pure: the screen passes in what is connected and on which chain.
  */
-import type { AccountId, AssetFamily } from './account-routing';
+import { getAssetFamily, type AccountId, type AssetFamily } from './account-routing';
 import { ANY_RGB_ASSET_ID } from './rgb-receive';
 
 export type ReceiveMethodId = 'universal' | 'lightning' | 'onchain' | 'spark' | 'ark';
 export type ReceiveChain = 'mainnet' | 'signet' | 'mutinynet' | 'testnet' | 'regtest';
+
+export interface ReceiveAsset {
+  asset_id: string;
+  ticker: string;
+  name: string;
+  protocol?: AssetFamily;
+  isRGB?: boolean;
+}
+
+export interface ReceiveParams {
+  rgbInvoicePreset?: 'utexoMint';
+  selectedAsset?: ReceiveAsset;
+  prefilledAmountSat?: number;
+  prefilledNetwork?: 'lightning' | 'onchain';
+  prefilledAssetTicker?: string;
+}
+
+export function receiveAssetFamily(asset: ReceiveAsset): AssetFamily {
+  if (asset.asset_id === 'BTC') return 'BTC';
+  if (asset.protocol && asset.protocol !== 'BTC') return asset.protocol;
+  return asset.isRGB ? 'RGB' : getAssetFamily(asset.asset_id, asset.ticker);
+}
 
 /** A connected receive account and the chain it is on (undefined when it can't tell). */
 export interface ReceiveAccountInfo {
@@ -123,8 +145,7 @@ export function receiveSummary({ method, account, caps, included = [] }: {
 /** The asset as the summary names it. */
 export function receiveAssetLabel(asset: { asset_id: string; ticker: string; name?: string }): string {
   if (asset.asset_id === ANY_RGB_ASSET_ID) return 'Any RGB asset';
-  if (asset.ticker === 'BTC') return 'Bitcoin';
-  if (/usd/i.test(asset.ticker)) return 'US Dollar';
+  if (asset.asset_id === 'BTC') return 'Bitcoin';
   return asset.name || asset.ticker;
 }
 
@@ -187,16 +208,18 @@ export function arkDestinations(accounts: ReceiveAccountInfo[]): ReceiveDestinat
 }
 
 export function destinationsFor(
-  method: ReceiveMethodId, accounts: ReceiveAccountInfo[], caps: ReceiveCaps, family: AssetFamily | 'USD' = 'BTC',
+  method: ReceiveMethodId, accounts: ReceiveAccountInfo[], caps: ReceiveCaps, family: AssetFamily = 'BTC',
 ): ReceiveDestination[] {
   // An RGB asset only ever lands in the RGB node, on-chain or over its channels.
   if (family === 'RGB') {
+    if ((method !== 'onchain' && method !== 'lightning') || (caps.nwcWalletType === 'ln' && !caps.rgbOnDevice)) return [];
     const rgb = has(accounts, 'RGB');
     return rgb ? [{
       account: 'RGB', label: rgbAccountLabel(caps), chain: rgb.chain, needsAmount: false, available: true,
       detail: method === 'lightning' ? 'Your RGB channels' : 'Your RGB wallet',
     }] : [];
   }
+  if (family === 'ARKADE' || (family === 'SPARK' && method !== 'spark')) return [];
   if (method === 'lightning') return lightningDestinations(accounts, caps);
   if (method === 'onchain') return onchainDestinations(accounts, caps);
   if (method === 'ark') return arkDestinations(accounts);
@@ -208,12 +231,12 @@ export function destinationsFor(
 }
 
 /** The ways to receive the selected asset, in display order. */
-export function methodsFor(family: AssetFamily | 'USD', accounts: ReceiveAccountInfo[], caps: ReceiveCaps): ReceiveMethodId[] {
-  if (family === 'USD') return ['universal'];
+export function methodsFor(family: AssetFamily, accounts: ReceiveAccountInfo[], caps: ReceiveCaps): ReceiveMethodId[] {
   if (family === 'RGB') {
-    if (!has(accounts, 'RGB')) return [];
+    if (!has(accounts, 'RGB') || (caps.nwcWalletType === 'ln' && !caps.rgbOnDevice)) return [];
     return caps.rgbOnDevice || caps.rgbChannels === 'none' ? ['onchain'] : ['onchain', 'lightning'];
   }
+  if (family === 'SPARK') return has(accounts, 'SPARK') ? ['spark'] : [];
   if (family !== 'BTC') return [];
   const methods: ReceiveMethodId[] = ['universal'];
   if (lightningDestinations(accounts, caps).some(d => d.available)) methods.push('lightning');
@@ -250,6 +273,13 @@ export function legacyRoute(method: ReceiveMethodId, account: AccountId | null):
       if (account === 'BARK') return { networkType: 'bark', arkadeSubMode: 'boarding', selectedAccount: 'BARK' };
       return { networkType: 'onchain', arkadeSubMode: 'ark', selectedAccount: account };
   }
+}
+
+export function initialReceiveRoute(asset?: ReceiveAsset): LegacyRoute {
+  const family = asset && receiveAssetFamily(asset);
+  if (family === 'RGB') return legacyRoute('onchain', 'RGB');
+  if (family === 'SPARK') return legacyRoute('spark', 'SPARK');
+  return legacyRoute('universal', null);
 }
 
 export function routeOf(route: LegacyRoute): { method: ReceiveMethodId; account: AccountId | null } {
@@ -325,7 +355,7 @@ export interface AccountMethod { method: ReceiveMethodId; destination: ReceiveDe
 
 /** The ways a payment can reach `account`, with each one's availability and detail. */
 export function accountMethods(
-  account: AccountId, accounts: ReceiveAccountInfo[], caps: ReceiveCaps, family: AssetFamily | 'USD' = 'BTC',
+  account: AccountId, accounts: ReceiveAccountInfo[], caps: ReceiveCaps, family: AssetFamily = 'BTC',
 ): AccountMethod[] {
   const out: AccountMethod[] = [];
   for (const method of ACCOUNT_METHOD_ORDER[account]) {
@@ -336,7 +366,7 @@ export function accountMethods(
 }
 
 /** Accounts that can receive this asset at all, in the order Receive lists them. */
-export function receivableAccounts(accounts: ReceiveAccountInfo[], caps: ReceiveCaps, family: AssetFamily | 'USD' = 'BTC'): AccountId[] {
+export function receivableAccounts(accounts: ReceiveAccountInfo[], caps: ReceiveCaps, family: AssetFamily = 'BTC'): AccountId[] {
   return (['SPARK', 'ARKADE', 'BARK', 'RGB'] as AccountId[])
     .filter(account => accountMethods(account, accounts, caps, family).some(m => m.destination.available));
 }

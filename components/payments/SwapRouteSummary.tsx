@@ -60,19 +60,26 @@ export function SwapRouteSummary({ provider, route, fee, rate, secondsLeft, offe
 
   return (
     <View style={styles.card}>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityState={{ expanded }}
-        accessibilityLabel={expanded ? 'Hide quote details' : 'Quote details'}
-        onPress={() => setExpanded(!expanded)}
-        style={styles.headerBtn}
-      >
-        <Text style={styles.summaryRate} numberOfLines={1}>{rate}</Text>
-        <View style={styles.feeChip}>
-          <Text style={styles.feeChipText}>Fee {fee}</Text>
-        </View>
-        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={t.colors.text.secondary} />
-      </TouchableOpacity>
+      <View style={styles.headerBtn}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          accessibilityLabel={expanded ? 'Hide quote details' : 'Quote details'}
+          onPress={() => setExpanded(!expanded)}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[2], flex: 1 }}
+        >
+          <Text style={styles.summaryRate} numberOfLines={1}>{rate}</Text>
+          <View style={styles.feeChip}>
+            <Text style={styles.feeChipText}>Fee {fee}</Text>
+          </View>
+          <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={t.colors.text.secondary} />
+        </TouchableOpacity>
+        {offerCount > 1 && (
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Compare swap providers" style={styles.action} onPress={onCompare}>
+            <Text style={styles.link}>Compare ({offerCount})</Text>
+          </TouchableOpacity>
+        )}
+      </View>
 
       {expanded && (
         <View style={styles.details}>
@@ -80,11 +87,6 @@ export function SwapRouteSummary({ provider, route, fee, rate, secondsLeft, offe
             <Text style={styles.label}>Provider</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[2] }}>
               <Text style={styles.value}>{provider}</Text>
-              {offerCount > 1 && (
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Compare swap providers" style={styles.action} onPress={onCompare}>
-                  <Text style={styles.link}>Compare ({offerCount})</Text>
-                </TouchableOpacity>
-              )}
             </View>
           </View>
           <View style={styles.row}>
