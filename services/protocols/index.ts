@@ -22,6 +22,7 @@ import type { RgbL1Network } from './rgbL1'
 import { chooseRgbBacking, isRgbNode } from './rgbAccount'
 import DatabaseService from '../DatabaseService'
 import { setRgbBacking, type RgbBacking } from '../../utils/protocol-bridge'
+import { createOrchestraSparkClientManager } from '../orchestra/sparkSwap'
 
 export function getProtocolManager(): ProtocolManager {
   return getWdkProtocolManager()
@@ -97,12 +98,8 @@ export {
   arkadeClientManager,
 } from '@kaleidorg/wallet-engine/adapters/native'
 
-// Flashnet AMM client manager was removed in wallet-engine@beta.116 (replaced by Flashnet Orchestra).
-// Keep a typed no-op stub so legacy SwapScreen references stay safe until Orchestra migration finishes.
-export const flashnetClientManager = {
-  isInitialized: () => false,
-  getPoolId: () => undefined as string | undefined,
-  getClient: (): any => {
-    throw new Error('Flashnet AMM pools are retired. Use Flashnet Orchestra or Maker v2 swaps.')
-  },
-}
+// Flashnet AMM pools were retired in wallet-engine@beta.116;
+// Spark BTC <-> USDB swaps now route through Flashnet Orchestra (services/orchestra/sparkSwap.ts).
+export const flashnetClientManager = createOrchestraSparkClientManager({
+  getSparkAdapter: () => protocolManager.getAdapterIfAvailable('SPARK'),
+})

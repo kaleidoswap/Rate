@@ -889,6 +889,11 @@ export default function DashboardScreen({ navigation }: Props) {
   );
 
   const [selectedLayerFilter, setSelectedLayerFilter] = useState<string>('all');
+  const [assetCategoryTab, setAssetCategoryTab] = useState<'assets' | 'collectibles'>('assets');
+  const hasCollectibles = useMemo(
+    () => tokens.some((t: any) => t.precision === 0 && (t.issued_supply === 1 || t.schema === 'UDA')),
+    [tokens],
+  );
 
   const layerStatusItems = useMemo<NetworkStatusItem[]>(() => {
     const byProto = ((btcBalance as any)?.byProtocol ?? {}) as Record<string, { total?: number }>;
@@ -1062,6 +1067,34 @@ export default function DashboardScreen({ navigation }: Props) {
             : navigation.navigate('Activity'))}
         />
 
+        {!isLite && hasCollectibles && (
+          <View style={{ flexDirection: 'row', gap: theme.spacing[2], marginBottom: theme.spacing[2], paddingHorizontal: theme.spacing[1] }}>
+            {(['assets', 'collectibles'] as const).map((tab) => {
+              const active = assetCategoryTab === tab;
+              return (
+                <TouchableOpacity
+                  key={tab}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setAssetCategoryTab(tab)}
+                  style={{
+                    paddingHorizontal: theme.spacing[3],
+                    paddingVertical: 6,
+                    borderRadius: theme.borderRadius.full,
+                    backgroundColor: active ? theme.colors.surface.elevated : theme.colors.surface.secondary,
+                    borderWidth: 1,
+                    borderColor: active ? theme.colors.primary[500] + '66' : theme.colors.border.light,
+                  }}
+                >
+                  <Text style={{ fontSize: theme.typography.fontSize.xs, fontWeight: '600', color: active ? theme.colors.text.primary : theme.colors.text.secondary }}>
+                    {tab === 'assets' ? 'Assets' : 'Collectibles'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+
         {!isLite && (
           <NetworkFilterStrip
             options={layerFilterOptions}
@@ -1074,6 +1107,7 @@ export default function DashboardScreen({ navigation }: Props) {
           // BTC always leads the list; in lite mode hide USDt (it's folded into the
           // USD figure above) and strip the per-asset protocol badge (a network detail).
           assets={(() => {
+            const isCollectibleRow = (a: any) => a.precision === 0 && (a.issued_supply === 1 || a.schema === 'UDA');
             const allRows = [
               btcListEntry,
               // Lite folds every dollar stablecoin into one USD line.
@@ -1088,9 +1122,15 @@ export default function DashboardScreen({ navigation }: Props) {
                 // carries the account it is on for the badge.
                 : tokens.map((a) => ({ ...a, protocol: a.protocol as 'RGB' | 'SPARK' | 'ARKADE', fiatValue: usdValueOf(a) }))),
             ];
-            if (isLite || activeLayerFilter === 'all') return allRows;
+            let filtered = allRows;
+            if (!isLite && hasCollectibles) {
+              filtered = assetCategoryTab === 'collectibles'
+                ? filtered.filter((row: any) => row.asset_id !== 'BTC' && isCollectibleRow(row))
+                : filtered.filter((row: any) => row.asset_id === 'BTC' || !isCollectibleRow(row));
+            }
+            if (isLite || activeLayerFilter === 'all') return filtered;
             const byProto = ((btcBalance as any)?.byProtocol ?? {}) as Record<string, { total?: number }>;
-            return allRows.filter((row: any) => {
+            return filtered.filter((row: any) => {
               if (row.asset_id === 'BTC') return (byProto[activeLayerFilter]?.total ?? 0) > 0;
               return row.protocol === activeLayerFilter;
             });

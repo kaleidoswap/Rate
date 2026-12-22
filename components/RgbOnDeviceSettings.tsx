@@ -93,6 +93,7 @@ export function RgbOnDeviceSettings({ walletId, nodeActive = false, backupOnly =
   const [phase, setPhase] = useState<Phase | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [repairing, setRepairing] = useState(false);
   const [backupNeeded, setBackupNeeded] = useState<boolean | null>(null);
   const [cloud, setCloud] = useState<RgbBackupStatus>(rgbBackupStatus());
   const [showServers, setShowServers] = useState(false);
@@ -541,7 +542,29 @@ export function RgbOnDeviceSettings({ walletId, nodeActive = false, backupOnly =
         </TouchableOpacity>}
       </View>
     );
-    const backup = (
+    const repairWallet = async () => {
+    if (busy || repairing) return;
+    setRepairing(true);
+    setError(null);
+    try {
+      const account = rgbL1Account();
+      if (account) {
+        await account.syncWallet?.();
+        await account.refreshTransfers?.();
+      }
+      const res = await reconcileRgbOnDevice({ skipCloudRestore: true });
+      if (res && !res.success) throw new Error(rgbStartError(res.error));
+      ToastService.getInstance().success(t('RGB wallet repaired and synced.'));
+    } catch (e: any) {
+      setError(messageOf(e, 'Could not repair the RGB wallet.'));
+    } finally {
+      await refresh();
+      setRepairing(false);
+      onChanged?.();
+    }
+  };
+
+  const backup = (
       <View>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('Back up RGB data now')} accessibilityHint={cloudLine} onPress={backupNow}
           disabled={busy || exporting || cloud.state === 'backing-up'} activeOpacity={0.7} style={styles.row}>
@@ -624,13 +647,21 @@ export function RgbOnDeviceSettings({ walletId, nodeActive = false, backupOnly =
             ))}
           </View>
         )}
-        <TouchableOpacity accessibilityRole="button" onPress={exportFile} disabled={busy || exporting || cloud.state === 'backing-up'} activeOpacity={0.7} style={[styles.row, styles.divider]}>
+        <TouchableOpacity accessibilityRole="button" onPress={exportFile} disabled={busy || exporting || repairing || cloud.state === 'backing-up'} activeOpacity={0.7} style={[styles.row, styles.divider]}>
           {rowIcon('share-outline')}
           <View style={styles.text}>
             <Text style={styles.label}>{t('Export backup file')}</Text>
             <Text style={styles.description} numberOfLines={1}>{t('Encrypted with your recovery phrase')}</Text>
           </View>
           {exporting ? <ActivityIndicator color={accent} /> : chevron}
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('Repair RGB wallet')} onPress={() => void repairWallet()} disabled={busy || exporting || repairing || cloud.state === 'backing-up'} activeOpacity={0.7} style={[styles.row, styles.divider]}>
+          {rowIcon('build-outline')}
+          <View style={styles.text}>
+            <Text style={styles.label}>{t('Repair wallet')}</Text>
+            <Text style={styles.description} numberOfLines={1}>{t('Resync UTXOs and stuck transfers after spends elsewhere')}</Text>
+          </View>
+          {repairing ? <ActivityIndicator color={accent} /> : chevron}
         </TouchableOpacity>
         <View style={[styles.row, styles.divider]}>
           {rowIcon('cloud-download-outline')}
