@@ -117,6 +117,8 @@ config.resolver.extraNodeModules = {
   '@secondts/bark-react-native': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
   '@flashnet/sdk': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
   '@arkade-os/wdk': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
+  // @arkade-os/solver-discovery imports Node's `ws`; use React Native's built-in WebSocket.
+  ws: path.resolve(__dirname, 'metro-stubs/ws.js'),
 };
 
 // kaleidoswap (the swap SDK): the ROOT entry is a Rust->wasm package (Boltz swaps), and
