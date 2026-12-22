@@ -199,7 +199,7 @@ object Mappers {
 
   private fun rejectListUrl(info: RgbRejectListInfo?): String? = when (info) {
     is RgbRejectListInfo.Url -> info.url
-    is RgbRejectListInfo.Evm -> info.contract.contractAddress
+    is RgbRejectListInfo.Evm -> info.contract.address
     null -> null
   }
 

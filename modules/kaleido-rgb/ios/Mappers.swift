@@ -279,7 +279,7 @@ enum Mappers {
     guard let info = info else { return nil }
     switch info {
     case .url(let url): return url
-    case .evm(let contract): return contract.contractAddress
+    case .evm(let contract): return contract.address
     }
   }
 
