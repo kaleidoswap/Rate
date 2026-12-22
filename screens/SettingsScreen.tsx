@@ -1,4 +1,5 @@
 import { useAppLanguage } from '../localization/useAppLanguage';
+import { LANGUAGE_LABELS, LANGUAGE_OPTIONS, type AppLanguage } from '../localization/language';
 import { AccountSettings } from '../components/AccountSettings';
 import { BARK_ENABLED } from '../services/protocols/bark';
 import { loadRgbL1Network, rgbL1HomeNetwork, RGB_L1_ENABLED, RGB_L1_NETWORK_LABEL, type RgbL1Network } from '../services/protocols/rgbL1';
@@ -180,7 +181,7 @@ export default function SettingsScreen({ navigation }: Props) {
     { page: 'connections', terms: 'wallet connection lightning nwc rgb node' },
     { page: 'security', terms: APP_LOCK_TERMS },
     { page: 'security', terms: BACKUP_TERMS },
-    { page: 'preferences', terms: 'preferences bitcoin balance unit sats satoshis btc denomination sound sounds payment currency fiat notifications language lingua italiano english crash reports bugs privacy' },
+    { page: 'preferences', terms: 'preferences bitcoin balance unit sats satoshis btc denomination sound sounds payment currency fiat notifications language lingua italiano english espanol francais deutsch portugues crash reports bugs privacy' },
     { page: 'preferences', terms: 'display detail mode lite advanced simple view interface' },
     { page: null, terms: ACCOUNT_TERMS },
     ...(feature.lsp ? [{ page: 'advanced', terms: WALLET_TOOL_TERMS }] : []),
@@ -1001,11 +1002,11 @@ export default function SettingsScreen({ navigation }: Props) {
           </Group>
         </>}
 
-        {showSection('preferences bitcoin balance unit sats satoshis btc denomination sound sounds payment currency fiat notifications language lingua italiano english crash reports bugs privacy') && <>
+        {showSection('preferences bitcoin balance unit sats satoshis btc denomination sound sounds payment currency fiat notifications language lingua italiano english espanol francais deutsch portugues crash reports bugs privacy') && <>
         <SectionLabel>Preferences</SectionLabel>
         <Group>
 
-          <Row icon="language-outline" label="Language" description="App and Prismo voice" value={preference === 'it' ? 'Italiano' : preference === 'en' ? 'English' : t('System language')} onPress={() => setActiveSheet('language')} />
+          <Row icon="language-outline" label="Language" description="App and Prismo voice" value={preference === 'system' ? t('System language') : (LANGUAGE_LABELS[preference as AppLanguage] ?? t('System language'))} onPress={() => setActiveSheet('language')} />
           <Row icon="logo-bitcoin" iconColor={theme.colors.warning[500]} label="Balance unit" description="Sats, BTC or local currency" value={denominationLabel[displayDenomination]} onPress={() => setActiveSheet('unit')} />
           {/* Theme picker intentionally omitted: the app is dark-only for now —
               screens import the static dark theme, so a Light/System toggle had
@@ -1140,7 +1141,7 @@ export default function SettingsScreen({ navigation }: Props) {
 
       {/* Settings selectors */}
       <OptionSheet visible={activeSheet === 'language'} title={t('Language')}
-        options={[{ id: 'system', label: t('System language') }, { id: 'it', label: 'Italiano' }, { id: 'en', label: 'English' }]}
+        options={[{ id: 'system', label: t('System language') }, ...LANGUAGE_OPTIONS]}
         selectedId={preference} onSelect={id => { dispatch(setLanguage(id)); setActiveSheet(null); }} onClose={() => setActiveSheet(null)} />
       <OptionSheet
         visible={activeSheet === 'unit'}

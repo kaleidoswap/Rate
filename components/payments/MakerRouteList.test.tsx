@@ -3,8 +3,8 @@ import { render, fireEvent } from '@testing-library/react-native';
 import { MakerRouteList } from './MakerRouteList';
 import type { MakerCatalog } from '../../services/makerRoutes';
 const catalog: MakerCatalog = { url: 'https://maker.test', network: 'mutinynet', checkedAt: 1, halted: false, routes: [
-  { id: 'ark', kind: 'submarine', from: 'Bitcoin · Arkade', to: 'Bitcoin · Lightning', pairId: 'ark', min: 10000, max: 100000, feePercent: 0.5, action: 'send-arkade' },
-  { id: 'rgb', kind: 'reverse', from: 'Bitcoin · Lightning', to: 'USDT · RGB', pairId: 'rgb', min: 10000, max: 100000, feePercent: 1, reason: 'Native signing unavailable' },
+  { id: 'ark', kind: 'submarine', from: 'Bitcoin · Arkade', to: 'Bitcoin · Lightning', rawFrom: 'ARK', rawTo: 'BTC', pairId: 'ark', pairHash: 'h-ark', rate: 1, min: 10000, max: 100000, feePercent: 0.5, action: 'send-arkade' },
+  { id: 'rgb', kind: 'reverse', from: 'Bitcoin · Lightning', to: 'USDT · RGB', rawFrom: 'BTC', rawTo: 'USDT', pairId: 'rgb', pairHash: 'h-rgb', rate: 1, min: 10000, max: 100000, feePercent: 1, reason: 'Native signing unavailable' },
 ] };
 test('only executable routes have actions; other routes expand with a reason', () => {
   const choose = jest.fn(); const v = render(<MakerRouteList catalog={catalog} connected onChoose={choose} />);

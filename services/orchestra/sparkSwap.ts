@@ -150,7 +150,7 @@ export function createOrchestraSparkClientManager(deps: OrchestraSparkSwapDeps) 
 
   return {
     isInitialized: isSparkReady,
-    getPoolId: () => (isSparkReady() ? ORCHESTRA_SPARK_POOL_ID : undefined),
+    getPoolId: (): string | undefined => (isSparkReady() ? ORCHESTRA_SPARK_POOL_ID : undefined),
     getClient: () => client,
   };
 }

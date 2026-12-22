@@ -1,8 +1,43 @@
 import { prismoItalian } from './prismoItalian';
+import { extraLocales, type ExtraAppLanguage } from './locales';
 import { NativeModules, Platform } from 'react-native';
 import { getStore } from '../store/storeProvider';
-export type AppLanguage = 'en' | 'it';
+
+export const SUPPORTED_LANGUAGES = ['en', 'it', 'es', 'fr', 'de', 'pt', 'ja', 'ko', 'zh'] as const;
+export type AppLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 export type LanguagePreference = AppLanguage | 'system';
+
+export const LANGUAGE_LABELS: Record<AppLanguage, string> = {
+  en: 'English',
+  it: 'Italiano',
+  es: 'Español',
+  fr: 'Français',
+  de: 'Deutsch',
+  pt: 'Português',
+  ja: '日本語',
+  ko: '한국어',
+  zh: '中文',
+};
+
+export const LANGUAGE_ENGLISH_NAMES: Record<AppLanguage, string> = {
+  en: 'English',
+  it: 'Italian',
+  es: 'Spanish',
+  fr: 'French',
+  de: 'German',
+  pt: 'Portuguese',
+  ja: 'Japanese',
+  ko: 'Korean',
+  zh: 'Chinese',
+};
+
+export const LANGUAGE_OPTIONS: Array<{ id: AppLanguage; label: string }> = SUPPORTED_LANGUAGES.map((id) => ({
+  id,
+  label: LANGUAGE_LABELS[id],
+}));
+
+const SUPPORTED_LANGUAGE_SET = new Set<string>(SUPPORTED_LANGUAGES);
+
 export function systemLocale(): string {
   try {
     const settings = NativeModules.SettingsManager?.settings;
@@ -12,7 +47,7 @@ export function systemLocale(): string {
 }
 export function resolveAppLanguage(preference?: string, locale = systemLocale()): AppLanguage {
   const code = (!preference || preference === 'system' ? locale : preference).split(/[-_]/)[0].toLowerCase();
-  return code === 'it' ? 'it' : 'en';
+  return SUPPORTED_LANGUAGE_SET.has(code) ? (code as AppLanguage) : 'en';
 }
 export function getAppLanguage(): AppLanguage {
   try { return resolveAppLanguage(getStore().getState().settings?.language); }
@@ -123,7 +158,27 @@ const italian: Record<string, string> = {
   'Crash details help us fix bugs. Never balances, addresses, keys or your recovery phrase.': 'I dettagli dei crash ci aiutano a correggere i bug. Mai saldi, indirizzi, chiavi o la frase di recupero.',
   'Lightning channels': 'Canali Lightning', 'Open channels with a liquidity provider': 'Apri canali con un fornitore di liquidità',
   'Loading voice · first use may take a few minutes': 'Caricamento voce · il primo avvio può richiedere alcuni minuti',
+  'Cloud has a newer backup from another device · choose which to keep': 'Il cloud ha un backup più recente da un altro dispositivo · scegli quale tenere',
+  'The cloud holds a newer RGB backup from another device. Choose whether to restore it or overwrite it with this phone.':
+    'Il cloud contiene un backup RGB più recente da un altro dispositivo. Scegli se ripristinarlo o sovrascriverlo con questo telefono.',
+  'Restore newer cloud backup': 'Ripristina il backup cloud più recente',
+  'Restore cloud': 'Ripristina cloud',
+  'Overwrite cloud backup with this phone': 'Sovrascrivi il backup cloud con questo telefono',
+  'Overwrite cloud': 'Sovrascrivi cloud',
+  'Local encrypted copies': 'Copie locali cifrate',
+  'RGB wallet repaired and synced.': 'Wallet RGB riparato e sincronizzato.',
+  'Repair wallet': 'Ripara wallet',
+  'Re-sync UTXOs, transfers and local RGB state': 'Risincronizza UTXO, trasferimenti e stato RGB locale',
+  'Repairing…': 'Riparazione…',
+  'Advanced mode': 'Modalità avanzata',
+  'Show networks, filters, collectibles and extra layers': 'Mostra reti, filtri, collezionabili e layer aggiuntivi',
+  'KaleidoSwap maker swaps': 'Swap maker KaleidoSwap',
+  'Cross-layer BTC & RGB swaps via Maker v2': 'Swap BTC e RGB tra layer via Maker v2',
+  Assets: 'Asset', Collectibles: 'Collezionabili', Simple: 'Semplice',
+  'How much detail the app shows': 'Quanto dettaglio mostra l’app', About: 'Informazioni',
 };
 export function translate(language: AppLanguage, text: string): string {
-  return language === 'it' ? prismoItalian[text] ?? italian[text] ?? text : text;
+  if (language === 'en') return text;
+  if (language === 'it') return prismoItalian[text] ?? italian[text] ?? text;
+  return extraLocales[language as ExtraAppLanguage]?.[text] ?? text;
 }
