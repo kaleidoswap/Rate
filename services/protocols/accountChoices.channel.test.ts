@@ -30,10 +30,10 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-test.each(['beta', 'store'])('a %s build offers only Spark during onboarding', channel => {
+test.each(['beta', 'store'])('a %s build defaults to Spark and RGB on-device during onboarding', channel => {
   const { DEFAULT_ACCOUNTS, SETUP_ACCOUNTS } = loadChoices(channel);
-  expect(DEFAULT_ACCOUNTS).toEqual({ spark: true, arkade: false, bark: false, rgbOnDevice: false });
-  expect(SETUP_ACCOUNTS.map(account => account.key)).toEqual(['spark']);
+  expect(DEFAULT_ACCOUNTS).toEqual({ spark: true, arkade: false, bark: false, rgbOnDevice: true });
+  expect(SETUP_ACCOUNTS.map(account => account.key)).toEqual(['spark', 'rgbOnDevice']);
 });
 
 test('a development build offers choices with Spark and RGB initially selected', () => {
@@ -42,11 +42,11 @@ test('a development build offers choices with Spark and RGB initially selected',
   expect(SETUP_ACCOUNTS.map(account => account.key)).toEqual(['spark', 'rgbOnDevice', 'arkade', 'bark']);
 });
 
-test('beta onboarding leaves saved on-device account preferences intact', async () => {
+test('beta onboarding leaves saved Bark preferences intact and configures RGB on-device', async () => {
   mockHasBarkPreference.mockResolvedValueOnce(true);
   const { DEFAULT_ACCOUNTS, saveAccountPreferences } = loadChoices('beta');
   await saveAccountPreferences('test seed', DEFAULT_ACCOUNTS);
-  expect(mockSaveRgbL1Network).not.toHaveBeenCalled();
+  expect(mockSaveRgbL1Network).toHaveBeenCalledWith('test seed', 'mainnet');
   expect(mockSetBarkOff).not.toHaveBeenCalled();
 });
 
@@ -54,5 +54,5 @@ test('beta onboarding turns off the Bark default for a new seed', async () => {
   const { DEFAULT_ACCOUNTS, saveAccountPreferences } = loadChoices('beta');
   await saveAccountPreferences('test seed', DEFAULT_ACCOUNTS);
   expect(mockSetBarkOff).toHaveBeenCalledWith('test seed');
-  expect(mockSaveRgbL1Network).not.toHaveBeenCalled();
+  expect(mockSaveRgbL1Network).toHaveBeenCalledWith('test seed', 'mainnet');
 });

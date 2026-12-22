@@ -110,6 +110,13 @@ config.resolver.extraNodeModules = {
   // Liquid isn't part of the app (its native lwk library dominated the APK size), but
   // the barrel's LiquidWdkAdapter still has a dynamic import() of its WDK module.
   '@kaleidoswap/wdk-wallet-liquid': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
+  // Optional WDK/protocol adapters not shipped in mobile (RGB nodes use NWC;
+  // Flashnet AMM moved to Orchestra; Bark & Arkade WDK were removed).
+  '@kaleidoswap/wdk-wallet-rln': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
+  '@kaleidoswap/wdk-protocol-swap-kaleidoswap': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
+  '@secondts/bark-react-native': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
+  '@flashnet/sdk': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
+  '@arkade-os/wdk': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
 };
 
 // kaleidoswap (the swap SDK): the ROOT entry is a Rust->wasm package (Boltz swaps), and
