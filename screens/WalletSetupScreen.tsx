@@ -24,7 +24,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { createNewWallet, setInitialized, setUnlocked } from '../store/slices/walletSlice';
 import { setDisclosureLevel } from '../store/slices/settingsSlice';
-import type { DisclosureLevel } from '@kaleidorg/wallet-engine';
+import type { DisclosureLevel } from '@kaleidoswap/wallet-engine';
 import { prismoText } from '../localization/prismo';
 import { theme } from '../theme';
 import { NetworkConfig } from '../services/DatabaseService';

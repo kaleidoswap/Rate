@@ -1,9 +1,9 @@
 /**
  * Arkade persistent storage (SQLite) — KaleidoSwap App
  * ----------------------------------------------------
- * The @arkade-os/wdk `ArkadeWalletConfig.storage` slot accepts
- * `{ walletRepository, contractRepository }`. If omitted, the module defaults to
- * IN-MEMORY repositories, so VTXO state is lost on every app restart.
+ * The engine's Arkade adapter takes `storage` as
+ * `{ walletRepository, contractRepository }`. Without it, VTXO state is kept
+ * in memory and lost on every app restart.
  *
  * This builds the SQLite-backed repositories from `@arkade-os/sdk/repositories/sqlite`
  * wrapped around an `expo-sqlite` database, mirroring the pre-WDK native adapter.

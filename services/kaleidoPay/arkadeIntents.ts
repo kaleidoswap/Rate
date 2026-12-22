@@ -16,7 +16,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { decode as decodeBolt11Raw } from 'light-bolt11-decoder';
 import type {
   ArkadeIntentsVenue, ArkadeSwapPhase, ArkadeSwapRecord, ArkadeSwapStore, ReconcileReport,
-} from '@kaleidorg/swap-sdk/arkade';
+} from 'kaleidoswap/arkade';
+import type { Wallet } from '@arkade-os/sdk';
 import type { InvoiceFacts } from '@arkade-os/swap';
 import type { RfqTransport } from '@arkade-os/swap/protocol';
 import type { AccountQuoteOption, Network, PaymentResult, Preview, Quote, Route, SwapCapability } from './index';
@@ -37,16 +38,14 @@ const INVOICE_MARGIN_S = 120;
 // only when an Arkade swap is actually quoted, paid or recovered.
 // ---------------------------------------------------------------------------
 interface IntentsModules {
-  venue: typeof import('@kaleidorg/swap-sdk/arkade');
-  swap: typeof import('@arkade-os/swap');
+  venue: typeof import('kaleidoswap/arkade');
   protocol: typeof import('@arkade-os/swap/protocol');
   nostr: typeof import('@arkade-os/swap/nostr');
 }
 let modules: IntentsModules | null = null;
 function load(): IntentsModules {
   modules ??= {
-    venue: require('@kaleidorg/swap-sdk/arkade'),
-    swap: require('@arkade-os/swap'),
+    venue: require('kaleidoswap/arkade'),
     protocol: require('@arkade-os/swap/protocol'),
     nostr: require('@arkade-os/swap/nostr'),
   };
@@ -173,6 +172,26 @@ export function makerCorridorRoot(makerUrl: string | null | undefined): string |
   return /^https?:\/\/[^/\s]+$/i.test(url) ? url : null;
 }
 
+const SIGNET_MAKER_ROOT = 'https://maker.signet.kaleidoswap.com';
+
+/** The build's partner key (EXPO_PUBLIC_KALEIDOSWAP_PARTNER_KEY), sent only to the default signet maker. */
+export function makerPartnerKey(makerRoot: string | null, configured = process.env.EXPO_PUBLIC_KALEIDOSWAP_PARTNER_KEY): string | undefined {
+  const key = configured?.trim();
+  return key && makerRoot === SIGNET_MAKER_ROOT ? key : undefined;
+}
+
+/** `fetch` that attributes requests to `root` with the partner key; anything else passes through untouched. */
+export function withPartnerKey(fetchImpl: typeof fetch, root: string, key: string | undefined): typeof fetch {
+  if (!key) return fetchImpl;
+  return ((input: any, init?: any) => {
+    const url = typeof input === 'string' ? input : String(input?.url ?? input);
+    if (url !== root && !url.startsWith(`${root}/`)) return fetchImpl(input, init);
+    const headers = new Headers(init?.headers);
+    headers.set('Authorization', `Bearer ${key}`);
+    return fetchImpl(input, { ...(init ?? {}), headers });
+  }) as typeof fetch;
+}
+
 /** Solver-registry network name: the Ark server's own (`getInfo().network`) when known. */
 export function registryNetwork(arkNetwork: string | undefined, network: Network): string {
   if (arkNetwork && ['bitcoin', 'signet', 'mutinynet', 'regtest'].includes(arkNetwork)) return arkNetwork;
@@ -237,7 +256,7 @@ function createProviderSource(opts: ProviderSourceOptions, accept: (m: IntentsMa
       return {
         id: KALEIDOSWAP_PROVIDER, name, detail: 'KaleidoSwap maker',
         market: { ...market, discovery_pubkey: discovery },
-        transport: () => load().protocol.httpTransport(makerRoot, { fetchImpl }),
+        transport: () => load().protocol.httpTransport(makerRoot, { fetchImpl: withPartnerKey(fetchImpl, makerRoot, makerPartnerKey(makerRoot)) }),
       };
     } catch {
       return { id: KALEIDOSWAP_PROVIDER, name, unavailable: 'KaleidoSwap did not publish its fees, so no estimate is available.' };
@@ -294,7 +313,7 @@ export interface ArkadeIntentsOptions {
   rail: string;
   network: Network;
   /** The connected Arkade SDK wallet (`ArkadeWdkAdapter.rawWallet`); throws or returns null when disconnected. */
-  wallet: () => any;
+  wallet: () => Wallet | null;
   arkServerUrl: () => string | undefined;
   /** The Ark server's network name (getInfo().network), for the solver registry. */
   arkNetwork: () => string | undefined;
@@ -377,13 +396,13 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
   }
 
   /** One reconcile pass over every stored swap; the transport is never used by reconcile. */
-  let recovery: { venue: ArkadeIntentsVenue; wallet: any } | null = null;
+  let recovery: { venue: ArkadeIntentsVenue; wallet: Wallet } | null = null;
   function recoveryVenue(): ArkadeIntentsVenue | null {
-    let wallet: any;
+    let wallet: Wallet | null;
     try { wallet = opts.wallet(); } catch { return null; }
     const arkServerUrl = opts.arkServerUrl();
     if (!wallet || !arkServerUrl) return null;
-    const current = recovery as { venue: ArkadeIntentsVenue; wallet: any } | null;
+    const current = recovery as { venue: ArkadeIntentsVenue; wallet: Wallet } | null;
     if (current && current.wallet === wallet) return current.venue;
     const venue = new (load().venue.ArkadeIntentsVenue)({ wallet, arkServerUrl, store, transport: idleTransport });
     recovery = { wallet, venue };
@@ -409,7 +428,7 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
   async function executeOnce(preview: Preview, route: Route, quote: Quote, attemptId: string): Promise<PaymentResult> {
     const prior = await AsyncStorage.getItem(attemptKey(attemptId));
     if (prior) return status(attemptId); // never fund an attempt twice
-    let approval: Approval, facts: InvoiceFacts, provider: IntentsProvider, wallet: any, arkServerUrl: string;
+    let approval: Approval, facts: InvoiceFacts, provider: IntentsProvider, wallet: Wallet | null, arkServerUrl: string;
     try {
       approval = approved.get(quote)!;
       if (!approval || approval.terms !== terms(preview, route)) {
@@ -484,7 +503,7 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
       await AsyncStorage.setItem(attemptKey(attemptId), JSON.stringify(ref));
       checkFundingDeadline();
       // Funding is the acceptance. Past this point a failure may have moved funds: it is not "not sent".
-      const txid: string = await wallet.sendBitcoin({ address: prepared.address, amount: prepared.fundAmountSats });
+      const txid: string = await wallet.send({ address: prepared.address, amount: prepared.fundAmountSats });
       if (!txid) return { status: 'unknown', reference: prepared.record.id };
       await AsyncStorage.setItem(attemptKey(attemptId), JSON.stringify({ ...ref, fundingTxid: txid }));
       // A lost notify self-heals: reconcile finds the funded lockup from chain evidence.
@@ -540,7 +559,7 @@ export interface ArkadeLightningReceiveOptions {
   providerId?: string;
   network: Network;
   /** The connected Arkade SDK wallet (`ArkadeWdkAdapter.rawWallet`). */
-  wallet: any;
+  wallet: Wallet;
   arkServerUrl: string;
   /** The Ark server's network name (getInfo().network), for the solver registry. */
   arkNetwork?: string;
@@ -639,7 +658,7 @@ interface ClaimContext { venue: ArkadeIntentsVenue; flight?: Promise<ArkadeSwapP
 const claimVenues = new WeakMap<object, Map<ArkadeSwapStore, Map<string, ClaimContext>>>();
 /** One idempotent recovery pass, scoped to this wallet, store, server and receipt. */
 export async function claimArkadeLightningReceive(
-  wallet: any, arkServerUrl: string, rfqId: string, store: ArkadeSwapStore = arkadeIntentsStore,
+  wallet: Wallet, arkServerUrl: string, rfqId: string, store: ArkadeSwapStore = arkadeIntentsStore,
 ): Promise<ArkadeSwapPhase | undefined> {
   if (!wallet || !arkServerUrl) return undefined;
   let stores = claimVenues.get(wallet);

@@ -3,6 +3,7 @@ import { checkPaymentStatus } from './index';
 import { loadPaymentAttempts, updatePaymentAttempt } from './attempts';
 import { checkOnchainConfirmation } from './onchainConfirmation';
 import { protocolManager } from '../protocols';
+import { arkadeWalletOf } from '../protocols/arkadeWallet';
 const flights = new Map<number, Promise<boolean>>();
 /** Read/reconcile only; never calls send or execute. Resumes after app/account reconnect. */
 export function reconcileArkadePayment(walletId: number, isCurrent: () => boolean = () => true): Promise<boolean> {
@@ -16,12 +17,12 @@ export function reconcileArkadePayment(walletId: number, isCurrent: () => boolea
       || attempt.status === 'failed' || (attempt.status === 'completed' && (attempt.sourceId !== 'arkade-onchain' || attempt.onchainConfirmed))) return false;
     const adapter: any = protocolManager.getAdapterIfAvailable('ARKADE');
     if (!adapter?.isConnected() || !isCurrent()) return false;
-    const wallet = adapter.rawWallet;
+    const wallet = arkadeWalletOf(adapter);
     const network = adapter.arkInfo?.network === 'bitcoin' ? 'mainnet' : adapter.arkInfo?.network;
     // Unknown/mismatched networks must not inspect a payment through another account.
     if (!attempt.network || !(network === attempt.network || (network === 'mutinynet' && attempt.network === 'signet'))) return false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const current = () => isCurrent() && adapter.isConnected() && adapter.rawWallet === wallet;
+    const current = () => isCurrent() && adapter.isConnected() && arkadeWalletOf(adapter) === wallet;
     try {
       // Pending finalization is the same idempotent recovery as the official worker.
       // Its txids are not guessed to belong to this attempt when its receipt is missing.

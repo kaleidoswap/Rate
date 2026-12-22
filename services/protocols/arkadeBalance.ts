@@ -1,4 +1,5 @@
 import { arkadeExitHistory } from './arkadeExitHistory';
+import { requireArkadeWallet } from './arkadeWallet';
 /** Match the official wallet: SDK selection defines spendable, not settled + preconfirmed.
  * https://github.com/arkade-os/wallet/blob/61b7cf8/src/providers/wallet.tsx
  */
@@ -28,23 +29,23 @@ export function withArkadeBalance<T extends { getBtcBalance: (...args: any[]) =>
   const status = extended.getPaymentStatus?.bind(adapter);
   const transactions = extended.listTransactions?.bind(adapter);
   if (status) extended.getPaymentStatus = async (reference: string) => {
-    const history = await extended.rawWallet.getTransactionHistory();
+    const history = await requireArkadeWallet(adapter).getTransactionHistory();
     const sent = history.find((tx: any) => tx.type === 'SENT' && tx.key?.arkTxid === reference);
     // Official wallet marks SENT Ark transfers complete independently of batch settlement.
     return sent ? { paymentHash: reference, status: 'confirmed', amount: Math.abs(sent.amount) } : status(reference);
   };
   if (transactions) extended.listTransactions = async (...args: any[]) => {
-    const [rows, history] = await Promise.all([transactions(...args), extended.rawWallet.getTransactionHistory()]);
+    const [rows, history] = await Promise.all([transactions(...args), requireArkadeWallet(adapter).getTransactionHistory()]);
     const sent = new Set(history.filter((tx: any) => tx.type === 'SENT' && tx.key?.arkTxid).map((tx: any) => tx.key.arkTxid));
-    const exits = await arkadeExitHistory(extended.rawWallet);
+    const exits = await arkadeExitHistory(requireArkadeWallet(adapter));
     return [...rows.map((row: any) => sent.has(row.id) ? { ...row, status: 'confirmed' } : row), ...exits];
   };
   adapter.getBtcBalance = async () => {
-    const b = arkadeBalance(await (adapter as any).rawWallet.getBalance());
+    const b = arkadeBalance(await requireArkadeWallet(adapter).getBalance());
     return { confirmed: b.available, unconfirmed: b.total - b.available, total: b.total };
   };
   adapter.listAssets = async (...args) => {
-    const [assets, raw] = await Promise.all([list(...args), (adapter as any).rawWallet.getBalance()]);
+    const [assets, raw] = await Promise.all([list(...args), requireArkadeWallet(adapter).getBalance()]);
     const b = arkadeBalance(raw);
     return assets.map(asset => {
       if (asset.id !== 'BTC') {

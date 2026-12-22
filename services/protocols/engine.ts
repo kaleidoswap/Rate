@@ -4,36 +4,32 @@ import { arkadeLifecycleConfig } from './arkadeLifecycleConfig';
 import { loadBarkHost, barkConnectionMatches, recordBarkConnection, clearBarkConnection, isBarkOff } from './barkPreferences'
 import { withPaymentProofs } from '../paymentProofs'
 /**
- * WDK Protocol Wiring — KaleidoSwap App
- * -------------------------------------
- * Parallel to ./index.ts (native adapters), this wires the WDK-backed adapters
- * (@kaleidorg/wallet-engine `*WdkAdapter`) into a ProtocolManager.
+ * Wallet engine wiring: registers every protocol adapter with the
+ * @kaleidoswap/wallet-engine ProtocolManager and connects them.
  *
- * Two RN-specific concerns are handled here:
- *  1. Module loading: WDK adapters call `loadWdkModule()`, which we satisfy with a
+ *  1. Module loading: adapters call `loadWdkModule()`, satisfied here with a
  *     STATIC `require()` per package (Metro can't follow dynamic import of these).
- *     Each require is guarded so missing modules just disable that protocol.
+ *     A missing module disables only that protocol.
  *  2. Config shapes: builds each adapter's config from the wallet's NetworkConfig.
- *
- * This is the sole wallet engine on mobile (native adapters removed from ./index.ts).
  */
 
 import { MobileSparkAdapter } from './MobileSparkAdapter'
-import { ProtocolManager, networkTypeToProtocol } from '@kaleidorg/wallet-engine'
+import { ProtocolManager, networkTypeToProtocol } from '@kaleidoswap/wallet-engine'
 // beta.55: adapters + WDK helpers moved behind the /adapters/wdk subpath, and the
 // legacy client managers behind /adapters/native (protocol SDKs are now optional peers).
 import {
   registerWdkModule,
+  sealWdkModuleRegistry,
   ArkadeWdkAdapter,
   RgbLibWdkAdapter,
   type SparkAdapterConfig,
   type RlnAdapterConfig,
   type ArkadeAdapterConfig,
-} from '@kaleidorg/wallet-engine/adapters/wdk'
-import { kaleidoClientManager } from '@kaleidorg/wallet-engine/adapters/native'
+} from '@kaleidoswap/wallet-engine/adapters/wdk'
+import { kaleidoClientManager } from '@kaleidoswap/wallet-engine/adapters/native'
 import * as SecureStore from 'expo-secure-store'
 import { NwcRgbAdapter, NWC_CONNECTION_KEY } from '../nwc/NwcRgbAdapter'
-import type { ProtocolType } from '@kaleidorg/wallet-engine'
+import type { ProtocolType } from '@kaleidoswap/wallet-engine'
 import { buildArkadeStorage } from './arkadeStorage'
 import { getDefaultArkadeServerUrl, resolveSparkNetwork } from './networkConfig'
 import { BARK_ENABLED, buildBarkConfig, isBarkNativeAvailable } from './bark'
@@ -66,13 +62,12 @@ export function payOptionsFrom(networkConfigs: Array<{ type: string; enabled: bo
 }
 
 /**
- * Mobile rollout gates.
- * - Spark + RLN + the (pure-JS) swap module: no WASM, SDKs the app already ships — always on.
- * - Arkade: ON by default. Uses @arkade-os/wdk over @arkade-os/sdk (RN-compatible; the
- *   manager defaults to in-memory VTXO repositories — no IndexedDB). Persistent VTXO
- *   state needs SQLite repos injected via arkadeConfig.storage (follow-up). Lightning
- *   goes through Arkade Intents swaps (services/kaleidoPay/arkadeIntents.ts).
- *   Disable with EXPO_PUBLIC_WDK_ARKADE=0.
+ * Build-time protocol switches (EXPO_PUBLIC_*; on unless set to 0).
+ * - Spark, RLN and the swap module: always on.
+ * - Arkade: ON by default. The engine's adapter runs @arkade-os/sdk directly, with
+ *   SQLite VTXO repositories from ./arkadeStorage (in-memory when SQLite is
+ *   unavailable). Lightning goes through Arkade Intents swaps
+ *   (services/kaleidoPay/arkadeIntents.ts). Disable with EXPO_PUBLIC_WDK_ARKADE=0.
  * - Bark: ON by default. Second's Ark via the native `@secondts/bark-react-native`
  *   SDK (needs a dev build). Not a wallet NetworkType yet, so it connects from
  *   the saved wallet preference with ./bark.ts defaults. Disable with EXPO_PUBLIC_BARK=0.
@@ -95,7 +90,10 @@ const RGB_VIA_NWC = process.env.EXPO_PUBLIC_RGB_VIA_NWC !== '0'
 function registerWdkModuleLoaders(): void {
   registerWdkModule('@tetherto/wdk-wallet-spark', () => require('@tetherto/wdk-wallet-spark'))
   if (ARKADE_ENABLED) {
-    registerWdkModule('@arkade-os/wdk', () => require('@arkade-os/wdk'))
+    // The engine's VTXO delegation loads the SDK with a non-literal import(),
+    // which Metro cannot bundle.
+    registerWdkModule('@arkade-os/sdk', () => require('@arkade-os/sdk'))
+    registerWdkModule('kaleidoswap/arkade', () => require('kaleidoswap/arkade'))
   }
   // The engine's RGB_L1 adapter loads the WDK rgb module; on the phone that is native
   // rgb-lib behind the same surface (./rgbLibRn.ts), required only on connect.
@@ -116,6 +114,8 @@ let _wdkManager: ProtocolManager | null = null
 export function getWdkProtocolManager(): ProtocolManager {
   if (!_wdkManager) {
     registerWdkModuleLoaders()
+    // No module can be swapped in after boot, before a seed reaches it.
+    sealWdkModuleRegistry()
     _wdkManager = new ProtocolManager()
     const manager = _wdkManager
     // Every Lightning payment's preimage is kept for Activity, whichever screen paid.

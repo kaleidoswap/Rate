@@ -14,6 +14,7 @@ import { connectRgbL1PayAccounts } from './rgbL1Pay';
 import { connectArkadePayAccounts } from './arkadePay';
 import { getPayOptions } from './payOptions';
 import { currentBarkHost } from '../protocols/barkPreferences';
+import { arkadeServerUrlOf, arkadeWalletOf } from '../protocols/arkadeWallet';
 import type { ArkadeLightningReceiveOptions } from './arkadeIntents';
 
 // RGB_L1 (RGB on this phone) connects only when no RGB node is connected, so at most one RGB wallet registers.
@@ -155,8 +156,8 @@ export function receiveAccountChain(account: 'RGB' | 'SPARK' | 'ARKADE' | 'BARK'
 export function arkadeReceiveOptions(): ArkadeLightningReceiveOptions | null {
   const adapter = protocolManager.getAdapterIfAvailable('ARKADE') as any;
   if (!adapter?.isConnected?.()) return null;
-  const wallet = adapter.rawWallet;
-  const arkServerUrl = getPayOptions().arkServerUrl ?? wallet?.arkProvider?.serverUrl;
+  const wallet = arkadeWalletOf(adapter);
+  const arkServerUrl = getPayOptions().arkServerUrl ?? arkadeServerUrlOf(adapter);
   const network = adapterChain('ARKADE', adapter);
   if (!wallet || !arkServerUrl || !network) return null;
   return {

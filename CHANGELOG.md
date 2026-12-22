@@ -39,8 +39,28 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 - **Swap shows Flashnet only** while maker swaps are left out of the build.
 - **The Android release no longer waits for iOS.** A failed iOS build still
   publishes the APK, and the release notes say iOS is missing.
+- The swap SDK is now `kaleidoswap` 0.17 (formerly `@kaleidorg/swap-sdk`),
+  with `@kaleidorg/wallet-engine` 1.0.0-beta.102, `@arkade-os/sdk` 0.5.15 and
+  `@arkade-os/swap` 0.1.17. Arkade Intents swaps fund with the SDK's `send`,
+  and solver discovery also reads cards solvers publish over Nostr.
+- `@arkade-os/wdk` is removed: the wallet engine runs Arkade on
+  `@arkade-os/sdk` directly, so the app no longer bundles that package's own
+  Arkade SDK 0.4 and Boltz swap copies.
+- CI and release builds run Node 24 (Node 20 is end-of-life).
+- The unused 52 MB `rgb-lightning-node` binary and its build script are out of
+  the repository.
+- The QVAC worker bundle and addon manifest are no longer tracked: install and
+  prebuild generate them.
+- The Jest coverage floor is raised to the current coverage.
+- The JavaScript bundle is about 12% smaller. The Spark SDK, Arkade SDK and
+  Arkade swap packages and `nostr-tools` ship one build instead of both their
+  ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Security
+- The wallet engine's module registry is sealed once the app has registered
+  its protocol modules, so no later code can replace one.
+- Build tooling uses patched `glob` 14.0.7, `minimatch` 11.0.10 and `tar`
+  8.0.5 (four Dependabot alerts).
 - Expo's tooling uses the patched `node-forge` 1.4.3. The redundant direct
   Metro dependency was removed.
 - Android release builds omit two unused permissions and the Expo development

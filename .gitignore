@@ -50,3 +50,8 @@ coverage/
 
 # Local run/e2e artifacts (emulator logs, design reviews, audit output)
 output/
+
+# QVAC worker bundle and addon manifest: regenerated on install and prebuild,
+# and they embed this checkout's absolute path.
+qvac/worker.bundle.js
+qvac/addons.manifest.json

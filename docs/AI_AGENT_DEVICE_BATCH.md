@@ -60,7 +60,7 @@ Mirror `screens/SwapScreen.tsx`:
 2. **`execute_swap`** (🔒 spend): Flashnet → the Flashnet swap call; KaleidoSwap →
    the atomic flow (`atomicInit → atomicTaker → atomicExecute`, see the
    `SwapProgress` states in `swap-model.ts`). Keep the confirm gate.
-3. Register `swapRecipe` (import from `@kaleidorg/mind`) in the RecipeRegistry in
+3. Register `swapRecipe` (import from `@kaleidoswap/mind`) in the RecipeRegistry in
    `mindAgent.ts` + `AIAssistantScreen.tsx`.
 
 **Risk:** money-critical + multi-step atomic flow — test small amounts on signet

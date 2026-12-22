@@ -8,7 +8,7 @@
  */
 import { formatAssetAmount, getAssetBaseUnitBalance, type AssetBalanceLike } from './assetAmount';
 import { getAssetFamily } from './account-routing';
-import { LIQUID_USDT_ASSET_ID } from '@kaleidorg/wallet-engine';
+import { LIQUID_USDT_ASSET_ID } from '@kaleidoswap/wallet-engine';
 import { USDB_TOKEN_ADDRESS } from './flashnet';
 
 const SATS_PER_BTC = 100_000_000;

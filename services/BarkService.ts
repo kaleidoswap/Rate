@@ -1,5 +1,5 @@
-import type { PaymentRequest } from '@kaleidorg/wallet-engine'
-import type { BarkReactNativeAdapter } from '@kaleidorg/wallet-engine/adapters/bark-react-native'
+import type { PaymentRequest } from '@kaleidoswap/wallet-engine'
+import type { BarkReactNativeAdapter } from '@kaleidoswap/wallet-engine/adapters/bark-react-native'
 import { protocolManager } from './protocols'
 import { currentBarkHost } from './protocols/barkPreferences'
 import { throttledSync } from '../utils/throttled-sync'

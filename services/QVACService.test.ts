@@ -1,6 +1,6 @@
 // services/QVACService.test.ts
 //
-// The agent's completion path: QVACService.runProviderTurn → @kaleidorg/mind's
+// The agent's completion path: QVACService.runProviderTurn → @kaleidoswap/mind's
 // QVAC provider → @qvac/sdk completion(). Guards that tool parameters reach the
 // model (QVAC treats a tool without `type: 'function'` as a Zod input and drops
 // its arguments) and that a stopped run resolves instead of throwing.

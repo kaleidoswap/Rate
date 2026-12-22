@@ -3,7 +3,7 @@ import { AppState, ScrollView, Text, View } from 'react-native';
 import { useAppSelector } from '../store/hooks';
 import { withRgbApproval } from '../services/rgbApproval';
 import { isAppUnlocked, subscribeAppLockState } from '../services/appLockState';
-import { isRgbConnecting, subscribeRgbConnecting } from '../services/protocols/wdk';
+import { isRgbConnecting, subscribeRgbConnecting } from '../services/protocols/engine';
 import {
   invalidateWebRgb, restoreWebRgb, setWebRgbReviewer, type WebRgbReview,
 } from '../services/webrgb/nwc';

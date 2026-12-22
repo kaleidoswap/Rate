@@ -1,12 +1,12 @@
 // Merchant tools for the KaleidoMind agent (find_merchant_locations,
-// get_merchant_info) as a standalone @kaleidorg/mind ToolSource.
+// get_merchant_info) as a standalone @kaleidoswap/mind ToolSource.
 //
 // Live data comes from BTC Map (OSM) around the device's real location via
 // btcmapService; a static Lugano dump is the offline fallback. Extracted from
 // the legacy AIAssistantFunctions so the agent no longer needs that class.
 
 import { z } from 'zod';
-import { InProcessToolSource, type InProcessTool, type ToolSource } from '@kaleidorg/mind';
+import { InProcessToolSource, type InProcessTool, type ToolSource } from '@kaleidoswap/mind';
 import {
   getUserLocation,
   geocodeAddress,

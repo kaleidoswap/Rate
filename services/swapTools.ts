@@ -1,4 +1,4 @@
-// Mobile binding for the canonical @kaleidorg/mind KaleidoSwap contract,
+// Mobile binding for the canonical @kaleidoswap/mind KaleidoSwap contract,
 // venue-aware: the same kaleidoswap_* tools transparently quote + execute on
 // EITHER venue, picked by the pair —
 //   - KaleidoSwap maker (RGB Lightning node)  → atomic HTLC swap
@@ -17,8 +17,8 @@
 // invoice-based shape doesn't match either on-device flow, so `execute_swap`
 // runs the whole tested sequence behind one confirmation.
 
-import { InProcessToolSource, getWalletTool, type ToolSource } from '@kaleidorg/mind';
-import { kaleidoswapTools, normalizeKaleidoswapArgs } from '@kaleidorg/mind/kaleidoswap';
+import { InProcessToolSource, getWalletTool, type ToolSource } from '@kaleidoswap/mind';
+import { kaleidoswapTools, normalizeKaleidoswapArgs } from '@kaleidoswap/mind/kaleidoswap';
 import { protocolManager, kaleidoClientManager, flashnetClientManager } from './protocols';
 import {
   normalizeMakerPairs,
@@ -453,7 +453,7 @@ const HANDLERS: Record<string, (args: Record<string, unknown>) => Promise<unknow
  *  `execute_swap` as the (confirmation-gated) execute path. */
 export function buildSwapToolSource(): ToolSource {
   const executeSwap = getWalletTool('execute_swap');
-  if (!executeSwap) throw new Error('@kaleidorg/mind has no execute_swap tool');
+  if (!executeSwap) throw new Error('@kaleidoswap/mind has no execute_swap tool');
   const defs = [
     ...kaleidoswapTools({ groups: ['market', 'atomic'] }).filter((d) => HANDLERS[d.name]),
     executeSwap,

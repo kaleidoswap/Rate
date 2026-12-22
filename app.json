@@ -11,9 +11,6 @@
       "resizeMode": "contain",
       "backgroundColor": "#102217"
     },
-    "assetBundlePatterns": [
-      "**/*"
-    ],
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.kaleidoswap.wallet",

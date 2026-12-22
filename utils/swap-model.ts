@@ -258,7 +258,7 @@ function maxOverUsable(rows: ChannelRow[], pick: (c: ChannelRow) => number | und
 
 /**
  * Why the node's Lightning channels can't carry a BTC <-> RGB swap, or null when
- * they can (or the channel data doesn't say). Same rules as @kaleidorg/mind's
+ * they can (or the channel data doesn't say). Same rules as @kaleidoswap/mind's
  * swapLiquidityShortfall: each leg is one HTLC plus RLN's HTLC minimum.
  */
 export function swapChannelShortfall(

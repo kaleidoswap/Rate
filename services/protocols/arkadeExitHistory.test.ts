@@ -1,5 +1,5 @@
 import { arkadeExitHistory } from './arkadeExitHistory';
-jest.mock('@arkade-os/sdk', () => ({ hasTerminalSpend: (v: any) => !!v.isSpent }));
+jest.mock('@arkade-os/sdk', () => ({ isVtxoSpent: (v: any) => !!v.isSpent }));
 test('exits exclude spent ancestors and require on-chain proof for confirmation', async () => {
   const rows = await arkadeExitHistory({ getVtxos: async () => [
     { txid: 'old', vout: 0, value: 1000, isSpent: true, isUnrolled: true },

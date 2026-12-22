@@ -5,7 +5,7 @@
 //   startMicStream()                — raw PCM frames fed to session.write()
 //   runVoiceAssistant()             — the transcribe → reason → speak loop
 //                                     (mic-gate during playback) from the shared
-//                                     @kaleidorg/mind/qvac package
+//                                     @kaleidoswap/mind/qvac package
 //
 // The caller (VoiceAgentOverlay) supplies `respond` (run a KaleidoMind turn →
 // reply text) and `speak` (synthesize + play). This file owns the wiring +
@@ -14,7 +14,7 @@
 // Requires @qvac/sdk ≥ 0.13.1 (the VAD conversation session) + a dev build with
 // react-native-live-audio-stream. See micStream.ts for setup.
 
-import { runVoiceAssistant, type VoiceAssistantState } from '@kaleidorg/mind/qvac';
+import { runVoiceAssistant, type VoiceAssistantState } from '@kaleidoswap/mind/qvac';
 import QVACService from './QVACService';
 import { startMicStream, type MicStream } from './micStream';
 import { requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio';

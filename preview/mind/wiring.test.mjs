@@ -1,7 +1,7 @@
 // Real installed Mind core; only LLM output and tool side effects are synthetic.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Funnel,ToolRegistry} from '../../node_modules/@kaleidorg/mind/dist/index.js';
+import {Funnel,ToolRegistry} from '../../node_modules/@kaleidoswap/mind/dist/index.js';
 const final={text:'ok',rawContent:'ok',toolCalls:[]};
 function harness(settings={}){
  const seen=[],executed=[];

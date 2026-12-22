@@ -5,10 +5,10 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   getAllKeys: jest.fn(async () => [...mockStorage.keys()]),
 }));
 const mockReconcile = jest.fn(async () => ({ settled: [] }));
-jest.mock('@kaleidorg/swap-sdk/arkade', () => ({
+jest.mock('kaleidoswap/arkade', () => ({
   ArkadeIntentsVenue: class { reconcile() { return mockReconcile(); } },
 }));
-jest.mock('@arkade-os/swap', () => ({ discoverMarkets: jest.fn(async () => []), httpTransport: jest.fn() }));
+jest.mock('@arkade-os/swap/protocol', () => ({ discoverMarkets: jest.fn(async () => []), httpTransport: jest.fn() }));
 jest.mock('@arkade-os/swap/nostr', () => ({ nostrRfqTransport: jest.fn() }));
 
 import {

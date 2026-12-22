@@ -32,7 +32,7 @@ jest.mock('../store/slices/assetsSlice', () => ({
 }));
 jest.mock('../store/slices/nostrSlice', () => ({ loadNostrProfile: jest.fn() }));
 jest.mock('../store/slices/settingsSlice', () => ({ selectDisclosureLevel: () => mockLevel, setAssetHiddenPreference: jest.fn() }));
-jest.mock('@kaleidorg/wallet-engine', () => ({ policyFor: (level: string) => ({ showNetworks: level === 'advanced' }), liteBucketOf: () => 'OTHER' }));
+jest.mock('@kaleidoswap/wallet-engine', () => ({ policyFor: (level: string) => ({ showNetworks: level === 'advanced' }), liteBucketOf: () => 'OTHER' }));
 jest.mock('../utils/bitcoinUnits', () => ({
   formatBitcoinAmount: String,
   useBitcoinConversion: () => ({ formatSatoshisToUSD: String }),

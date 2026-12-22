@@ -26,6 +26,8 @@ onlyBuiltDependencies:
 # both build tooling) call uuid.v4(), which uuid 11 still ships as CommonJS.
 # decode-uri-component uses a CommonJS compatibility patch for query-string.
 # Expo Metro 0.83.3 is patched to pass file contents to image-size 2.0.4.
+# tar is the third major bump (7 -> 8): its only user is @expo/cli, which calls
+# extract(), unchanged in 8. tar 8 needs Node 22+, so CI and release run Node 24.
 # braces and sprintf-js still have no patched release.
 overrides:
   # Pinned to the version Expo SDK 54 expects (from chore/wallet-engine-beta69).
@@ -66,16 +68,21 @@ overrides:
   minimatch@10: ^11.0.10
   minimatch@11: ^11.0.10
   nanoid@3: ^3.3.18
-  node-forge@1: 1.4.3
+  node-forge@1: 1.4.4
   postcss@8: ^8.5.23
   protobufjs@7: ^7.6.5
   rocksdb-native: 3.18.1
   shell-quote@1: ^1.9.0
   source-map-js@1: ^1.2.2
   # Expo CLI uses tar.extract. tar 8 requires Node 22 or newer.
+  cross-spawn@7: ^7.1.2
   tar@7: ^8.0.5
+  terser@5: ^5.51.4
   undici@6: ^6.29.1
   uuid@<11.1.1: ^11.1.1
+  ws@6: ^6.2.7
+  ws@7: ^7.5.14
+  ws@8: ^8.23.1
 
 patchedDependencies:
   # Addon frameworks declare iOS 15.0 like their binaries (bare-link 3 wrote

@@ -39,7 +39,7 @@ import {
   setHideBalances,
 } from '../store/slices/settingsSlice';
 import { feedback } from '../utils/feedback';
-import { policyFor } from '@kaleidorg/wallet-engine';
+import { policyFor } from '@kaleidoswap/wallet-engine';
 
 import { useAppTheme } from '../theme/ThemeProvider';
 import {

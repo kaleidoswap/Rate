@@ -49,7 +49,7 @@ import ToastService from '../services/ToastService';
 import { useQVAC } from '../hooks/useQVAC';
 import { getModelById } from '../services/qvacModels';
 import { chatErrorMessage } from '../services/aiErrors';
-import type { Message as MindMessage, Skill } from '@kaleidorg/mind';
+import type { Message as MindMessage, Skill } from '@kaleidoswap/mind';
 import { createMindAgent } from '../services/mindAgent';
 import { useAiConfirm } from '../hooks/useAiConfirm';
 import { stepForTool, turnProgressLabel } from '../utils/turnProgress';

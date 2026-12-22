@@ -8,7 +8,7 @@
  * dashboard's bitcoin figures (`wallet.btcBalance`). Pure apart from the selector.
  */
 import { createSelector } from '@reduxjs/toolkit';
-import { liteBucketOf } from '@kaleidorg/wallet-engine';
+import { liteBucketOf } from '@kaleidoswap/wallet-engine';
 import { getAssetBaseUnitBalance, resolvePrecision, type AssetBalanceLike } from './assetAmount';
 import { getAssetFamily } from './account-routing';
 import { isUsdbTokenAddress, USDB_DECIMALS, USDB_NAME, USDB_TICKER } from './flashnet';

@@ -66,7 +66,7 @@ test('mainnet uses a public Esplora and Kaleidoscope proxy v1', () => {
 test('the adapter config carries the network endpoints; keys and backup password never leak the seed', () => {
   const config = buildRgbL1Config('seed a', rgbL1Host('mutinynet'));
   expect(config).toEqual(expect.objectContaining({
-    protocol: 'RGB_L1', network: 'mutinynet', indexerUrl: 'https://esplora.signet.kaleidoswap.com',
+    protocol: 'RGB_L1', network: 'mutinynet', indexerUrl: 'https://esplora.mutinynet.kaleidoswap.com',
     transportEndpoint: 'rpcs://proxy-v1.kaleidoswap.com/json-rpc',
   }));
   expect(config.dataDir).toBe('.'); // rgb-lib's original folder
@@ -80,12 +80,25 @@ test('a wallet can use its own indexer and proxy; bad URLs are refused', async (
   const { loadRgbL1Host, saveRgbL1Endpoints, validateRgbEndpoint } = require('./rgbL1');
   await saveRgbL1Endpoints('seed a', 'mutinynet', { indexerUrl: 'https://my-esplora.example/', transportEndpoint: 'rpcs://my-proxy.example/0.2/json-rpc' });
   expect(await loadRgbL1Host('seed a', 'mutinynet')).toEqual(expect.objectContaining({ indexerUrl: 'https://my-esplora.example', transportEndpoint: 'rpcs://my-proxy.example/0.2/json-rpc' }));
-  expect((await loadRgbL1Host('seed b', 'mutinynet')).indexerUrl).toBe('https://esplora.signet.kaleidoswap.com');
+  expect((await loadRgbL1Host('seed b', 'mutinynet')).indexerUrl).toBe('https://esplora.mutinynet.kaleidoswap.com');
   expect((await loadRgbL1Host('seed a', 'mainnet')).indexerUrl).toBe('https://blockstream.info/api'); // per network
   await saveRgbL1Endpoints('seed a', 'mutinynet', null);
-  expect((await loadRgbL1Host('seed a', 'mutinynet')).indexerUrl).toBe('https://esplora.signet.kaleidoswap.com');
+  expect((await loadRgbL1Host('seed a', 'mutinynet')).indexerUrl).toBe('https://esplora.mutinynet.kaleidoswap.com');
   expect(() => validateRgbEndpoint('indexer', 'rpcs://not-an-indexer')).toThrow(/https/);
   expect(() => validateRgbEndpoint('proxy', 'nonsense')).toThrow(/valid/);
+});
+
+test('the legacy indexer moves only for Mutinynet, preserving the saved proxy', async () => {
+  const { loadRgbL1Host, saveRgbL1Endpoints } = require('./rgbL1');
+  const indexerUrl = 'https://esplora.signet.kaleidoswap.com';
+  const transportEndpoint = 'rpcs://custom.example/json-rpc';
+  for (const network of ['mutinynet', 'signet']) {
+    await saveRgbL1Endpoints('seed a', network, { indexerUrl, transportEndpoint });
+    expect(await loadRgbL1Host('seed a', network)).toMatchObject({
+      indexerUrl: network === 'mutinynet' ? 'https://esplora.mutinynet.kaleidoswap.com' : indexerUrl,
+      transportEndpoint,
+    });
+  }
 });
 
 test('saved legacy proxies use the same provider’s v1 endpoint after upgrade', async () => {

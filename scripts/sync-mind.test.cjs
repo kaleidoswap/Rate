@@ -10,7 +10,7 @@ test('normal installs never overlay a same-version local checkout', () => {
   const root = mkdtempSync(join(tmpdir(), 'rate-mind-pin-'));
   const app = join(root, 'app');
   const local = join(root, 'kaleido-mind/packages/core');
-  const installed = join(app, 'node_modules/@kaleidorg/mind');
+  const installed = join(app, 'node_modules/@kaleidoswap/mind');
   try {
     for (const dir of [local, installed]) {
       mkdirSync(join(dir, 'dist'), { recursive: true });

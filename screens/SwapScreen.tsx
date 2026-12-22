@@ -2066,4 +2066,4 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     fontWeight: '500',
     color: theme.colors.text.tertiary,
   },
-}); 
+});

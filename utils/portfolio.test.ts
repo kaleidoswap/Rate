@@ -1,5 +1,5 @@
 import { assetUsdValue, breakdownAssetRows, tokenUsdPrice, tokenValueSats, tokenValueUsd, usdToSats } from './portfolio';
-import { LIQUID_USDT_ASSET_ID } from '@kaleidorg/wallet-engine';
+import { LIQUID_USDT_ASSET_ID } from '@kaleidoswap/wallet-engine';
 import { USDB_TOKEN_ADDRESS } from './flashnet';
 
 const asset = (ticker: string, baseUnits: number, precision = 6, asset_id = ticker) =>

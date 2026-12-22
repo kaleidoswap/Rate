@@ -12,17 +12,17 @@ const fs = require('fs');
 const localWalletEngine = path.resolve(__dirname, '../wallet-engine');
 const walletEngineRoot = process.env.WALLET_ENGINE_LOCAL === '1' && fs.existsSync(localWalletEngine)
   ? localWalletEngine
-  : path.resolve(__dirname, 'node_modules/@kaleidorg/wallet-engine');
+  : path.resolve(__dirname, 'node_modules/@kaleidoswap/wallet-engine');
 const kaleidoUiRoot = path.resolve(__dirname, '../kaleido-ui');
-// @kaleidorg/mind — the shared agentic engine, also published to npm as
-// @kaleidorg/mind. Linked from a sibling for fast local dev (pure JS dist/, no
+// @kaleidoswap/mind — the shared agentic engine, also published to npm as
+// @kaleidoswap/mind. Linked from a sibling for fast local dev (pure JS dist/, no
 // native deps). Published Mind is the default; opt into sibling watching and
 // the sync-mind overlay with SYNC_MIND_LOCAL=1 (or SYNC_MIND_FORCE=1).
 const useLocalMind = process.env.SYNC_MIND_LOCAL === '1' || process.env.SYNC_MIND_FORCE === '1';
 const kaleidoMindRoot = path.resolve(__dirname, useLocalMind
   ? '../kaleido-mind/packages/core'
-  : 'node_modules/@kaleidorg/mind');
-// The QVAC adapter ships as the @kaleidorg/mind/qvac subpath inside core, so
+  : 'node_modules/@kaleidoswap/mind');
+// The QVAC adapter ships as the @kaleidoswap/mind/qvac subpath inside core, so
 // watching core covers it too — no separate watchFolder needed.
 // KaleidoPay (bitcoin++ hackathon): packages from the sibling kaleidoswap/universal-bolt12
 // checkout, imported from source. Run `npm install` there so their own dependencies resolve.
@@ -53,7 +53,7 @@ const blockedLinkedModules = singleCopyNativeModules.map(
       `${escapePath(kaleidoUiRoot)}\\/node_modules\\/(?:\\.pnpm\\/[^/]+\\/node_modules\\/)?${name}\\/.*`
     )
 );
-// @kaleidorg/wallet-engine's adapters/wdk barrel re-exports RgbLibWdkAdapter /
+// @kaleidoswap/wallet-engine's adapters/wdk barrel re-exports RgbLibWdkAdapter /
 // RgbLibWasmAdapter alongside the adapters this app actually registers
 // (Spark/Rln/Arkade — RGB goes over NWC to a remote node instead, see
 // services/nwc/NwcRgbAdapter.ts), so Metro still needs to resolve their
@@ -78,7 +78,7 @@ config.resolver.blockList = exclusionList([
 
 // Force all shared deps to resolve from rate's node_modules (single copy, correct platform entries)
 config.resolver.extraNodeModules = {
-  '@kaleidorg/wallet-engine': walletEngineRoot,
+  '@kaleidoswap/wallet-engine': walletEngineRoot,
   // Babel's transform-runtime rewrites helper calls (createClass, inherits, …) to
   // `require('@babel/runtime/helpers/*')` in EVERY transpiled file. The sibling
   // watchFolders (wallet-engine, kaleido-ui) don't carry their own @babel/runtime,
@@ -97,7 +97,7 @@ config.resolver.extraNodeModules = {
   '@arkade-os/sdk': path.resolve(__dirname, 'node_modules/@arkade-os/sdk'),
   '@scure/bip39': path.resolve(__dirname, 'node_modules/@scure/bip39'),
   '@scure/bip32': path.resolve(__dirname, 'node_modules/@scure/bip32'),
-  // Unused optional peers of @kaleidorg/wallet-engine's adapters/wdk barrel —
+  // Unused optional peers of @kaleidoswap/wallet-engine's adapters/wdk barrel —
   // this app only registers Spark/Rln/Arkade (RGB goes over NWC to a
   // remote node instead — see services/nwc/NwcRgbAdapter.ts), but Metro
   // still needs to resolve every export the barrel re-exports, including
@@ -109,35 +109,39 @@ config.resolver.extraNodeModules = {
   '@utexo/rgb-lib-wasm': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
   // Liquid isn't part of the app (its native lwk library dominated the APK size), but
   // the barrel's LiquidWdkAdapter still has a dynamic import() of its WDK module.
-  '@kaleidorg/wdk-wallet-liquid': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
+  '@kaleidoswap/wdk-wallet-liquid': path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js'),
 };
 
-// @kaleidorg/swap-sdk: the ROOT entry is a Rust->wasm package (Boltz swaps), and
+// kaleidoswap (the swap SDK): the ROOT entry is a Rust->wasm package (Boltz swaps), and
 // wasm is exactly what the mobile build avoids, so it goes to the empty stub —
 // Metro bundles a single file and doesn't tree-shake wallet-engine's barrels, so
-// it still has to resolve. The '@kaleidorg/swap-sdk/arkade' subpath is pure JS
+// it still has to resolve. The 'kaleidoswap/arkade' subpath is pure JS
 // (the Arkade Intents venue over @arkade-os/swap) and is used by KaleidoPay's
 // Arkade -> Lightning swaps (services/kaleidoPay/arkadeIntents.ts), so it resolves
 // normally. A subpath can't go through extraNodeModules (that maps a package root
 // and then appends the remainder), hence resolveRequest.
 const swapSdkStub = path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js');
-// Resolve Arkade Intents imports from the app root so wallets, contracts and
-// transactions share the same SDK class identities. The legacy WDK backend
-// keeps its own SDK copy because it targets a different API version.
+// Resolve Arkade SDK imports from the app root so wallets, contracts and
+// transactions share the same SDK class identities.
 const appOrigin = path.join(__dirname, 'package.json');
 const arkadeSdkRequest = /^@arkade-os\/sdk(\/.*)?$/;
-const keepsOwnArkadeSdk = /[\\/]node_modules[\\/]@arkade-os[\\/]wdk[\\/]/;
+// Packages that ship both an ESM and a CJS build. Metro picks the `import` or
+// `require` export condition per call site, so ESM importers and require() callers
+// would each pull their own copy (two sets of classes, ~2.4 MB extra). Resolve them
+// as `require` from everywhere so one build ships.
+const dualBuildPackage = /^(@arkade-os\/(sdk|swap)|@buildonspark\/spark-sdk|nostr-tools)(\/.*)?$/;
 const previousResolveRequest = config.resolver.resolveRequest;
 const resolveNext = (context, moduleName, platform) =>
   previousResolveRequest
     ? previousResolveRequest(context, moduleName, platform)
     : context.resolveRequest(context, moduleName, platform);
 config.resolver.resolveRequest = (context, moduleName, platform) => {
-  if (moduleName === '@kaleidorg/swap-sdk'
-    || (moduleName.startsWith('@kaleidorg/swap-sdk/') && moduleName !== '@kaleidorg/swap-sdk/arkade')) {
+  if (dualBuildPackage.test(moduleName)) context = { ...context, isESMImport: false };
+  if (moduleName === 'kaleidoswap'
+    || (moduleName.startsWith('kaleidoswap/') && moduleName !== 'kaleidoswap/arkade')) {
     return { type: 'sourceFile', filePath: swapSdkStub };
   }
-  if (arkadeSdkRequest.test(moduleName) && !keepsOwnArkadeSdk.test(context.originModulePath)) {
+  if (arkadeSdkRequest.test(moduleName)) {
     return resolveNext({ ...context, originModulePath: appOrigin }, moduleName, platform);
   }
   const ub12 = /^@universal-bolt12\/(swap-market|universal-code)$/.exec(moduleName);

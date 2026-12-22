@@ -1,7 +1,7 @@
 import {
   assetDetailForItem, assetListUsdTotal, availableAssetFilters, buildAssetListItems, filterAssetItems, liteUsdHoldings, LITE_USD_KEY,
 } from './asset-list-model';
-import { LIQUID_USDT_ASSET_ID } from '@kaleidorg/wallet-engine';
+import { LIQUID_USDT_ASSET_ID } from '@kaleidoswap/wallet-engine';
 import { USDB_TOKEN_ADDRESS } from './flashnet';
 
 const token = (asset_id: string, ticker: string, protocol: string, baseUnits: number, precision = 6, name = ticker) =>

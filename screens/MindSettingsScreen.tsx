@@ -15,7 +15,7 @@ import { useQVAC } from '../hooks/useQVAC';
 import QVACSettingsSheet from '../components/QVACSettingsSheet';
 import { clearMindMemory, listMindMemory, removeMindMemory } from '../services/mindAgent';
 import { voiceDiagnosticReport } from '../services/voiceDiagnostics';
-import type { MemoryItem } from '@kaleidorg/mind';
+import type { MemoryItem } from '@kaleidoswap/mind';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 

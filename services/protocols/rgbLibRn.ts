@@ -4,7 +4,7 @@
  * The wallet engine's `RgbLibWdkAdapter` (protocol RGB_L1: BTC + RGB assets
  * on-chain, no Lightning) drives a WDK module, `@utexo/wdk-wallet-rgb`, which
  * needs a Node/Bare runtime. On the phone we hand the engine this module
- * instead (see ./wdk.ts, `registerWdkModule`): the same `WalletManagerRgb` /
+ * instead (see ./engine.ts, `registerWdkModule`): the same `WalletManagerRgb` /
  * account surface, backed by RGB-Tools' rgb-lib bindings through the app's own
  * Expo module, modules/kaleido-rgb (rgb-lib-kotlin on Android, rgb-lib-swift on iOS).
  *

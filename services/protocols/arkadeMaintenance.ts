@@ -3,6 +3,7 @@ import { arkadeBalance, ArkadeBalance } from './arkadeBalance';
 import { readDelegateReceipts, saveDelegateReceipts } from './arkadeJournal';
 import type { Wallet } from '@arkade-os/sdk';
 import { protocolManager } from './index';
+import { requireArkadeWallet } from './arkadeWallet';
 
 export type MaintenanceAction = 'renew' | 'recover' | 'delegate';
 export interface ArkadeHealth {
@@ -17,19 +18,17 @@ export interface ArkadeHealth {
 const acknowledged = new WeakMap<object, Set<string>>();
 const operations = new WeakMap<object, Promise<string>>();
 const expiry = (v: any): number | undefined => {
-  const value = v.expiresAt ? new Date(v.expiresAt).getTime() : v.virtualStatus?.batchExpiry;
+  const value = v.expiresAt ? new Date(v.expiresAt).getTime() : undefined;
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 };
+const coinState = (v: any) => v.isSwept ? 'swept' : v.isPreconfirmed ? 'preconfirmed' : 'settled';
 const id = (v: { txid: string; vout: number }) => `${v.txid}:${v.vout}`;
 const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-const unspent = (v: any) => {
-  const sdk = require('@arkade-os/sdk') as any;
-  return !v.isUnrolled && !v.isSpent && !(typeof sdk.hasTerminalSpend === 'function' && sdk.hasTerminalSpend(v));
-};
+const unspent = (v: any) => !v.isUnrolled && !(require('@arkade-os/sdk') as typeof import('@arkade-os/sdk')).isVtxoSpent(v);
 function connected() {
   const adapter: any = protocolManager.getAdapterIfAvailable('ARKADE');
   if (!adapter?.isConnected()) throw new Error('Connect Arkade to check your funds.');
-  return { adapter, wallet: adapter.rawWallet as Wallet };
+  return { adapter, wallet: requireArkadeWallet(adapter, 'Connect Arkade to check your funds.') };
 }
 async function delegateContext(wallet: Wallet) {
   const manager = await wallet.getDelegateManager();
@@ -65,7 +64,7 @@ async function collectHealth(): Promise<ArkadeHealth> {
     nextExpiry: expiries.length ? Math.min(...expiries) : undefined,
     enabled: adapter.delegationEnabled === true, endpoint: adapter.delegatorUrl,
     eligible: 0, verified: 0, persistent: adapter.storagePersistent === true,
-    coins: coins.map(v => ({ id: id(v), sats: v.value, state: (v as any).virtualStatus?.state ?? (v.isSwept ? 'swept' : v.isPreconfirmed ? 'preconfirmed' : 'settled'), expiry: expiry(v) })),
+    coins: coins.map(v => ({ id: id(v), sats: v.value, state: coinState(v), expiry: expiry(v) })),
   };
   if (health.enabled) {
     try {
