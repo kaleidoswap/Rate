@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { theme, motion } from '../theme';
+import { motion } from '../theme';
+import { useAppTheme } from '../theme/ThemeProvider';
+import { useSafeAppLanguage } from '../localization/useSafeAppLanguage';
 import { Card } from './Card';
 import { AssetIcon } from './AssetIcon';
 import { NetworkIcon } from './NetworkIcon';
@@ -46,7 +48,13 @@ function groupThousands(amount: string): string {
 export { formatUsd };
 
 /** One asset: what it is on the left, how much (and what it's worth) on the right. */
-const AssetRow: React.FC<{ asset: NiaAsset; index: number; last: boolean; onPress: () => void }> = ({ asset, index, last, onPress }) => {
+const AssetRow: React.FC<{
+    asset: NiaAsset;
+    index: number;
+    last: boolean;
+    onPress: () => void;
+    styles: ReturnType<typeof createStyles>;
+}> = ({ asset, index, last, onPress, styles }) => {
     const baseUnits = getAssetBaseUnitBalance(asset.balance);
     const amount = groupThousands(formatAssetAmount(baseUnits, asset.precision));
     const unit = asset.unit ?? asset.ticker;
@@ -82,7 +90,6 @@ const AssetRow: React.FC<{ asset: NiaAsset; index: number; last: boolean; onPres
                     </AmountText>
                     {fiat && <AmountText style={styles.fiat} numberOfLines={1}>≈ {fiat}</AmountText>}
                 </View>
-                <Ionicons name="chevron-forward" size={16} color={theme.colors.text.tertiary} />
             </PressableScale>
         </Animated.View>
     );
@@ -93,10 +100,13 @@ export const AssetList: React.FC<AssetListProps> = ({
     onViewAll,
     onAssetPress,
 }) => {
+    const theme = useAppTheme();
+    const { t } = useSafeAppLanguage();
+    const styles = useMemo(() => createStyles(theme), [theme]);
     const shown = assets.slice(0, VISIBLE);
     return (
         <View style={styles.section}>
-            <SectionHeader title="Assets" eyebrow actionLabel="View All" onAction={onViewAll} />
+            <SectionHeader title={t('Assets')} eyebrow actionLabel={t('View All')} onAction={onViewAll} />
 
             {assets.length === 0 ? (
                 <Card style={styles.emptyCard}>
@@ -104,7 +114,7 @@ export const AssetList: React.FC<AssetListProps> = ({
                         <View style={styles.emptyIcon}>
                             <Ionicons name="layers-outline" size={28} color={theme.colors.text.tertiary} />
                         </View>
-                        <Text style={styles.emptyTitle}>No assets yet</Text>
+                        <Text style={styles.emptyTitle}>{t('No assets yet')}</Text>
                         <Text style={styles.emptyDescription}>
                             Your tokens and assets will appear here
                         </Text>
@@ -114,7 +124,7 @@ export const AssetList: React.FC<AssetListProps> = ({
                 <View style={styles.group}>
                     {shown.map((asset, i) => (
                         <AssetRow key={asset.asset_id} asset={asset} index={i} last={i === shown.length - 1}
-                            onPress={() => onAssetPress(asset)} />
+                            styles={styles} onPress={() => onAssetPress(asset)} />
                     ))}
                 </View>
             )}
@@ -122,7 +132,7 @@ export const AssetList: React.FC<AssetListProps> = ({
     );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
     section: {
         marginTop: theme.spacing[6],
         paddingHorizontal: theme.spacing[4],

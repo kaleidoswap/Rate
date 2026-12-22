@@ -176,6 +176,9 @@ const italian: Record<string, string> = {
   'Cross-layer BTC & RGB swaps via Maker v2': 'Swap BTC e RGB tra layer via Maker v2',
   Assets: 'Asset', Collectibles: 'Collezionabili', Simple: 'Semplice',
   'How much detail the app shows': 'Quanto dettaglio mostra l’app', About: 'Informazioni',
+  Receive: 'Ricevi', Send: 'Invia', Swap: 'Scambia', Details: 'Dettagli', 'Hide details': 'Nascondi dettagli',
+  'View All': 'Vedi tutti', 'No assets yet': 'Nessun asset ancora', Done: 'Fatto', 'Share receipt': 'Condividi ricevuta',
+  'Hide balances': 'Nascondi saldi', 'Show balances': 'Mostra saldi',
 };
 export function translate(language: AppLanguage, text: string): string {
   if (language === 'en') return text;

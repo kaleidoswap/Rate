@@ -919,17 +919,38 @@ export default function SwapScreen({ navigation, route }: Props) {
         <View style={styles.swapInputHeader}>
           <Text style={styles.swapLabel}>You Pay</Text>
           {swapState.fromAsset && (
-            <TouchableOpacity
-              style={styles.maxButton}
-              onPress={() => {
-                if (assetByTicker(swapState.fromAsset)) dispatch(setFromAmount(maxSendable().toString()));
-              }}
-            >
-              <Text style={styles.maxButtonText}>MAX</Text>
-              <Text style={styles.balanceText}>
-                {formatDisplayAmount(assetByTicker(swapState.fromAsset)?.balance || 0, swapState.fromAsset)} {unitLabelFor(swapState.fromAsset)}
-              </Text>
-            </TouchableOpacity>
+            <View style={styles.presetRow}>
+              {([
+                { label: '25%', fraction: 0.25 },
+                { label: '50%', fraction: 0.5 },
+                { label: 'MAX', fraction: 1 },
+              ] as const).map((preset) => (
+                <TouchableOpacity
+                  key={preset.label}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Set swap amount to ${preset.label}`}
+                  style={styles.presetPill}
+                  onPress={() => {
+                    const fromMeta = assetByTicker(swapState.fromAsset);
+                    if (!fromMeta) return;
+                    feedback.select?.();
+                    const max = maxSendable();
+                    if (preset.fraction === 1) {
+                      dispatch(setFromAmount(max.toString()));
+                      return;
+                    }
+                    if (max <= 0) return;
+                    const precision = isBtcTicker(swapState.fromAsset) && bitcoinUnit === 'sats'
+                      ? 0
+                      : Math.min(fromMeta.precision ?? 6, 6);
+                    const next = Number((max * preset.fraction).toFixed(precision));
+                    dispatch(setFromAmount(String(next)));
+                  }}
+                >
+                  <Text style={styles.presetPillText}>{preset.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           )}
         </View>
 
@@ -963,6 +984,11 @@ export default function SwapScreen({ navigation, route }: Props) {
           />
           {renderTokenButton('from')}
         </View>
+        {swapState.fromAsset && (
+          <Text style={styles.balanceFooter}>
+            Available: {formatDisplayAmount(assetByTicker(swapState.fromAsset)?.balance || 0, swapState.fromAsset)} {unitLabelFor(swapState.fromAsset)}
+          </Text>
+        )}
       </View>
 
       {/* Direction flip — a card-colored circle sitting in the seam between the
@@ -1539,6 +1565,34 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     fontSize: theme.typography.fontSize.sm,
     fontWeight: '500',
     color: theme.colors.text.secondary,
+  },
+
+  presetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[1.5],
+  },
+
+  presetPill: {
+    paddingHorizontal: theme.spacing[2.5],
+    paddingVertical: theme.spacing[1],
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.surface.secondary,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border.medium,
+  },
+
+  presetPillText: {
+    fontSize: theme.typography.fontSize.xs,
+    fontWeight: '600',
+    color: theme.colors.primary[500],
+  },
+
+  balanceFooter: {
+    marginTop: theme.spacing[2],
+    fontSize: theme.typography.fontSize.xs,
+    color: theme.colors.text.tertiary,
+    textAlign: 'right',
   },
 
   maxButton: {

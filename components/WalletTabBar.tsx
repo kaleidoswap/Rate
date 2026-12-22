@@ -33,7 +33,7 @@ export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarPro
         }}
         style={tabStyles.item}
       >
-        <View style={tabStyles.iconWrap}>
+        <View style={[tabStyles.iconWrap, focused && { backgroundColor: theme.colors.primary[500] + '1C' }]}>
           {options.tabBarIcon?.({ focused, color, size: 22 })}
           {!!badge && (
             <View style={tabStyles.badge}>
@@ -81,13 +81,16 @@ const tabStyles = StyleSheet.create({
     paddingTop: theme.spacing[1.5], paddingHorizontal: theme.spacing[2],
   },
   item: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  iconWrap: { position: 'relative', alignItems: 'center', justifyContent: 'center' },
+  iconWrap: {
+    position: 'relative', alignItems: 'center', justifyContent: 'center',
+    minWidth: 48, height: 30, borderRadius: theme.borderRadius.full,
+  },
   badge: {
-    position: 'absolute', top: -5, right: -14,
+    position: 'absolute', top: -4, right: 0,
     minWidth: 17, height: 17, paddingHorizontal: 4, borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.error[500], alignItems: 'center', justifyContent: 'center',
   },
   badgeText: { color: theme.colors.text.inverse, fontSize: theme.typography.fontSize.xs, fontWeight: theme.typography.fontWeight.bold },
   label: { fontSize: theme.typography.fontSize.xs, fontWeight: theme.typography.fontWeight.semibold },
-  scan: { width: 44, height: 32, borderRadius: theme.borderRadius.lg, alignItems: 'center', justifyContent: 'center' },
+  scan: { width: 48, height: 32, borderRadius: theme.borderRadius.full, alignItems: 'center', justifyContent: 'center' },
 });

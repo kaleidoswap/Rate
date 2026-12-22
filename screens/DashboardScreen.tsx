@@ -35,7 +35,9 @@ import { setProtocolAssets, setRgbAssets } from '../store/slices/assetsSlice';
 import { loadNostrProfile } from '../store/slices/nostrSlice';
 import {
   selectDisclosureLevel,
+  setHideBalances,
 } from '../store/slices/settingsSlice';
+import { feedback } from '../utils/feedback';
 import { policyFor } from '@kaleidorg/wallet-engine';
 
 import { useAppTheme } from '../theme/ThemeProvider';
@@ -1036,6 +1038,10 @@ export default function DashboardScreen({ navigation }: Props) {
             formatSatoshis={formatSatoshis}
             formatUSD={formatUSD}
             hideAmounts={denominatedTotal.hidden}
+            onTogglePrivacy={() => {
+              feedback.select();
+              dispatch(setHideBalances(!denominatedTotal.hidden));
+            }}
             primaryText={denominatedTotal.primary}
             primaryUnitLabel={denominatedTotal.unitLabel}
             secondaryText={denominatedTotal.secondary}

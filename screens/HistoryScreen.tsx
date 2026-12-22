@@ -23,7 +23,8 @@ import { MainHeader } from '../components/MainHeader';
 import { Sheet } from '../components/Sheet';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
-import { theme } from '../theme';
+import { Skeleton } from '../components/Skeleton';
+import { useAppTheme } from '../theme/ThemeProvider';
 import {
     ACTIVITY_NETWORK_LABEL,
     LAYER_LABEL,
@@ -77,7 +78,7 @@ const typeLabel = activityTypeLabel;
 // sourced from the shared kaleido-ui tokens, so the chips stay contrast-safe
 // and match the web. Layers without a network token fall back to the neutral
 // surface chip.
-function layerChipColors(layer: ActivityLayer): { bg: string; text: string } {
+function layerChipColors(layer: ActivityLayer, theme: ReturnType<typeof useAppTheme>): { bg: string; text: string } {
     switch (layer) {
         case 'L1':
             return { bg: theme.colors.networkChip.bitcoin, text: theme.colors.networkText.bitcoin };
@@ -112,6 +113,8 @@ function sectionTitle(ts?: number): string {
 }
 
 export default function HistoryScreen({ previewItems, previewPeriod }: { previewItems?: ActivityItem[]; previewPeriod?: ActivityPeriod } = {}) {
+    const theme = useAppTheme();
+    const styles = useMemo(() => createStyles(theme), [theme]);
     const demo = __DEV__ ? previewItems : undefined;
     const [period, setPeriod] = useState<ActivityPeriod>('all');
     useEffect(() => { if (demo) setPeriod(previewPeriod ?? 'all'); }, [demo, previewPeriod]);
@@ -256,7 +259,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
         const v = activityIcon(item.type);
         const vColor = activityToneColor(v.tone, theme);
         const st = statusVisual[item.status];
-        const chip = layerChipColors(item.layer);
+        const chip = layerChipColors(item.layer, theme);
         const hasAmount = item.amount !== '';
         const fiat = hasAmount && item.rawSats != null && usdRate ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
         return (
@@ -301,10 +304,12 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                                 </Text>
                             )}
                         </View>
-                        <View style={styles.statusRow}>
-                            <View style={[styles.statusDot, { backgroundColor: st.color }]} />
-                            <Text style={[styles.statusText, { color: st.color }]}>{st.label}</Text>
-                        </View>
+                        {item.status !== 'confirmed' && (
+                            <View style={styles.statusRow}>
+                                <View style={[styles.statusDot, { backgroundColor: st.color }]} />
+                                <Text style={[styles.statusText, { color: st.color }]}>{st.label}</Text>
+                            </View>
+                        )}
                     </View>
                 </View>
             </TouchableOpacity>
@@ -378,9 +383,20 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.primary[500]} />
                     }
                     ListEmptyComponent={loadingFirst ? (
-                        <View style={styles.loadingWrap}>
-                            <ActivityIndicator color={theme.colors.primary[500]} />
-                            <Text style={styles.loadingText}>Loading activity…</Text>
+                        <View style={{ gap: theme.spacing[2], paddingTop: theme.spacing[2] }}>
+                            {[0, 1, 2, 3].map((idx) => (
+                                <View key={idx} style={styles.row}>
+                                    <Skeleton width={44} height={44} radius={22} style={{ marginRight: theme.spacing[3] }} />
+                                    <View style={{ flex: 1, gap: theme.spacing[1.5] }}>
+                                        <Skeleton width="55%" height={14} radius={6} />
+                                        <Skeleton width="35%" height={11} radius={5} />
+                                    </View>
+                                    <View style={{ alignItems: 'flex-end', gap: theme.spacing[1.5] }}>
+                                        <Skeleton width={76} height={14} radius={6} />
+                                        <Skeleton width={48} height={11} radius={5} />
+                                    </View>
+                                </View>
+                            ))}
                         </View>
                     ) : (
                         <EmptyState
@@ -398,7 +414,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
     );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: theme.colors.background.secondary,

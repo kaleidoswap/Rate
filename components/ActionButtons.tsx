@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeProvider';
+import { useSafeAppLanguage } from '../localization/useSafeAppLanguage';
 import { feedback } from '../utils/feedback';
 import { PressableScale } from './PressableScale';
 
@@ -25,26 +26,27 @@ const ACTION_ITEMS: Array<{
     { key: 'swap', label: 'Swap', icon: 'swap-horizontal', tone: 'swap', action: 'onSwap' },
 ];
 
-// Keep the primary receive action prominent; secondary actions stay quiet.
+// Primary Receive CTA stands out; Send & Swap share one coherent elevated surface.
 function tileStyle(theme: ReturnType<typeof useAppTheme>, tone: Tone): { backgroundColor: string; glyph: string; border?: string } {
-    switch (tone) {
-        case 'receive':
-            return { backgroundColor: theme.colors.primary[500], glyph: theme.colors.text.inverse };
-        case 'send':
-            return { backgroundColor: theme.colors.primary[50]!, glyph: theme.colors.primary[500], border: theme.colors.primary[100]! };
-        case 'swap':
-        default:
-            return { backgroundColor: theme.colors.surface.tertiary, glyph: theme.colors.text.primary };
+    if (tone === 'receive') {
+        return { backgroundColor: theme.colors.primary[500], glyph: theme.colors.text.inverse };
     }
+    return {
+        backgroundColor: theme.colors.surface.elevated,
+        glyph: theme.colors.text.primary,
+        border: theme.colors.border.medium,
+    };
 }
 
 export const ActionButtons: React.FC<ActionButtonsProps> = (props) => {
     const theme = useAppTheme();
+    const { t } = useSafeAppLanguage();
     const styles = useMemo(() => createStyles(theme), [theme]);
     return (
         <View style={styles.actionButtons}>
             {ACTION_ITEMS.map(item => {
-                const t = tileStyle(theme, item.tone);
+                const tile = tileStyle(theme, item.tone);
+                const label = t(item.label);
                 return (
                     <PressableScale
                         key={item.key}
@@ -54,18 +56,18 @@ export const ActionButtons: React.FC<ActionButtonsProps> = (props) => {
                             props[item.action]?.();
                         }}
                         accessibilityRole="button"
-                        accessibilityLabel={item.label}
+                        accessibilityLabel={label}
                     >
                         <View
                             style={[
                                 styles.actionButtonTile,
-                                { backgroundColor: t.backgroundColor },
-                                t.border ? { borderWidth: 1, borderColor: t.border } : null,
+                                { backgroundColor: tile.backgroundColor },
+                                tile.border ? { borderWidth: StyleSheet.hairlineWidth, borderColor: tile.border } : null,
                             ]}
                         >
-                            <Ionicons name={item.icon} size={22} color={t.glyph} />
+                            <Ionicons name={item.icon} size={22} color={tile.glyph} />
                         </View>
-                        <Text style={styles.actionButtonText}>{item.label}</Text>
+                        <Text style={styles.actionButtonText}>{label}</Text>
                     </PressableScale>
                 );
             })}
@@ -85,9 +87,9 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
         gap: theme.spacing[1.5],
     },
     actionButtonTile: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
+        width: 50,
+        height: 50,
+        borderRadius: theme.borderRadius.xl,
         justifyContent: 'center',
         alignItems: 'center',
     },

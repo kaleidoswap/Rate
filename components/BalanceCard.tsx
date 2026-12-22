@@ -1,6 +1,7 @@
 import { useAppTheme } from '../theme/ThemeProvider';
+import { useSafeAppLanguage } from '../localization/useSafeAppLanguage';
 import { AllocationBar } from './AllocationBar';
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated, AccessibilityInfo, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { theme, protocolColor } from '../theme';
@@ -19,6 +20,7 @@ interface BalanceCardProps {
     totalBalance: number;
     holdingBalance?: boolean;
     hideAmounts?: boolean;
+    onTogglePrivacy?: () => void;
     pendingBtc?: number;
     availableBtc?: number;
     stale?: boolean;
@@ -80,6 +82,7 @@ const PROTOCOL_DISPLAY: Array<{ key: string; label: string; color: string }> = [
 export const BalanceCard: React.FC<BalanceCardProps> = ({
     totalBalance,
     hideAmounts = false,
+    onTogglePrivacy,
     pendingBtc = 0,
     availableBtc,
     stale = false,
@@ -107,7 +110,8 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     footer,
 }) => {
     const theme = useAppTheme();
-    const styles = makeStyles(theme);
+    const { t } = useSafeAppLanguage();
+    const styles = useMemo(() => makeStyles(theme), [theme]);
     const [slow, setSlow] = useState(false);
     const syncing = !!(updating || loading || refreshing || pendingAccounts.length);
     useEffect(() => {
@@ -216,6 +220,21 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                 "Details" text toggle under the balance. */}
             <View style={styles.cardHeader}>
                 <View style={styles.topControls}>
+                    {onTogglePrivacy && (
+                        <TouchableOpacity
+                            style={styles.controlButton}
+                            accessibilityRole="button"
+                            onPress={onTogglePrivacy}
+                            accessibilityLabel={hideAmounts ? t('Show balances') : t('Hide balances')}
+                            hitSlop={CONTROL_HIT_SLOP}
+                        >
+                            <Ionicons
+                                name={hideAmounts ? 'eye-off-outline' : 'eye-outline'}
+                                size={16}
+                                color={hideAmounts ? theme.colors.primary[500] : theme.colors.text.secondary}
+                            />
+                        </TouchableOpacity>
+                    )}
                     <TouchableOpacity
                         style={styles.controlButton}
                         accessibilityRole="button"
@@ -278,7 +297,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                         accessibilityState={{ expanded: showBreakdown }}
                         accessibilityLabel={showBreakdown ? 'Hide network balances' : 'Show network balances'}
                     >
-                        <Text style={styles.detailsToggleText}>{showBreakdown ? 'Hide details' : 'Details'}</Text>
+                        <Text style={styles.detailsToggleText}>{showBreakdown ? t('Hide details') : t('Details')}</Text>
                         <Ionicons
                             name={showBreakdown ? 'chevron-up' : 'chevron-down'}
                             size={12}
@@ -446,14 +465,18 @@ const makeStyles = (theme: typeof import('../theme').theme) => StyleSheet.create
     detailsToggle: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 2,
+        gap: 4,
         alignSelf: 'center',
-        marginTop: theme.spacing[2],
-        minHeight: 32,
-        paddingHorizontal: theme.spacing[2],
+        marginTop: theme.spacing[2.5],
+        minHeight: 28,
+        paddingHorizontal: theme.spacing[3],
+        borderRadius: theme.borderRadius.full,
+        backgroundColor: theme.colors.surface.secondary,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: theme.colors.border.light,
     },
     detailsToggleText: {
-        color: theme.colors.primary[500],
+        color: theme.colors.text.primary,
         fontSize: theme.typography.fontSize.xs,
         fontWeight: '600',
     },

@@ -123,6 +123,9 @@ const spanish: Record<string, string> = {
   'Cross-layer BTC & RGB swaps via Maker v2': 'Swaps BTC y RGB entre capas vía Maker v2',
   Assets: 'Activos', Collectibles: 'Coleccionables', Simple: 'Simple',
   'How much detail the app shows': 'Cuánto detalle muestra la app', About: 'Acerca de',
+  Receive: 'Recibir', Send: 'Enviar', Swap: 'Cambiar', Details: 'Detalles', 'Hide details': 'Ocultar detalles',
+  'View All': 'Ver todo', 'No assets yet': 'Aún no hay activos', Done: 'Listo', 'Share receipt': 'Compartir recibo',
+  'Hide balances': 'Ocultar saldos', 'Show balances': 'Mostrar saldos',
 };
 
 const french: Record<string, string> = {
@@ -248,6 +251,9 @@ const french: Record<string, string> = {
   'Cross-layer BTC & RGB swaps via Maker v2': 'Swaps BTC & RGB inter-couches via Maker v2',
   Assets: 'Actifs', Collectibles: 'Collections', Simple: 'Simple',
   'How much detail the app shows': 'Niveau de détail affiché par l’app', About: 'À propos',
+  Receive: 'Recevoir', Send: 'Envoyer', Swap: 'Échanger', Details: 'Détails', 'Hide details': 'Masquer les détails',
+  'View All': 'Tout voir', 'No assets yet': 'Aucun actif pour l’instant', Done: 'Terminé', 'Share receipt': 'Partager le reçu',
+  'Hide balances': 'Masquer les soldes', 'Show balances': 'Afficher les soldes',
 };
 
 const german: Record<string, string> = {
@@ -373,6 +379,9 @@ const german: Record<string, string> = {
   'Cross-layer BTC & RGB swaps via Maker v2': 'Layer-übergreifende BTC- & RGB-Swaps über Maker v2',
   Assets: 'Assets', Collectibles: 'Sammlerstücke', Simple: 'Einfach',
   'How much detail the app shows': 'Wie viele Details die App anzeigt', About: 'Über',
+  Receive: 'Empfangen', Send: 'Senden', Swap: 'Tauschen', Details: 'Details', 'Hide details': 'Details ausblenden',
+  'View All': 'Alle anzeigen', 'No assets yet': 'Noch keine Assets', Done: 'Fertig', 'Share receipt': 'Beleg teilen',
+  'Hide balances': 'Guthaben ausblenden', 'Show balances': 'Guthaben anzeigen',
 };
 
 const portuguese: Record<string, string> = {
@@ -498,6 +507,9 @@ const portuguese: Record<string, string> = {
   'Cross-layer BTC & RGB swaps via Maker v2': 'Swaps BTC e RGB entre camadas via Maker v2',
   Assets: 'Ativos', Collectibles: 'Colecionáveis', Simple: 'Simples',
   'How much detail the app shows': 'Quanto detalhe o app mostra', About: 'Sobre',
+  Receive: 'Receber', Send: 'Enviar', Swap: 'Trocar', Details: 'Detalhes', 'Hide details': 'Ocultar detalhes',
+  'View All': 'Ver tudo', 'No assets yet': 'Nenhum ativo ainda', Done: 'Concluído', 'Share receipt': 'Compartilhar recibo',
+  'Hide balances': 'Ocultar saldos', 'Show balances': 'Mostrar saldos',
 };
 
 const japanese: Record<string, string> = {
@@ -623,6 +635,9 @@ const japanese: Record<string, string> = {
   'Cross-layer BTC & RGB swaps via Maker v2': 'Maker v2によるクロスレイヤーBTC・RGBスワップ',
   Assets: 'アセット', Collectibles: 'コレクティブル', Simple: 'シンプル',
   'How much detail the app shows': 'アプリに表示する情報量', About: 'このアプリについて',
+  Receive: '受取', Send: '送金', Swap: 'スワップ', Details: '詳細', 'Hide details': '詳細を隠す',
+  'View All': 'すべて表示', 'No assets yet': 'アセットはまだありません', Done: '完了', 'Share receipt': 'レシートを共有',
+  'Hide balances': '残高を隠す', 'Show balances': '残高を表示',
 };
 
 const korean: Record<string, string> = {
@@ -748,6 +763,9 @@ const korean: Record<string, string> = {
   'Cross-layer BTC & RGB swaps via Maker v2': 'Maker v2를 통한 크로스 레이어 BTC 및 RGB 스왑',
   Assets: '자산', Collectibles: '수집품', Simple: '간편',
   'How much detail the app shows': '앱에 표시되는 정보 수준', About: '정보',
+  Receive: '받기', Send: '보내기', Swap: '스왑', Details: '세부정보', 'Hide details': '세부정보 숨기기',
+  'View All': '모두 보기', 'No assets yet': '아직 자산이 없습니다', Done: '완료', 'Share receipt': '영수증 공유',
+  'Hide balances': '잔액 숨기기', 'Show balances': '잔액 표시',
 };
 
 const chinese: Record<string, string> = {
@@ -873,6 +891,9 @@ const chinese: Record<string, string> = {
   'Cross-layer BTC & RGB swaps via Maker v2': '通过 Maker v2 进行跨层 BTC 与 RGB 兑换',
   Assets: '资产', Collectibles: '藏品', Simple: '简洁',
   'How much detail the app shows': '应用显示的详细程度', About: '关于',
+  Receive: '接收', Send: '发送', Swap: '兑换', Details: '详情', 'Hide details': '隐藏详情',
+  'View All': '查看全部', 'No assets yet': '暂无资产', Done: '完成', 'Share receipt': '分享收据',
+  'Hide balances': '隐藏余额', 'Show balances': '显示余额',
 };
 
 export const extraLocales: Record<ExtraAppLanguage, Record<string, string>> = {
