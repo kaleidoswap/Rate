@@ -130,6 +130,7 @@ config.resolver.extraNodeModules = {
 // normally. A subpath can't go through extraNodeModules (that maps a package root
 // and then appends the remainder), hence resolveRequest.
 const swapSdkStub = path.resolve(__dirname, 'metro-stubs/unavailable-wdk-module.js');
+const wsStub = path.resolve(__dirname, 'metro-stubs/ws.js');
 // Resolve Arkade SDK imports from the app root so wallets, contracts and
 // transactions share the same SDK class identities.
 const appOrigin = path.join(__dirname, 'package.json');
@@ -146,6 +147,9 @@ const resolveNext = (context, moduleName, platform) =>
     : context.resolveRequest(context, moduleName, platform);
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (dualBuildPackage.test(moduleName)) context = { ...context, isESMImport: false };
+  if (moduleName === 'ws') {
+    return { type: 'sourceFile', filePath: wsStub };
+  }
   if (moduleName === 'kaleidoswap'
     || (moduleName.startsWith('kaleidoswap/') && moduleName !== 'kaleidoswap/arkade')) {
     return { type: 'sourceFile', filePath: swapSdkStub };
