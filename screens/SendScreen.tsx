@@ -27,6 +27,7 @@ import { ProviderSheet } from '../components/payments/ProviderSheet';
 import { NetworkIcon } from '../components/NetworkIcon';
 import { AmountEditorModal } from '../components/AmountEditorModal';
 import PaymentSuccessOverlay from '../components/PaymentSuccessOverlay';
+import { FlowVisual } from '../components/FlowVisual';
 import { SendDestinationsHint } from '../components/payments/SendDestinationsHint';
 import { CrossChainSendPanel } from '../components/payments/CrossChainSendPanel';
 import { detectCrossChainAddress } from '../utils/crosschain';
@@ -106,6 +107,31 @@ export default function SendScreen({ navigation, route }: Props) {
     .slice(0, 8), [contacts]);
 
   const [input, setInput] = useState<string>(route.params?.prefilledAddress ?? route.params?.address ?? '');
+  const [clipboardHint, setClipboardHint] = useState<{ text: string; title: string; icon: string } | null>(null);
+  useEffect(() => {
+    const initial = route.params?.prefilledAddress ?? route.params?.address ?? '';
+    if (initial.trim()) return;
+    let active = true;
+    void Promise.resolve(Clipboard?.getString?.())
+      .then((raw) => {
+        if (!active || !raw) return;
+        const trimmed = raw.trim();
+        if (!trimmed || trimmed.length > 2048) return;
+        const decoded = decodeQuietly(trimmed);
+        if (decoded.target) {
+          const kind = decoded.target.kind;
+          const icon = ({ bolt11: 'lightning', lnurl: 'lightning', offer: 'lightning', bitcoin: 'onchain', spark: 'spark', ark: 'arkade', rgb: 'rgb' } as Record<string, string>)[kind] ?? 'spark';
+          setClipboardHint({ text: trimmed, title: KIND_LABEL[kind], icon });
+          return;
+        }
+        const cc = detectCrossChainAddress(unwrapCrossChainUri(trimmed));
+        if (cc) {
+          setClipboardHint({ text: trimmed, title: `${cc.family.toUpperCase()} address`, icon: cc.family === 'solana' ? 'solana' : 'ethereum' });
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [route.params?.prefilledAddress, route.params?.address]);
   const [contactName, setContactName] = useState<string | undefined>(route.params?.contactName);
   const [amountSat, setAmountSat] = useState<number | undefined>(undefined);
   const [assetAmount, setAssetAmount] = useState('');
@@ -611,6 +637,48 @@ export default function SendScreen({ navigation, route }: Props) {
   );
 
   const renderInput = () => <>
+    {!input.trim() && clipboardHint && (
+      <PressableScale
+        scaleTo={0.98}
+        accessibilityRole="button"
+        accessibilityLabel={`Use ${clipboardHint.title} from clipboard`}
+        onPress={() => {
+          feedback.select?.();
+          setInput(clipboardHint.text);
+          setContactName(undefined);
+          setClipboardHint(null);
+        }}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: t.spacing[3],
+          marginBottom: t.spacing[3],
+          padding: t.spacing[3],
+          borderRadius: t.borderRadius.lg,
+          backgroundColor: t.colors.surface.elevated,
+          borderWidth: 1,
+          borderColor: t.colors.primary[500] + '55',
+        }}
+      >
+        {iconChip(clipboardHint.icon, 34)}
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ ...small, color: t.colors.primary[500], fontWeight: '600' }}>
+            Clipboard · {clipboardHint.title}
+          </Text>
+          <Text style={{ ...small, color: t.colors.text.secondary, fontFamily: t.typography.fontFamily.mono }} numberOfLines={1}>
+            {clipboardHint.text}
+          </Text>
+        </View>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss clipboard suggestion"
+          hitSlop={8}
+          onPress={(e) => { e.stopPropagation?.(); setClipboardHint(null); }}
+        >
+          <Ionicons name="close" size={16} color={t.colors.text.tertiary} />
+        </TouchableOpacity>
+      </PressableScale>
+    )}
     {renderField()}
 
     {target ? (
@@ -771,7 +839,7 @@ export default function SendScreen({ navigation, route }: Props) {
       </View>}
       {offers.filter(o => o.unavailable).map(o => <Text key={o.id} accessibilityRole="alert" style={{ ...text, color: t.colors.warning[500] }}>{o.unavailable}</Text>)}
       {expired && <Text style={muted}>Refresh the transfer details before sending.</Text>}
-      {busy && <ActivityIndicator color={t.colors.primary[500]} />}
+      {busy && <FlowVisual kind="rgb" state="active" size={112} />}
       <Button title="Edit amount or invoice" variant="secondary" onPress={resetToInput} />
     </View>;
     const via = selected?.route.kind === 'swap';
@@ -862,7 +930,7 @@ export default function SendScreen({ navigation, route }: Props) {
         {!!previousTotal && previousTotal !== total && !busy && <Text accessibilityLiveRegion="polite" style={{ ...muted, textAlign: 'center' }}>Price updated · now {total}</Text>}
         {!busy && preview.plan.status === 'ready' && !offers.some(o => o.quote) && <Text style={{ ...muted, textAlign: 'center' }}>No way to pay this right now. Check your balances and connected accounts, then refresh.</Text>}
         {selected && !selected.executable && <Text style={{ ...muted, textAlign: 'center' }}>This account can quote but cannot pay yet.</Text>}
-        {busy && <ActivityIndicator color={t.colors.primary[500]} />}
+        {busy && <FlowVisual kind="rgb" state="active" size={112} />}
         {!busy && moreQuotes && <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[2] }}>
           <ActivityIndicator size="small" color={t.colors.text.tertiary} />
           <Text style={small}>Checking other ways to pay…</Text>
@@ -939,6 +1007,7 @@ export default function SendScreen({ navigation, route }: Props) {
         onSelectContact={c => { setShowContacts(false); const dest = c.lightning_address || c.node_pubkey; if (dest) { setInput(dest); setContactName(c.name); } }} />
       <PaymentSuccessOverlay
         visible={!!celebrateAttempt}
+        visual={target?.kind === 'rgb' || /rgb/i.test(`${celebrateAttempt?.accountName ?? ''} ${celebrateAttempt?.provider ?? ''}`) ? 'rgb' : 'spark'}
         title="Sent"
         amountLabel={celebrateAttempt?.recipient}
         subtitle={celebrateAttempt?.recipientName ? `to ${celebrateAttempt.recipientName}` : undefined}

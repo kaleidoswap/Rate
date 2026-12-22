@@ -321,15 +321,8 @@ export default function WalletSetupScreen({ navigation }: Props) {
     animateTransition('confirmBackup');
   };
 
-  const handleConfirmBackup = async () => {
+  const finalizeWalletCreation = async (fallbackStep: SetupStep) => {
     if (creatingRef.current || transitioning) return;
-    if (!backupConfirmed) {
-      Alert.alert(
-        'Backup Required', 
-        'The words do not match yet. Check your saved recovery phrase and try again.'
-      );
-      return;
-    }
 
     creatingRef.current = true;
     Keyboard.dismiss();
@@ -373,8 +366,24 @@ export default function WalletSetupScreen({ navigation }: Props) {
     } catch (error: any) {
       creatingRef.current = false;
       Alert.alert('Error', error.message || 'Failed to create wallet');
-      animateTransition('confirmBackup');
+      animateTransition(fallbackStep);
     }
+  };
+
+  const handleConfirmBackup = async () => {
+    if (creatingRef.current || transitioning) return;
+    if (!backupConfirmed) {
+      Alert.alert(
+        'Backup Required', 
+        'The words do not match yet. Check your saved recovery phrase and try again.'
+      );
+      return;
+    }
+    await finalizeWalletCreation('confirmBackup');
+  };
+
+  const handleBackUpLater = () => {
+    void finalizeWalletCreation('backup');
   };
 
   const renderStepIndicator = () => {
@@ -774,6 +783,17 @@ export default function WalletSetupScreen({ navigation }: Props) {
               disabled={transitioning || (step === 'confirmBackup' && !backupConfirmed)}
               style={styles.nextButton}
             />
+            {step === 'backup' && mode === 'lite' && (
+              <TouchableOpacity
+                style={styles.skipButton}
+                accessibilityRole="button"
+                accessibilityLabel="Back up recovery phrase later"
+                onPress={handleBackUpLater}
+                disabled={transitioning}
+              >
+                <Text style={styles.skipButtonText}>Back up later</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
 

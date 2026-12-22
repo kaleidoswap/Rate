@@ -12,8 +12,9 @@ interface ActionButtonsProps {
     onSwap: () => void;
 }
 
-type Tone = 'receive' | 'send' | 'swap';
+type Tone = 'receive' | 'swap' | 'send';
 
+// Order requested for Dashboard: Receive · Swap · Send.
 const ACTION_ITEMS: Array<{
     key: string;
     label: string;
@@ -22,19 +23,35 @@ const ACTION_ITEMS: Array<{
     action: keyof ActionButtonsProps;
 }> = [
     { key: 'receive', label: 'Receive', icon: 'arrow-down', tone: 'receive', action: 'onReceive' },
-    { key: 'send', label: 'Send', icon: 'arrow-up', tone: 'send', action: 'onSend' },
     { key: 'swap', label: 'Swap', icon: 'swap-horizontal', tone: 'swap', action: 'onSwap' },
+    { key: 'send', label: 'Send', icon: 'arrow-up', tone: 'send', action: 'onSend' },
 ];
 
-// Primary Receive CTA stands out; Send & Swap share one coherent elevated surface.
-function tileStyle(theme: ReturnType<typeof useAppTheme>, tone: Tone): { backgroundColor: string; glyph: string; border?: string } {
+function cardStyle(theme: ReturnType<typeof useAppTheme>, tone: Tone) {
     if (tone === 'receive') {
-        return { backgroundColor: theme.colors.primary[500], glyph: theme.colors.text.inverse };
+        return {
+            surface: theme.colors.primary[500],
+            border: theme.colors.primary[500],
+            badgeBg: theme.colors.text.inverse + '22',
+            glyph: theme.colors.text.inverse,
+            label: theme.colors.text.inverse,
+        };
+    }
+    if (tone === 'swap') {
+        return {
+            surface: theme.colors.surface.elevated,
+            border: theme.colors.border.medium,
+            badgeBg: theme.colors.primary[500] + '1F',
+            glyph: theme.colors.primary[500],
+            label: theme.colors.text.primary,
+        };
     }
     return {
-        backgroundColor: theme.colors.surface.elevated,
-        glyph: theme.colors.text.primary,
+        surface: theme.colors.surface.elevated,
         border: theme.colors.border.medium,
+        badgeBg: theme.colors.surface.tertiary,
+        glyph: theme.colors.text.primary,
+        label: theme.colors.text.primary,
     };
 }
 
@@ -45,12 +62,19 @@ export const ActionButtons: React.FC<ActionButtonsProps> = (props) => {
     return (
         <View style={styles.actionButtons}>
             {ACTION_ITEMS.map(item => {
-                const tile = tileStyle(theme, item.tone);
+                const style = cardStyle(theme, item.tone);
                 const label = t(item.label);
                 return (
                     <PressableScale
                         key={item.key}
-                        style={styles.actionButton}
+                        scaleTo={0.96}
+                        style={[
+                            styles.actionPill,
+                            {
+                                backgroundColor: style.surface,
+                                borderColor: style.border,
+                            },
+                        ]}
                         onPress={() => {
                             feedback.tap();
                             props[item.action]?.();
@@ -58,16 +82,12 @@ export const ActionButtons: React.FC<ActionButtonsProps> = (props) => {
                         accessibilityRole="button"
                         accessibilityLabel={label}
                     >
-                        <View
-                            style={[
-                                styles.actionButtonTile,
-                                { backgroundColor: tile.backgroundColor },
-                                tile.border ? { borderWidth: StyleSheet.hairlineWidth, borderColor: tile.border } : null,
-                            ]}
-                        >
-                            <Ionicons name={item.icon} size={22} color={tile.glyph} />
+                        <View style={[styles.iconBadge, { backgroundColor: style.badgeBg }]}>
+                            <Ionicons name={item.icon} size={18} color={style.glyph} />
                         </View>
-                        <Text style={styles.actionButtonText}>{label}</Text>
+                        <Text style={[styles.actionButtonText, { color: style.label }]} numberOfLines={1}>
+                            {label}
+                        </Text>
                     </PressableScale>
                 );
             })}
@@ -76,27 +96,31 @@ export const ActionButtons: React.FC<ActionButtonsProps> = (props) => {
 };
 
 const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
-    // Footer inside the BalanceCard — no own card chrome (the card provides it).
     actionButtons: {
         flexDirection: 'row',
-        justifyContent: 'space-around',
+        gap: theme.spacing[2.5],
     },
-    actionButton: {
-        alignItems: 'center',
+    actionPill: {
         flex: 1,
+        minHeight: 68,
+        borderRadius: theme.borderRadius.xl,
+        borderWidth: StyleSheet.hairlineWidth,
+        paddingVertical: theme.spacing[2.5],
+        paddingHorizontal: theme.spacing[2],
+        alignItems: 'center',
+        justifyContent: 'center',
         gap: theme.spacing[1.5],
     },
-    actionButtonTile: {
-        width: 50,
-        height: 50,
-        borderRadius: theme.borderRadius.xl,
-        justifyContent: 'center',
+    iconBadge: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
         alignItems: 'center',
+        justifyContent: 'center',
     },
     actionButtonText: {
         fontSize: theme.typography.fontSize.xs,
         fontWeight: theme.typography.fontWeight.semibold,
-        color: theme.colors.text.primary,
         letterSpacing: 0.2,
     },
 });
