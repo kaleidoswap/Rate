@@ -1,5 +1,6 @@
 package com.kaleidoswap.rgb
 
+import org.rgbtools.AssetBfa
 import org.rgbtools.AssetCfa
 import org.rgbtools.AssetIfa
 import org.rgbtools.AssetNia
@@ -11,6 +12,8 @@ import org.rgbtools.Balance
 import org.rgbtools.BitcoinNetwork
 import org.rgbtools.BlockTime
 import org.rgbtools.BtcBalance
+import org.rgbtools.Encryption
+import org.rgbtools.IndexerConfig
 import org.rgbtools.InvoiceData
 import org.rgbtools.Keys
 import org.rgbtools.Media
@@ -23,6 +26,7 @@ import org.rgbtools.RefreshFilter
 import org.rgbtools.RefreshTransferStatus
 import org.rgbtools.RefreshedTransfer
 import org.rgbtools.RgbLibException
+import org.rgbtools.RgbRejectListInfo
 import org.rgbtools.SyncKeychain
 import org.rgbtools.SyncOptions
 import org.rgbtools.SyncStrategy
@@ -73,6 +77,15 @@ class Args(private val map: Map<String, Any?>) {
 }
 
 object Mappers {
+  fun indexerConfig(url: String): IndexerConfig {
+    val lower = url.lowercase()
+    return if (lower.startsWith("ssl://") || lower.startsWith("tcp://")) {
+      IndexerConfig.Electrum(url)
+    } else {
+      IndexerConfig.Esplora(url)
+    }
+  }
+
   fun network(value: String): BitcoinNetwork =
     BitcoinNetwork.entries.firstOrNull { it.name == value } ?: throw InvalidArgument("Unknown bitcoin network: $value")
 
@@ -89,6 +102,8 @@ object Mappers {
     "FUNGIBLE" -> Assignment.Fungible(a.uLong("amount"))
     "NON_FUNGIBLE" -> Assignment.NonFungible
     "INFLATION_RIGHT" -> Assignment.InflationRight(a.uLong("amount"))
+    "LINK_RIGHT" -> Assignment.LinkRight
+    "MINT_RIGHT" -> Assignment.MintRight
     "ANY" -> Assignment.Any
     else -> throw InvalidArgument("Unknown assignment type: $type")
   }
@@ -98,6 +113,9 @@ object Mappers {
     witnessData = r.objOrNull("witnessData")?.let { WitnessData(it.uLong("amountSat"), it.uLongOrNull("blinding")) },
     assignment = assignment(r.obj("assignment")),
     transportEndpoints = r.strings("transportEndpoints"),
+    publicKey = r.stringOrNull("publicKey"),
+    encryption = Encryption.OPTIONAL,
+    expirationTimestamp = r.uLongOrNull("expirationTimestamp"),
   )
 
   fun refreshFilter(f: Args): RefreshFilter {
@@ -120,6 +138,8 @@ object Mappers {
     is Assignment.Fungible -> mapOf("type" to "FUNGIBLE", "amount" to a.amount.toDouble())
     is Assignment.NonFungible -> mapOf("type" to "NON_FUNGIBLE")
     is Assignment.InflationRight -> mapOf("type" to "INFLATION_RIGHT", "amount" to a.amount.toDouble())
+    is Assignment.LinkRight -> mapOf("type" to "LINK_RIGHT")
+    is Assignment.MintRight -> mapOf("type" to "MINT_RIGHT")
     is Assignment.Any -> mapOf("type" to "ANY")
   }
 
@@ -177,11 +197,24 @@ object Mappers {
     "balance" to toJs(a.balance), "media" to toJs(a.media), "token" to toJs(a.token),
   )
 
+  private fun rejectListUrl(info: RgbRejectListInfo?): String? = when (info) {
+    is RgbRejectListInfo.Url -> info.url
+    is RgbRejectListInfo.Evm -> info.contract.contractAddress
+    null -> null
+  }
+
   fun toJs(a: AssetIfa): Map<String, Any?> = mapOf(
     "assetId" to a.assetId, "ticker" to a.ticker, "name" to a.name, "details" to a.details,
     "precision" to a.precision.toInt(), "initialSupply" to a.initialSupply.toDouble(), "maxSupply" to a.maxSupply.toDouble(),
     "knownCirculatingSupply" to a.knownCirculatingSupply.toDouble(), "timestamp" to a.timestamp.toDouble(),
-    "addedAt" to a.addedAt.toDouble(), "balance" to toJs(a.balance), "media" to toJs(a.media), "rejectListUrl" to a.rejectListUrl,
+    "addedAt" to a.addedAt.toDouble(), "balance" to toJs(a.balance), "media" to toJs(a.media), "rejectListUrl" to rejectListUrl(a.rejectList),
+  )
+
+  fun toJs(a: AssetBfa): Map<String, Any?> = mapOf(
+    "assetId" to a.assetId, "ticker" to a.ticker, "name" to a.name, "details" to a.details,
+    "precision" to a.precision.toInt(), "knownCirculatingSupply" to a.knownCirculatingSupply.toDouble(),
+    "timestamp" to a.timestamp.toDouble(), "addedAt" to a.addedAt.toDouble(),
+    "balance" to toJs(a.balance), "media" to toJs(a.media), "rejectListUrl" to rejectListUrl(a.rejectList),
   )
 
   fun toJs(a: Assets): Map<String, Any?> = mapOf(
@@ -189,12 +222,13 @@ object Mappers {
     "uda" to a.uda?.map { toJs(it) },
     "cfa" to a.cfa?.map { toJs(it) },
     "ifa" to a.ifa?.map { toJs(it) },
+    "bfa" to a.bfa?.map { toJs(it) },
   )
 
   fun toJs(m: Metadata): Map<String, Any?> = mapOf(
     "assetSchema" to m.assetSchema.name, "initialSupply" to m.initialSupply.toDouble(), "maxSupply" to m.maxSupply.toDouble(),
     "knownCirculatingSupply" to m.knownCirculatingSupply.toDouble(), "timestamp" to m.timestamp.toDouble(), "name" to m.name,
-    "precision" to m.precision.toInt(), "ticker" to m.ticker, "details" to m.details, "token" to toJs(m.token), "rejectListUrl" to m.rejectListUrl,
+    "precision" to m.precision.toInt(), "ticker" to m.ticker, "details" to m.details, "token" to toJs(m.token), "rejectListUrl" to rejectListUrl(m.rejectList),
   )
 
   fun toJs(r: ReceiveData): Map<String, Any?> = mapOf(
@@ -225,7 +259,7 @@ object Mappers {
     "idx" to t.idx, "batchTransferIdx" to t.batchTransferIdx, "createdAt" to t.createdAt.toDouble(), "updatedAt" to t.updatedAt.toDouble(),
     "status" to t.status.name, "requestedAssignment" to t.requestedAssignment?.let { toJs(it) },
     "assignments" to t.assignments.map { toJs(it) }, "kind" to t.kind.name, "txid" to t.txid, "recipientId" to t.recipientId,
-    "receiveUtxo" to toJs(t.receiveUtxo), "changeUtxo" to toJs(t.changeUtxo), "expirationTimestamp" to t.expirationTimestamp?.toDouble(),
+    "receiveUtxo" to toJs(t.receiveUtxo), "changeUtxo" to toJs(t.changeUtxos.firstOrNull()), "changeUtxos" to t.changeUtxos.map { toJs(it) }, "expirationTimestamp" to t.expirationTimestamp?.toDouble(),
     "transportEndpoints" to t.transportEndpoints.map { mapOf("endpoint" to it.endpoint, "transportType" to it.transportType.name, "used" to it.used) },
     "invoiceString" to t.invoiceString, "consignmentPath" to t.consignmentPath, "psbtPath" to t.psbtPath,
   )

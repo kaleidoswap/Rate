@@ -5,16 +5,15 @@ small: new wallets use Bitcoin mainnet.
 
 ## What is in the beta
 
-- Bitcoin and Lightning on Spark, send, receive, scan, activity, Lightning address.
-- Swaps on Flashnet (BTC ↔ USDB) and the cross-chain bridge.
-- Everything else experimental is in **Settings → Labs**, off by default:
-  Arkade, Prismo, contacts and chat, places to pay, wallet connections (NWC),
-  the RGB Lightning node and Lightning channels.
+- **Spark (Bitcoin + Lightning)** and **RGB on this phone (`rgb-lib 0.3.0-beta.9`, RGB `0.11.2-rc.4`)** enabled by default on new wallets — matching the browser extension.
+- Send, receive, scan, activity, Lightning address, Swaps on Flashnet (BTC ↔ USDB) and the cross-chain bridge.
+- 4-slot bottom navigation (**Wallet · Scan · Activity · Settings**) with a 1-tap **Advanced mode** switch in Settings (layer status chips, horizontal layer filter pills, and quick account pills).
+- Experimental features in **Settings → Labs** (off by default):
+  **KaleidoSwap Maker v2 swaps** (Submarine & Reverse on Mutinynet/Signet), Arkade, Prismo, contacts and chat, places to pay, wallet connections (NWC), the RGB Lightning node and Lightning channels.
 
 ## Not in the beta
 
-- **KaleidoSwap maker swaps.** Swap shows Flashnet only.
-- **RGB on this phone, Bark and merchant offers.**
+- **Bark** (removed from mobile builds to keep native UniFFI clean alongside `rgb-lib 0.3.0-beta.9`) and **merchant offers**.
 
 ## Known issues
 

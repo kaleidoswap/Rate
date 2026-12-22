@@ -1,10 +1,9 @@
 // services/SecurityService.ts
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
-import CryptoJS from 'crypto-js';
 import { pbkdf2Async } from '@noble/hashes/pbkdf2';
 import { sha256 } from '@noble/hashes/sha2';
-import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes, randomBytes, utf8ToBytes } from '@noble/hashes/utils';
 
 const SECURITY_KEYS = {
   PIN_HASH: 'rate_wallet_pin_hash',
@@ -91,7 +90,7 @@ export class SecurityService {
       const hash = await derivePinHash(pin, hexToBytes(parts[2]), iterations);
       return { ok: constantTimeEqual(hash, parts[3]), needsRehash: iterations < PIN_HASH_ITERATIONS };
     }
-    const legacy = CryptoJS.SHA256(pin).toString();
+    const legacy = bytesToHex(sha256(utf8ToBytes(pin)));
     return { ok: constantTimeEqual(legacy, stored), needsRehash: true };
   }
 

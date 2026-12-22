@@ -27,7 +27,7 @@ export const NODE_BACKUP = {
   title: 'Not restored by your recovery phrase',
   message: 'Your recovery phrase doesn’t bring back anything on this node: not its bitcoin, RGB assets or Lightning channels. The node has its own keys, and only the node’s own backups protect them.',
   action: 'If you run the node, back it up where it runs. If someone else runs it, ask them how it’s backed up.',
-  contrast: 'RGB on this phone is different: it tries to back up to the cloud after every change. Check its status under RGB on this phone.',
+  contrast: 'The on-device RGB wallet backs up to the cloud after changes. Its backup status is in the RGB account settings when the phone wallet is connected.',
 } as const;
 
 const RgbNodeScreen: React.FC<Props> = ({ navigation }) => {

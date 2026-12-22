@@ -38,7 +38,7 @@ import {
 } from '../store/slices/settingsSlice';
 import { policyFor } from '@kaleidorg/wallet-engine';
 
-import { theme } from '../theme';
+import { useAppTheme } from '../theme/ThemeProvider';
 import {
   BalanceCard,
   ActionButtons,
@@ -47,6 +47,8 @@ import {
   MainHeader
 } from '../components';
 import { Sheet } from '../components/Sheet';
+import { NetworkFilterStrip, type NetworkFilterOption } from '../components/NetworkFilterStrip';
+import { NetworkStatusHeader, type NetworkStatusItem } from '../components/NetworkStatusHeader';
 import { RecentActivityWidget } from '../components/RecentActivityWidget';
 import { InsightCards } from '../components/mind/InsightCards';
 import { ProfileChip } from '../components/ProfileChip';
@@ -136,6 +138,8 @@ function anyAccountConnected(): boolean {
 }
 
 export default function DashboardScreen({ navigation }: Props) {
+  const theme = useAppTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const isScreenFocused = useIsFocused();
   const lspOn = useFeature('lsp');
   const activeWallet = useAppSelector(state => state.wallet.activeWallet);
@@ -884,6 +888,54 @@ export default function DashboardScreen({ navigation }: Props) {
     </Sheet>
   );
 
+  const [selectedLayerFilter, setSelectedLayerFilter] = useState<string>('all');
+
+  const layerStatusItems = useMemo<NetworkStatusItem[]>(() => {
+    const byProto = ((btcBalance as any)?.byProtocol ?? {}) as Record<string, { total?: number }>;
+    const layerIds = new Set<string>(Object.keys(byProto));
+    for (const token of tokens) {
+      if (token.protocol) layerIds.add(token.protocol);
+    }
+    const labels: Record<string, string> = {
+      SPARK: 'Spark',
+      RGB: 'RGB',
+      ARKADE: 'Arkade',
+      BARK: 'Bark',
+      LN: 'Lightning',
+    };
+    const offlineLower = new Set(offlineAccounts.map((a) => a.toLowerCase()));
+    return Array.from(layerIds)
+      .filter((id) => labels[id])
+      .map((id) => {
+        const label = labels[id];
+        const isOffline = offlineLower.has(label.toLowerCase()) || (id === 'RGB' && offlineAccounts.some((a) => a.toLowerCase().includes('rgb')));
+        const sats = byProto[id]?.total;
+        return {
+          id,
+          label,
+          networkIcon: id,
+          connected: !isOffline,
+          attention: isOffline
+            ? { tone: 'warning' as const, message: `${label} is offline. Pull to refresh or check Settings.` }
+            : undefined,
+          balanceLabel: typeof sats === 'number' && sats > 0 ? `${formatSatoshis(sats)} ${bitcoinUnit}` : undefined,
+        };
+      });
+  }, [btcBalance, tokens, offlineAccounts, formatSatoshis, bitcoinUnit]);
+
+  const layerFilterOptions = useMemo<NetworkFilterOption[]>(() => {
+    const concrete = layerStatusItems.map((item) => ({
+      id: item.id,
+      label: item.label,
+      networkIcon: item.networkIcon,
+    }));
+    return [{ id: 'all', label: 'All' }, ...concrete];
+  }, [layerStatusItems]);
+
+  const activeLayerFilter = layerFilterOptions.some((o) => o.id === selectedLayerFilter)
+    ? selectedLayerFilter
+    : 'all';
+
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
@@ -901,7 +953,14 @@ export default function DashboardScreen({ navigation }: Props) {
           />
         }
         showLogo={false}
-        showSettings
+        rightAction={
+          !isLite && !needsSetup && layerStatusItems.length > 0 ? (
+            <NetworkStatusHeader
+              items={layerStatusItems}
+              onOpenSettings={() => navigation.navigate('SettingsTab')}
+            />
+          ) : undefined
+        }
         elevated
       />
 
@@ -1003,23 +1062,39 @@ export default function DashboardScreen({ navigation }: Props) {
             : navigation.navigate('Activity'))}
         />
 
+        {!isLite && (
+          <NetworkFilterStrip
+            options={layerFilterOptions}
+            value={activeLayerFilter}
+            onChange={setSelectedLayerFilter}
+          />
+        )}
+
         <AssetList
           // BTC always leads the list; in lite mode hide USDt (it's folded into the
           // USD figure above) and strip the per-asset protocol badge (a network detail).
-          assets={[
-            btcListEntry,
-            // Lite folds every dollar stablecoin into one USD line.
-            ...(isLite && liteUsdDisplay > 0 ? [{
-              asset_id: LITE_USD_ID, ticker: 'USD', name: 'US Dollar', precision: 2,
-              balance: { spendable: Math.round(liteUsdDisplay * 100) },
-              fiatValue: liteUsdDisplay,
-            }] : []),
-            ...(isLite
-              ? liteOtherAssets.map((a) => ({ ...a, protocol: undefined, fiatValue: usdValueOf(a) }))
-              // The list mixes protocols (RGB, Spark tokens, Arkade): each row
-              // carries the account it is on for the badge.
-              : tokens.map((a) => ({ ...a, protocol: a.protocol as 'RGB' | 'SPARK' | 'ARKADE', fiatValue: usdValueOf(a) }))),
-          ]}
+          assets={(() => {
+            const allRows = [
+              btcListEntry,
+              // Lite folds every dollar stablecoin into one USD line.
+              ...(isLite && liteUsdDisplay > 0 ? [{
+                asset_id: LITE_USD_ID, ticker: 'USD', name: 'US Dollar', precision: 2,
+                balance: { spendable: Math.round(liteUsdDisplay * 100) },
+                fiatValue: liteUsdDisplay,
+              }] : []),
+              ...(isLite
+                ? liteOtherAssets.map((a) => ({ ...a, protocol: undefined, fiatValue: usdValueOf(a) }))
+                // The list mixes protocols (RGB, Spark tokens, Arkade): each row
+                // carries the account it is on for the badge.
+                : tokens.map((a) => ({ ...a, protocol: a.protocol as 'RGB' | 'SPARK' | 'ARKADE', fiatValue: usdValueOf(a) }))),
+            ];
+            if (isLite || activeLayerFilter === 'all') return allRows;
+            const byProto = ((btcBalance as any)?.byProtocol ?? {}) as Record<string, { total?: number }>;
+            return allRows.filter((row: any) => {
+              if (row.asset_id === 'BTC') return (byProto[activeLayerFilter]?.total ?? 0) > 0;
+              return row.protocol === activeLayerFilter;
+            });
+          })()}
           onViewAll={() => navigation.getParent()?.navigate('Assets')}
           onAssetPress={(asset) => {
             if (asset.asset_id === LITE_USD_ID) { navigation.getParent()?.navigate('Assets'); return; }
@@ -1072,7 +1147,7 @@ export default function DashboardScreen({ navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: theme.colors.background.primary,

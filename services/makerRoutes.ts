@@ -3,19 +3,25 @@ import { isLightningSendMarket, isLightningReceiveMarket, type IntentsMarket } f
 
 export interface MakerRoute {
   id: string; kind: 'submarine' | 'reverse' | 'chain'; from: string; to: string;
-  pairId: string; min: number; max: number; feePercent: number;
-  action?: 'send-arkade' | 'receive-arkade'; reason?: string;
+  rawFrom: string; rawTo: string; pairId: string; pairHash: string; rate: number;
+  min: number; max: number; feePercent: number;
+  action?: 'send-arkade' | 'receive-arkade' | 'submarine-v2' | 'reverse-v2'; reason?: string;
 }
 export interface MakerCatalog { url: string; network: Network; routes: MakerRoute[]; checkedAt: number; halted: boolean }
-const DEFAULT_MAKER = 'https://maker.signet.kaleidoswap.com';
+const MUTINYNET_MAKERS = new Set([
+  'https://maker.signet.kaleidoswap.com',
+  'https://maker-next.mutinynet.kaleidoswap.com',
+  'https://beta.signet.kaleidoswap.com',
+  'https://maker-beta.mutinynet.kaleidoswap.com',
+]);
 export function makerRoot(value: string): string {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Use an HTTPS maker URL without credentials.');
   return url.href.replace(/\/v2\/?$/, '').replace(/\/$/, '');
 }
 export function makerNetworkMatches(url: string, advertised: unknown, network: Network): boolean {
-  // This host runs custom signet (Mutinynet), not public Signet or Testnet.
-  if (makerRoot(url) === DEFAULT_MAKER) return network === 'mutinynet' && advertised === 'signet';
+  // These hosts run custom signet (Mutinynet), not public Signet or Testnet.
+  if (MUTINYNET_MAKERS.has(makerRoot(url))) return network === 'mutinynet' && advertised === 'signet';
   return advertised === network || (network === 'mainnet' && advertised === 'bitcoin');
 }
 const integer = (n: unknown): n is number => Number.isSafeInteger(n) && Number(n) > 0;
@@ -38,11 +44,16 @@ export function parseMakerCatalog(url: string, network: Network, info: any, book
           !Number.isFinite(p.rate) || p.rate <= 0 || !Number.isFinite(p.fees?.percentage) || p.fees.percentage < 0 || p.fees.percentage >= 100) throw new Error('The maker returned invalid limits or fees.');
         let action: MakerRoute['action'];
         if (kind === 'submarine' && from === 'ARKD' && to === 'BTC' && markets.some(isLightningSendMarket)) action = 'send-arkade';
-        if (kind === 'reverse' && from === 'BTC' && to === 'ARKD' && markets.some(isLightningReceiveMarket)) action = 'receive-arkade';
-        routes.push({ id: `${kind}:${from}:${to}`, kind, from: label(from, kind === 'reverse' ? 'Lightning' : 'on-chain'), to: label(to, kind === 'submarine' ? 'Lightning' : 'on-chain'),
-          pairId: p.pairId, min: p.limits.minimal, max: p.limits.maximal, feePercent: p.fees.percentage,
+        else if (kind === 'reverse' && from === 'BTC' && to === 'ARKD' && markets.some(isLightningReceiveMarket)) action = 'receive-arkade';
+        else if (kind === 'submarine' && (from === 'BTC' || from === 'USDT-RGB') && to === 'BTC') action = 'submarine-v2';
+        else if (kind === 'reverse' && from === 'BTC' && (to === 'BTC' || to === 'USDT-RGB')) action = 'reverse-v2';
+        routes.push({
+          id: `${kind}:${from}:${to}`, kind, from: label(from, kind === 'reverse' ? 'Lightning' : 'on-chain'), to: label(to, kind === 'submarine' ? 'Lightning' : 'on-chain'),
+          rawFrom: from, rawTo: to, pairId: p.pairId, pairHash: p.hash, rate: p.rate,
+          min: p.limits.minimal, max: p.limits.maximal, feePercent: p.fees.percentage,
           action: info.halted ? undefined : action,
-          reason: info.halted ? 'The maker has paused swaps.' : action ? undefined : (from === 'ARKD' || to === 'ARKD') ? 'The maker has not enabled this Intents direction.' : 'Native signing and refund recovery are not available for this route yet.' });
+          reason: info.halted ? 'The maker has paused swaps.' : action ? undefined : (from === 'ARKD' || to === 'ARKD') ? 'The maker has not enabled this Intents direction.' : 'Native signing and refund recovery are not available for this route yet.',
+        });
       }
     }
   }

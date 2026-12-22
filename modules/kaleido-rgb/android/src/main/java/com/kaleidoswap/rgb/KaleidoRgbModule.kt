@@ -9,15 +9,18 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
+import org.rgbtools.AssetFilter
 import org.rgbtools.DatabaseType
 import org.rgbtools.Invoice
 import org.rgbtools.OnlineOptions
+import org.rgbtools.ReceiveAmountPolicy
 import org.rgbtools.RgbLibException
 import org.rgbtools.SinglesigKeys
+import org.rgbtools.TransferScope
 import org.rgbtools.Wallet
 import org.rgbtools.WalletData
 
-const val RGB_LIB_VERSION = "0.3.0-beta.7"
+const val RGB_LIB_VERSION = "0.3.0-beta.9"
 
 /**
  * rgb-lib (RGB-Tools' official Kotlin bindings) for the app. Every call takes a
@@ -108,6 +111,9 @@ class KaleidoRgbModule : Module() {
             databaseType = DatabaseType.SQLITE,
             maxAllocationsPerUtxo = a.uInt("maxAllocationsPerUtxo"),
             supportedSchemas = a.strings("supportedSchemas").map { Mappers.schema(it) },
+            allowRecklessSchemas = a.bool("allowRecklessSchemas", false),
+            addressReuseVanilla = a.bool("addressReuseVanilla", false),
+            addressReuseColoredAuto = a.bool("addressReuseColoredAuto", false),
           )
           sessions.add(Wallet(data, keys), walletKey)
         }
@@ -128,7 +134,14 @@ class KaleidoRgbModule : Module() {
     }
 
     walletOp("goOnline") { s, a ->
-      s.online = s.wallet.goOnline(OnlineOptions(a.string("indexerUrl"), a.bool("skipConsistencyCheck", false), a.uInt("vanillaSyncLookback")))
+      s.online = s.wallet.goOnline(OnlineOptions(
+        indexerConfig = Mappers.indexerConfig(a.string("indexerUrl")),
+        skipConsistencyCheck = a.bool("skipConsistencyCheck", false),
+        vanillaSyncLookback = a.uInt("vanillaSyncLookback"),
+        failedWitnessReceiveGraceSecs = if (a.has("failedWitnessReceiveGraceSecs")) a.uInt("failedWitnessReceiveGraceSecs") else 0u,
+        proxyAuthKeys = emptyMap(),
+        evmChains = emptyMap(),
+      ))
       null
     }
     walletOp("getBtcBalance") { s, a -> Mappers.toJs(s.wallet.getBtcBalance(s.online, a.bool("skipSync", false))) }
@@ -143,20 +156,52 @@ class KaleidoRgbModule : Module() {
     walletOp("getMediaDir") { s, _ -> s.wallet.getMediaDir() }
     walletOp("getWalletDir") { s, _ -> s.wallet.getWalletDir() }
     walletOp("blindReceive") { s, a ->
-      Mappers.toJs(s.wallet.blindReceive(a.stringOrNull("assetId"), Mappers.assignment(a.obj("assignment")), a.uLong("expirationTimestamp"), a.strings("transportEndpoints"), a.uByte("minConfirmations")))
+      Mappers.toJs(s.wallet.blindReceive(
+        online = s.online,
+        assetId = a.stringOrNull("assetId"),
+        assignment = Mappers.assignment(a.obj("assignment")),
+        receiveAmountPolicy = ReceiveAmountPolicy.WHATEVER,
+        expirationTimestamp = a.uLong("expirationTimestamp"),
+        transportEndpoints = a.strings("transportEndpoints"),
+        minConfirmations = a.uByte("minConfirmations"),
+        encryption = null,
+        quota = null,
+      ))
     }
     walletOp("witnessReceive") { s, a ->
-      Mappers.toJs(s.wallet.witnessReceive(a.stringOrNull("assetId"), Mappers.assignment(a.obj("assignment")), a.uLong("expirationTimestamp"), a.strings("transportEndpoints"), a.uByte("minConfirmations")))
+      Mappers.toJs(s.wallet.witnessReceive(
+        online = s.online,
+        assetId = a.stringOrNull("assetId"),
+        assignment = Mappers.assignment(a.obj("assignment")),
+        receiveAmountPolicy = ReceiveAmountPolicy.WHATEVER,
+        expirationTimestamp = a.uLong("expirationTimestamp"),
+        transportEndpoints = a.strings("transportEndpoints"),
+        minConfirmations = a.uByte("minConfirmations"),
+        encryption = null,
+        quota = null,
+        address = a.stringOrNull("address"),
+      ))
     }
     walletOp("send") { s, a ->
       val map = a.raw("recipientMap")
       val recipients = map.keys.associateWith { assetId -> Args(map).objects(assetId).map { Mappers.recipient(it) } }
-      Mappers.toJs(s.wallet.send(s.requireOnline(), recipients, a.bool("donation", false), a.uLong("feeRate"), a.uByte("minConfirmations"), a.uLong("expirationTimestamp")))
+      Mappers.toJs(s.wallet.send(
+        online = s.requireOnline(),
+        recipientMap = recipients,
+        donation = a.bool("donation", false),
+        feeRate = a.uLong("feeRate"),
+        minConfirmations = a.uByte("minConfirmations"),
+        expirationTimestamp = a.uLong("expirationTimestamp"),
+        senderTransportEndpoint = a.stringOrNull("senderTransportEndpoint"),
+      ))
     }
     walletOp("sendBtc") { s, a -> s.wallet.sendBtc(s.requireOnline(), a.string("address"), a.uLong("amount"), a.uLong("feeRate"), a.bool("skipSync", false)) }
     walletOp("drainTo") { s, a -> s.wallet.drainTo(s.requireOnline(), a.string("address"), a.uLong("feeRate")) }
     walletOp("listTransactions") { s, a -> s.wallet.listTransactions(s.online, a.bool("skipSync", false)).map { Mappers.toJs(it) } }
-    walletOp("listTransfers") { s, a -> s.wallet.listTransfers(a.stringOrNull("assetId")).map { Mappers.toJs(it) } }
+    walletOp("listTransfers") { s, a ->
+      val filter = a.stringOrNull("assetId")?.let { AssetFilter.Id(it) } ?: AssetFilter.AnyOrNone
+      s.wallet.listTransfers(filter, TransferScope.All).map { Mappers.toJs(it) }
+    }
     walletOp("listUnspents") { s, a -> s.wallet.listUnspents(s.online, a.bool("settledOnly", false), a.bool("skipSync", false)).map { Mappers.toJs(it) } }
     walletOp("createUtxos") { s, a ->
       val num = if (a.has("num")) a.uByte("num") else null
@@ -178,13 +223,23 @@ class KaleidoRgbModule : Module() {
       Mappers.toJs(s.wallet.issueAssetUda(a.string("ticker"), a.string("name"), a.stringOrNull("details"), a.uByte("precision"), a.stringOrNull("mediaFilePath"), a.strings("attachmentsFilePaths")))
     }
     walletOp("issueAssetIfa") { s, a ->
-      Mappers.toJs(s.wallet.issueAssetIfa(a.string("ticker"), a.string("name"), a.uByte("precision"), a.uLongs("amounts"), a.uLongs("inflationAmounts"), a.stringOrNull("rejectListUrl")))
+      Mappers.toJs(s.wallet.issueAssetIfa(
+        ticker = a.stringOrNull("ticker"),
+        name = a.string("name"),
+        precision = a.uByte("precision"),
+        amounts = a.uLongs("amounts"),
+        inflationAmounts = a.uLongs("inflationAmounts"),
+        rejectListUrl = a.stringOrNull("rejectListUrl"),
+        linkRight = a.bool("linkRight", false),
+        linkedFromContract = a.stringOrNull("linkedFromContract"),
+        skipContractChecks = a.bool("skipContractChecks", false),
+      ))
     }
     walletOp("inflate") { s, a ->
       Mappers.toJs(s.wallet.inflate(s.requireOnline(), a.string("assetId"), a.uLongs("inflationAmounts"), a.uLong("feeRate"), a.uByte("minConfirmations")))
     }
     walletOp("burn") { s, a ->
-      Mappers.toJs(s.wallet.burn(s.requireOnline(), a.string("assetId"), a.uLong("amount"), a.uLong("feeRate"), a.uByte("minConfirmations")))
+      Mappers.toJs(s.wallet.burn(s.requireOnline(), a.string("assetId"), a.uLong("amount"), a.stringOrNull("burnReason"), a.uLong("feeRate"), a.uByte("minConfirmations")))
     }
     walletOp("backup") { s, a -> s.wallet.backup(a.string("backupPath"), a.string("password")); null }
     walletOp("backupInfo") { s, _ -> s.wallet.backupInfo() }

@@ -57,7 +57,7 @@ jest.mock('@kaleidorg/swap-sdk/arkade', () => ({
 }));
 const mockHttpTransport = jest.fn((root: string) => ({ kind: 'http', root, close: jest.fn(async () => {}) }));
 const mockMarkets: any[] = [];
-jest.mock('@arkade-os/swap', () => ({
+jest.mock('@arkade-os/swap/protocol', () => ({
   httpTransport: (root: string) => mockHttpTransport(root),
   discoverMarkets: jest.fn(async (options: any) => [...mockMarkets, ...(options.localCards ?? []).flatMap(({ card }: any) => card.markets.map((m: any) => ({ ...m, solver: card.name, discovery_pubkey: card.discovery_pubkey, transports: card.transports })))]),
 }));
@@ -258,7 +258,7 @@ describe('Lightning into Arkade', () => {
 });
 
 test('mainnet discovery includes the official Lightning solver missing from the public registry', async () => {
-  const { discoverMarkets } = require('@arkade-os/swap');
+  const { discoverMarkets } = require('@arkade-os/swap/protocol');
   const card = require('./arkadeLightningSolver.json');
   discoverMarkets.mockClear();
   mockMarkets.length = 0; // current public mainnet registry

@@ -45,6 +45,10 @@ export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarPro
       </TouchableOpacity>
     );
   };
+  // Balance tabs around the central Scan CTA:
+  // 3 tabs (Wallet, Activity, Settings) -> Wallet · [Scan] · Activity · Settings
+  // 4+ tabs -> half on the left, half on the right.
+  const scanSplit = Math.max(1, Math.floor(state.routes.length / 2));
   return (
     <View style={[tabStyles.bar, {
       // The home indicator sits in the lower part of the inset, so the full
@@ -54,7 +58,7 @@ export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarPro
       backgroundColor: theme.colors.surface.primary,
       borderTopColor: theme.colors.border.light,
     }]}>
-      {state.routes.slice(0, 2).map((r, i) => renderItem(r, i))}
+      {state.routes.slice(0, scanSplit).map((r, i) => renderItem(r, i))}
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel="Scan a payment QR code"
@@ -66,7 +70,7 @@ export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarPro
         </View>
         <Text style={[tabStyles.label, { color: theme.colors.text.primary }]}>{t('Scan')}</Text>
       </TouchableOpacity>
-      {state.routes.slice(2).map((r, i) => renderItem(r, i + 2))}
+      {state.routes.slice(scanSplit).map((r, i) => renderItem(r, i + scanSplit))}
     </View>
   );
 }

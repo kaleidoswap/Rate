@@ -302,9 +302,10 @@ export default function WalletSetupScreen({ navigation }: Props) {
     if (generatedMnemonic) { animateTransition('backup'); return; }
     setBackupAnswers(['', '', '']);
     try {
-      // Generate mnemonic
-      const bip39 = require('bip39');
-      const mnemonic = bip39.generateMnemonic(); // 12 words default
+      // Generate mnemonic (12 words default via @scure/bip39)
+      const { generateMnemonic } = require('@scure/bip39');
+      const { wordlist } = require('@scure/bip39/wordlists/english');
+      const mnemonic = generateMnemonic(wordlist, 128);
       
       setGeneratedMnemonic(mnemonic);
       

@@ -24,11 +24,60 @@ import { describeRgbError, recordRgbDiagnostic } from './rgbDiagnostics';
 export const RGB_VSS_SERVER_URL = process.env.EXPO_PUBLIC_VSS_SERVER_URL || 'https://vss.kaleidoswap.com/vss';
 const DEBOUNCE_MS = 4000;
 const PREFIX = 'rgb-backup-file';
+const MAX_LOCAL_COPIES = 5;
+
+export interface LocalRgbBackupCopy {
+  id: string;
+  uri: string;
+  createdAt: number;
+  bytes: number;
+}
 
 export interface RgbBackupStatus {
-  state: 'idle' | 'backing-up' | 'done' | 'failed';
+  state: 'idle' | 'backing-up' | 'done' | 'failed' | 'conflict';
   lastBackupAt?: number;
+  remoteBackupAt?: number;
   error?: string;
+}
+
+const localHistoryKey = (storeId: string) => `rgb-backup-local-history-${storeId}`;
+const lastUploadedKey = (storeId: string) => `rgb-backup-last-uploaded-${storeId}`;
+
+/** List the last 5 encrypted local RGB backup copies retained on this device (parity with rate-extension 1.0.2). */
+export async function listLocalRgbBackups(mnemonic: string, network: RgbL1Network): Promise<LocalRgbBackupCopy[]> {
+  try {
+    const raw = await AsyncStorage.getItem(localHistoryKey(rgbBackupStoreId(mnemonic, rgbL1DataId(network))));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function retainLocalBackupCopy(storeId: string, data: Uint8Array, createdAt: number): Promise<void> {
+  try {
+    const id = `${createdAt}`;
+    const copy = new File(Paths.document, `rgb-copy-${storeId}-${id}.rgbbackup`);
+    copy.write(data);
+    const key = localHistoryKey(storeId);
+    const raw = await AsyncStorage.getItem(key);
+    const prev: LocalRgbBackupCopy[] = raw ? JSON.parse(raw) : [];
+    const next: LocalRgbBackupCopy[] = [
+      { id, uri: copy.uri, createdAt, bytes: data.byteLength },
+      ...prev.filter((item) => item.id !== id),
+    ];
+    const pruned = next.slice(MAX_LOCAL_COPIES);
+    for (const old of pruned) {
+      try {
+        const f = new File(old.uri);
+        if (f.exists) f.delete();
+      } catch { /* ignore */ }
+    }
+    await AsyncStorage.setItem(key, JSON.stringify(next.slice(0, MAX_LOCAL_COPIES)));
+  } catch {
+    // Best-effort local history retention; never fail the primary VSS backup.
+  }
 }
 
 interface BackupContext {
@@ -83,8 +132,26 @@ export async function runRgbBackup(force = false): Promise<void> {
     try {
       const account = ctx?.account();
       if (!ctx || !account) return;
-      const retryKey = `rgb-backup-pending-${rgbBackupStoreId(ctx.mnemonic, rgbL1DataId(ctx.network))}`;
+      const storeId = rgbBackupStoreId(ctx.mnemonic, rgbL1DataId(ctx.network));
+      const retryKey = `rgb-backup-pending-${storeId}`;
       if (!force && await AsyncStorage.getItem(retryKey) !== '1' && !(await account.backupRequired())) return;
+      const client = createVssClient(RGB_VSS_SERVER_URL, storeId, vssSigningKey(ctx.mnemonic));
+      // Conflict guard (parity with rate-extension 1.0.2): never silently overwrite a newer server copy
+      // that this device did not upload unless the user explicitly forced it.
+      if (!force) {
+        const lastKnownRaw = await AsyncStorage.getItem(lastUploadedKey(storeId));
+        const lastKnown = lastKnownRaw ? Number(lastKnownRaw) : 0;
+        const remote = await readBackupManifest(client, PREFIX).catch(() => null);
+        if (remote && lastKnown > 0 && remote.createdAt > lastKnown) {
+          update({
+            state: 'conflict',
+            lastBackupAt: lastKnown,
+            remoteBackupAt: remote.createdAt,
+            error: 'The cloud holds a newer RGB backup from another device. Choose whether to restore or overwrite.',
+          });
+          return;
+        }
+      }
       // rgb-lib clears its dirty flag when creating a file, before the cloud upload succeeds.
       // Persist retry intent first so a failed upload is retried even after restarting.
       await AsyncStorage.setItem(retryKey, '1');
@@ -93,8 +160,9 @@ export async function runRgbBackup(force = false): Promise<void> {
       try {
         await account.backup(toFilesystemPath(file.uri), rgbBackupPassword(ctx.mnemonic));
         const data = await file.bytes();
-        const client = createVssClient(RGB_VSS_SERVER_URL, rgbBackupStoreId(ctx.mnemonic, rgbL1DataId(ctx.network)), vssSigningKey(ctx.mnemonic));
         const manifest = await uploadBackupFile(client, PREFIX, data);
+        await retainLocalBackupCopy(storeId, data, manifest.createdAt);
+        await AsyncStorage.setItem(lastUploadedKey(storeId), String(manifest.createdAt));
         await AsyncStorage.removeItem(retryKey);
         update({ state: 'done', lastBackupAt: manifest.createdAt });
       } finally {

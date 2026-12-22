@@ -13,10 +13,10 @@ jest.mock('./barkPreferences', () => ({ saveBarkNetwork: jest.fn(), setBarkOff: 
 
 afterEach(() => { delete process.env.EXPO_PUBLIC_CHANNEL; });
 
-test('a beta build sets up Spark only and offers no held or Labs account', () => {
+test('a beta build sets up Spark and RGB on this phone by default and offers no held or Labs account', () => {
   const { LITE_ACCOUNTS, ADVANCED_ACCOUNTS, SETUP_OFFERS } = loadChoices('beta');
-  expect(LITE_ACCOUNTS).toEqual({ spark: true, arkade: false, bark: false, rgbOnDevice: false });
-  expect(SETUP_OFFERS).toEqual({ arkade: false, bark: false, rgbOnDevice: false });
+  expect(LITE_ACCOUNTS).toEqual({ spark: true, arkade: false, bark: false, rgbOnDevice: true });
+  expect(SETUP_OFFERS).toEqual({ arkade: false, bark: false, rgbOnDevice: true });
   expect(ADVANCED_ACCOUNTS).toEqual(LITE_ACCOUNTS);
 });
 

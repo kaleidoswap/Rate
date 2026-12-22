@@ -11,14 +11,17 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 ## [Unreleased]
 
 ### Added
-- **Settings → Labs.** Experimental features have a switch each: Arkade,
-  Prismo, contacts and chat, places to pay, wallet connections, the RGB
-  Lightning node and Lightning channels. Beta and store builds start them
-  off; development builds start them on.
-- **Build channels.** A build is `dev`, `beta` or `store`. Beta and store
-  builds leave out maker swaps, RGB on this phone, Bark and merchant offers.
+- **RGB `0.3.0-beta.9` (RGB `0.11.2-rc.4`)** — upgraded `modules/kaleido-rgb` native bindings (iOS Swift + Android Kotlin) with `IndexerConfig`, `AssetBFA` support, `AssetFilter`/`TransferScope`, `ReceiveAmountPolicy`, and updated SHA-256 verification.
+- **Maker v2 Swaps (Labs)** — added pure-TypeScript Maker v2 client (`services/makerV2.ts`) for Submarine & Reverse swaps (`Spark ↔ BTC / USDT-RGB`), 1-tap Spark invoice payment, 1-tap on-chain lockup funding, inline Maker URL switcher, and durable swap status tracking.
+- **Extension UI/UX parity (Base vs Advanced)** — 4-slot Tab Bar (`Wallet · Scan · Activity · Settings`), 1-tap **Advanced mode** toggle and quick account network pills in Settings, `NetworkStatusHeader` and `NetworkFilterStrip` on Dashboard (Advanced mode), collapsible `SwapRouteSummary`, and `pnpm run check:tokens` gate.
+- **Settings → Labs.** Experimental features have a switch each: RGB on this phone, KaleidoSwap maker swaps, Arkade, Prismo, contacts and chat, places to pay, wallet connections, the RGB Lightning node and Lightning channels. Beta and store builds start them off; development builds start them on.
+- **Build channels.** A build is `dev`, `beta` or `store`. Beta and store builds leave out Bark and merchant offers.
+
+### Removed
+- Removed `@secondts/bark-react-native` (+ `prepare-bark-native.js` UniFFI patch), `@flashnet/sdk` (deprecated AMM pools), `@kaleidorg/wdk-protocol-swap-kaleidoswap`, `@kaleidorg/wdk-wallet-rln`, and duplicate `bip39` (unified on `@scure/bip39`).
 
 ### Changed
+- Aligned core SDK versions with `rate-extension 1.0.3` (`@kaleidoswap/wallet-engine@1.0.0-beta.116`, `kaleido-ui@^0.1.125`, `@arkade-os/sdk@0.5.21`, `@arkade-os/swap@0.1.23`).
 - **A new wallet starts with Spark only** in beta and store builds. Advanced
   setup offers only the accounts the build ships, and skips the RGB node step
   unless it is turned on in Labs.

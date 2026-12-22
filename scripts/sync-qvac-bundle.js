@@ -23,6 +23,10 @@ function resolveSdkDir() {
 }
 
 async function main() {
+  if (process.env.KALEIDO_SKIP_QVAC_SYNC === '1') {
+    console.log('[sync-qvac-bundle] skipped: KALEIDO_SKIP_QVAC_SYNC=1.');
+    return;
+  }
   const sdkPath = resolveSdkDir();
   if (!sdkPath) {
     console.log('[sync-qvac-bundle] @qvac/sdk not installed. Skipping.');

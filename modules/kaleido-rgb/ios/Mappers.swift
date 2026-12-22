@@ -100,12 +100,21 @@ enum Mappers {
     }
   }
 
+  static func indexerConfig(_ url: String) -> IndexerConfig {
+    let lower = url.lowercased()
+    if lower.hasPrefix("ssl://") || lower.hasPrefix("tcp://") {
+      return .electrum(url: url)
+    }
+    return .esplora(url: url)
+  }
+
   static func schema(_ value: String) throws -> AssetSchema {
     switch value {
     case "NIA": return .nia
     case "UDA": return .uda
     case "CFA": return .cfa
     case "IFA": return .ifa
+    case "BFA": return .bfa
     default: throw InvalidArgument(description: "Unknown asset schema: \(value)")
     }
   }
@@ -116,6 +125,7 @@ enum Mappers {
     case .uda: return "UDA"
     case .cfa: return "CFA"
     case .ifa: return "IFA"
+    case .bfa: return "BFA"
     }
   }
 
@@ -140,6 +150,8 @@ enum Mappers {
     case "FUNGIBLE": return .fungible(amount: try a.u64("amount"))
     case "NON_FUNGIBLE": return .nonFungible
     case "INFLATION_RIGHT": return .inflationRight(amount: try a.u64("amount"))
+    case "LINK_RIGHT": return .linkRight
+    case "MINT_RIGHT": return .mintRight
     case "ANY": return .any
     default: throw InvalidArgument(description: "Unknown assignment type: \(type)")
     }
@@ -151,7 +163,10 @@ enum Mappers {
       recipientId: try r.string("recipientId"),
       witnessData: witness,
       assignment: try assignment(try r.obj("assignment")),
-      transportEndpoints: try r.strings("transportEndpoints")
+      transportEndpoints: try r.strings("transportEndpoints"),
+      publicKey: r.stringOrNil("publicKey"),
+      encryption: .optional,
+      expirationTimestamp: try r.u64OrNil("expirationTimestamp")
     )
   }
 
@@ -189,6 +204,8 @@ enum Mappers {
     case .fungible(let amount): return ["type": "FUNGIBLE", "amount": Double(amount)]
     case .nonFungible: return ["type": "NON_FUNGIBLE"]
     case .inflationRight(let amount): return ["type": "INFLATION_RIGHT", "amount": Double(amount)]
+    case .linkRight: return ["type": "LINK_RIGHT"]
+    case .mintRight: return ["type": "MINT_RIGHT"]
     case .any: return ["type": "ANY"]
     }
   }
@@ -258,11 +275,27 @@ enum Mappers {
     ]
   }
 
+  private static func rejectListUrl(_ info: RgbRejectListInfo?) -> String? {
+    guard let info = info else { return nil }
+    switch info {
+    case .url(let url): return url
+    case .evm(let contract): return contract.contractAddress
+    }
+  }
+
   static func js(_ a: AssetIfa) -> [String: Any?] {
     return [
       "assetId": a.assetId, "ticker": a.ticker, "name": a.name, "details": a.details, "precision": Int(a.precision),
       "initialSupply": Double(a.initialSupply), "maxSupply": Double(a.maxSupply), "knownCirculatingSupply": Double(a.knownCirculatingSupply),
-      "timestamp": Double(a.timestamp), "addedAt": Double(a.addedAt), "balance": js(a.balance), "media": js(a.media), "rejectListUrl": a.rejectListUrl,
+      "timestamp": Double(a.timestamp), "addedAt": Double(a.addedAt), "balance": js(a.balance), "media": js(a.media), "rejectListUrl": rejectListUrl(a.rejectList),
+    ]
+  }
+
+  static func js(_ a: AssetBfa) -> [String: Any?] {
+    return [
+      "assetId": a.assetId, "ticker": a.ticker, "name": a.name, "details": a.details, "precision": Int(a.precision),
+      "knownCirculatingSupply": Double(a.knownCirculatingSupply), "timestamp": Double(a.timestamp), "addedAt": Double(a.addedAt),
+      "balance": js(a.balance), "media": js(a.media), "rejectListUrl": rejectListUrl(a.rejectList),
     ]
   }
 
@@ -272,6 +305,7 @@ enum Mappers {
       "uda": a.uda.map { $0.map { js($0) } },
       "cfa": a.cfa.map { $0.map { js($0) } },
       "ifa": a.ifa.map { $0.map { js($0) } },
+      "bfa": a.bfa.map { $0.map { js($0) } },
     ]
   }
 
@@ -279,7 +313,7 @@ enum Mappers {
     return [
       "assetSchema": schemaName(m.assetSchema), "initialSupply": Double(m.initialSupply), "maxSupply": Double(m.maxSupply),
       "knownCirculatingSupply": Double(m.knownCirculatingSupply), "timestamp": Double(m.timestamp), "name": m.name,
-      "precision": Int(m.precision), "ticker": m.ticker, "details": m.details, "token": js(m.token), "rejectListUrl": m.rejectListUrl,
+      "precision": Int(m.precision), "ticker": m.ticker, "details": m.details, "token": js(m.token), "rejectListUrl": rejectListUrl(m.rejectList),
     ]
   }
 
@@ -323,6 +357,8 @@ enum Mappers {
     case .send: return "SEND"
     case .inflation: return "INFLATION"
     case .burn: return "BURN"
+    case .link: return "LINK"
+    case .mint: return "MINT"
     }
   }
 
@@ -351,7 +387,7 @@ enum Mappers {
       "idx": Int(t.idx), "batchTransferIdx": Int(t.batchTransferIdx), "createdAt": Double(t.createdAt), "updatedAt": Double(t.updatedAt),
       "status": name(t.status), "requestedAssignment": t.requestedAssignment.map { js($0) },
       "assignments": t.assignments.map { js($0) }, "kind": name(t.kind), "txid": t.txid, "recipientId": t.recipientId,
-      "receiveUtxo": js(t.receiveUtxo), "changeUtxo": js(t.changeUtxo), "expirationTimestamp": t.expirationTimestamp.map { Double($0) },
+      "receiveUtxo": js(t.receiveUtxo), "changeUtxo": js(t.changeUtxos.first), "changeUtxos": t.changeUtxos.map { js($0) }, "expirationTimestamp": t.expirationTimestamp.map { Double($0) },
       "transportEndpoints": t.transportEndpoints.map { ["endpoint": $0.endpoint, "transportType": "JSON_RPC", "used": $0.used] as [String: Any?] },
       "invoiceString": t.invoiceString, "consignmentPath": t.consignmentPath, "psbtPath": t.psbtPath,
     ]

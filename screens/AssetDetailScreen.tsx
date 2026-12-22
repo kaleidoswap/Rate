@@ -10,7 +10,8 @@ import { View, Text, StyleSheet, ScrollView, RefreshControl, Image } from 'react
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { theme, motion } from '../theme';
+import { motion } from '../theme';
+import { useAppTheme } from '../theme/ThemeProvider';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { CopyButton } from '../components/CopyButton';
 import { AmountText } from '../components/AmountText';
@@ -82,6 +83,8 @@ function readBalance(balance: AssetParam['balance']) {
 }
 
 export default function AssetDetailScreen({ navigation, route }: Props) {
+  const theme = useAppTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const passed = route?.params?.asset;
   const dispatch = useAppDispatch();
   const storeAssets = useAppSelector(s => (s as any).assets?.rgbAssets) as AssetParam[] | undefined;
@@ -158,8 +161,8 @@ export default function AssetDetailScreen({ navigation, route }: Props) {
   const selectedAsset = { asset_id: asset.asset_id, ticker: asset.ticker, name: asset.name, isRGB };
   const actions: Array<{ key: string; label: string; icon: keyof typeof Ionicons.glyphMap; tint: string; onPress: () => void }> = [
     { key: 'receive', label: 'Receive', icon: 'arrow-down', tint: theme.colors.success[500], onPress: () => navigation.navigate('Receive', { selectedAsset, prefilledAssetTicker: isRGB ? asset.ticker : undefined }) },
-    { key: 'swap', label: 'Swap', icon: 'swap-horizontal', tint: theme.colors.brand.violet, onPress: () => navigation.navigate('Swap') },
     { key: 'send', label: 'Send', icon: 'arrow-up', tint: theme.colors.primary[500], onPress: () => navigation.navigate('Send', { selectedAsset }) },
+    { key: 'swap', label: 'Swap', icon: 'swap-horizontal', tint: theme.colors.brand.violet, onPress: () => navigation.navigate('Swap', { fromAsset: asset.ticker }) },
   ];
 
   // Only what the hero doesn't already say: no repeated name, ticker, network or balance.
@@ -267,7 +270,7 @@ export default function AssetDetailScreen({ navigation, route }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.colors.background.primary },
   content: { paddingHorizontal: theme.spacing[4], paddingBottom: theme.spacing[8], gap: theme.spacing[4] },
   hero: { alignItems: 'center', paddingTop: theme.spacing[2], gap: 2 },

@@ -8,9 +8,8 @@ test('enables only published routes with a matching Intents direction; native on
   const c = parseMakerCatalog(url, 'mutinynet', info, books(), { markets: [market] });
   expect(c.routes).toHaveLength(3);
   expect(c.routes[0].action).toBe('send-arkade');
-  expect(c.routes[1].action).toBeUndefined();
-  expect(c.routes[1].reason).toMatch(/Native signing/);
-  expect(parseMakerCatalog(url, 'mutinynet', info, books(), null).routes.every(r => !r.action)).toBe(true);
+  expect(c.routes[1].action).toBe('submarine-v2');
+  expect(parseMakerCatalog(url, 'mutinynet', info, books(), null).routes[0].action).toBeUndefined();
 });
 test.each(['signet', 'testnet', 'mainnet'] as const)('never treats %s as Mutinynet', network => {
   expect(makerNetworkMatches(url, 'signet', network)).toBe(false);
@@ -34,7 +33,7 @@ test('fetches v2 catalogue without creating swaps and treats a missing card as u
     return { ok: path !== '/v1/card', status: path === '/v1/card' ? 404 : 200, json: async () => data[path] };
   });
   const catalog = await loadMakerCatalog(url, 'mutinynet', fetcher as any);
-  expect(catalog.routes.every(r => !r.action)).toBe(true);
+  expect(catalog.routes.filter(r => r.action === 'send-arkade' || r.action === 'receive-arkade')).toHaveLength(0);
   expect(calls).toHaveLength(5);
   expect(fetcher.mock.calls.every(c => c[0].startsWith(url))).toBe(true);
 });

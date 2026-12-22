@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '../theme';
+import { useAppTheme } from '../theme/ThemeProvider';
 import { feedback } from '../utils/feedback';
 import { PressableScale } from './PressableScale';
 
@@ -11,7 +11,7 @@ interface ActionButtonsProps {
     onSwap: () => void;
 }
 
-type Tone = 'receive' | 'swap' | 'send';
+type Tone = 'receive' | 'send' | 'swap';
 
 const ACTION_ITEMS: Array<{
     key: string;
@@ -21,12 +21,12 @@ const ACTION_ITEMS: Array<{
     action: keyof ActionButtonsProps;
 }> = [
     { key: 'receive', label: 'Receive', icon: 'arrow-down', tone: 'receive', action: 'onReceive' },
-    { key: 'swap', label: 'Swap', icon: 'swap-horizontal', tone: 'swap', action: 'onSwap' },
     { key: 'send', label: 'Send', icon: 'arrow-up', tone: 'send', action: 'onSend' },
+    { key: 'swap', label: 'Swap', icon: 'swap-horizontal', tone: 'swap', action: 'onSwap' },
 ];
 
 // Keep the primary receive action prominent; secondary actions stay quiet.
-function tileStyle(tone: Tone): { backgroundColor: string; glyph: string; border?: string } {
+function tileStyle(theme: ReturnType<typeof useAppTheme>, tone: Tone): { backgroundColor: string; glyph: string; border?: string } {
     switch (tone) {
         case 'receive':
             return { backgroundColor: theme.colors.primary[500], glyph: theme.colors.text.inverse };
@@ -39,10 +39,12 @@ function tileStyle(tone: Tone): { backgroundColor: string; glyph: string; border
 }
 
 export const ActionButtons: React.FC<ActionButtonsProps> = (props) => {
+    const theme = useAppTheme();
+    const styles = useMemo(() => createStyles(theme), [theme]);
     return (
         <View style={styles.actionButtons}>
             {ACTION_ITEMS.map(item => {
-                const t = tileStyle(item.tone);
+                const t = tileStyle(theme, item.tone);
                 return (
                     <PressableScale
                         key={item.key}
@@ -71,7 +73,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = (props) => {
     );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
     // Footer inside the BalanceCard — no own card chrome (the card provides it).
     actionButtons: {
         flexDirection: 'row',

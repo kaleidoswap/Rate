@@ -61,7 +61,8 @@ import {
 } from '../services/swapQuotes';
 import { BTC_ASSET_PUBKEY } from '../utils/flashnet';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, ZoomIn, FadeInDown } from 'react-native-reanimated';
-import { theme, motion } from '../theme';
+import { motion } from '../theme';
+import { useAppTheme } from '../theme/ThemeProvider';
 import { feedback } from '../utils/feedback';
 import { swapStatusVisual } from '../utils/paymentStatus';
 import { Card, Button, Input, MainHeader, AssetIcon, AssetSelector, PressableScale, Sheet, AmountText, Callout } from '../components';
@@ -86,6 +87,8 @@ interface Asset {
 }
 
 export default function SwapScreen({ navigation, route }: Props) {
+  const theme = useAppTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const dispatch = useAppDispatch();
   const makerSwapsOn = useFeature('makerSwaps');
   const usdRate = useFiatRates().usd;
@@ -1419,10 +1422,10 @@ export default function SwapScreen({ navigation, route }: Props) {
           </Card>
         )}
 
-        {policy.showRouteSelector && makerSwapsOn && (
+        {makerSwapsOn && (
           <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('MakerRoutes')} style={{ minHeight: 48, padding: theme.spacing[4], marginBottom: theme.spacing[4], borderRadius: theme.borderRadius.xl, backgroundColor: theme.colors.surface.primary }}>
             <Text style={{ color: theme.colors.primary[500], fontWeight: '600' }}>Explore maker routes →</Text>
-            <Text style={{ color: theme.colors.text.secondary }}>Bitcoin, Lightning, Arkade and supported assets</Text>
+            <Text style={{ color: theme.colors.text.secondary }}>Bitcoin, Lightning, RGB, Arkade and supported assets</Text>
           </TouchableOpacity>
         )}
         {renderSwapInterface()}
@@ -1441,7 +1444,7 @@ export default function SwapScreen({ navigation, route }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
   quoteChangeNotice: { color: theme.colors.warning[500], fontSize: theme.typography.fontSize.sm, lineHeight: 20, marginBottom: theme.spacing[3] },
   container: {
     flex: 1,

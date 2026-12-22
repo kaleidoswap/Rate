@@ -12,6 +12,8 @@ jest.mock('../components/ScreenHeader', () => ({ ScreenHeader: () => null }));
 jest.mock('../components/receive/ReceiveRequestActions', () => ({ ReceiveRequestActions: () => null }));
 jest.mock('../services/kaleidoPay/connect', () => ({ arkadeReceiveOptions: () => mockOptions, receiveAccountChain: () => 'mutinynet', kaleidoswapMakerUrl: () => mockOptions.makerUrl }));
 jest.mock('../services/kaleidoPay/arkadeIntents', () => ({ createArkadeLightningReceive: jest.fn(), claimArkadeLightningReceive: jest.fn() }));
+jest.mock('../services/protocols', () => ({ protocolManager: { getAdapterIfAvailable: jest.fn() }, rgbAccountAdapter: jest.fn() }));
+jest.mock('../services/DatabaseService', () => ({ __esModule: true, default: { getInstance: () => ({ getActiveWallet: async () => null }) } }));
 jest.mock('../services/makerRoutes', () => ({ ...jest.requireActual('../services/makerRoutes'), loadMakerCatalog: jest.fn() }));
 const entry = { id: 'reverse:BTC:ARKD', kind: 'reverse', from: 'Lightning', to: 'Arkade', pairId: 'p', min: 10000, max: 100000, feePercent: 0.5, action: 'receive-arkade' };
 const catalog = { url: mockOptions.makerUrl, network: 'mutinynet', checkedAt: 1, halted: false, routes: [entry] };

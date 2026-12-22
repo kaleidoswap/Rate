@@ -92,8 +92,9 @@ export default function WalletRestoreScreen({ navigation }: Props) {
   }, [scaleAnim]);
 
   const validateMnemonic = (phrase: string): boolean => {
-    const bip39 = require('bip39');
-    return bip39.validateMnemonic(phrase);
+    const { validateMnemonic: scureValidate } = require('@scure/bip39');
+    const { wordlist } = require('@scure/bip39/wordlists/english');
+    return scureValidate(phrase, wordlist);
   };
 
   const handleNext = () => {

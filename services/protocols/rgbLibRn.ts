@@ -44,7 +44,7 @@ export function libNetwork(network: string): LibNetwork {
  * allows it (it refuses IFA on mainnet).
  */
 export function rgbLibSchemas(network: string): RgbLib.AssetSchema[] {
-  return network === 'mainnet' ? ['NIA', 'CFA', 'UDA'] : ['NIA', 'CFA', 'UDA', 'IFA']
+  return network === 'mainnet' ? ['NIA', 'CFA', 'UDA'] : ['NIA', 'CFA', 'UDA', 'IFA', 'BFA']
 }
 
 /** The folder to open the wallet in, or null for rgb-lib's original folder. */
@@ -194,9 +194,10 @@ export class RgbLibRnAccount {
     const assets = await this.serial(() => this.wallet.listAssets(rgbLibSchemas(this.network)))
     const cfa = (assets.cfa ?? []).map((a) => ({ ...a, ticker: a.name }))
     const ifa = (assets.ifa ?? []).map((a) => ({ ...a, issuedSupply: a.knownCirculatingSupply ?? a.initialSupply }))
+    const bfa = (assets.bfa ?? []).map((a) => ({ ...a, ticker: a.ticker ?? a.name, issuedSupply: a.knownCirculatingSupply }))
     const uda = (assets.uda ?? []).map((a) => ({ ...a, issuedSupply: 1 }))
     this.udaIds = new Set(uda.map((a) => a.assetId))
-    return { ...assets, nia: [...(assets.nia ?? []), ...cfa, ...ifa, ...uda] as RgbLib.AssetNia[] }
+    return { ...assets, nia: [...(assets.nia ?? []), ...cfa, ...ifa, ...bfa, ...uda] as RgbLib.AssetNia[] }
   }
 
   /**

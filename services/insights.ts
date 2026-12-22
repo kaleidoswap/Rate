@@ -47,7 +47,7 @@ export interface InsightInput {
   onchainSat: number;
   rgbOnDevice: boolean;
   rgbAssetsWithBalance: number;
-  rgbBackup?: { state: 'idle' | 'backing-up' | 'done' | 'failed'; lastBackupAt?: number } | null;
+  rgbBackup?: { state: 'idle' | 'backing-up' | 'done' | 'failed' | 'conflict'; lastBackupAt?: number } | null;
   channels: InsightChannel[];
   activity: ActivityItem[];
   btcPriceUsd?: number;

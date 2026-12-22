@@ -62,7 +62,7 @@ test('the account restores keys for the network and goes online at the indexer',
   const manager = new WalletManagerRgb('seed words', options);
   const account = await manager.getAccount();
   expect(lib.restoreKeys).toHaveBeenCalledWith('SIGNET_CUSTOM', 'seed words');
-  expect(lib.Wallet).toHaveBeenCalledWith(expect.objectContaining({ mnemonic: 'seed words' }), { network: 'SIGNET_CUSTOM', supportedSchemas: ['NIA', 'CFA', 'UDA', 'IFA'] });
+  expect(lib.Wallet).toHaveBeenCalledWith(expect.objectContaining({ mnemonic: 'seed words' }), { network: 'SIGNET_CUSTOM', supportedSchemas: ['NIA', 'CFA', 'UDA', 'IFA', 'BFA'] });
   expect(wallet.goOnline).toHaveBeenCalledWith('https://mutinynet.example/api');
   expect(await manager.getAccount()).toBe(account); // one wallet per manager
   await manager.dispose();
@@ -243,7 +243,7 @@ test('collectible assets are listed by name next to NIA, and issued with optiona
   (wallet as any).issueAssetCfa = jest.fn(async () => ({ assetId: 'rgb:art', name: 'Art' }));
   const account = await new (createRgbLibRnModule(() => lib as any).WalletManagerRgb)('seed', options).getAccount();
   const listed = await account.listAssets();
-  expect(wallet.listAssets).toHaveBeenCalledWith(['NIA', 'CFA', 'UDA', 'IFA']);
+  expect(wallet.listAssets).toHaveBeenCalledWith(['NIA', 'CFA', 'UDA', 'IFA', 'BFA']);
   expect(listed.nia).toEqual([expect.objectContaining({ assetId: 'rgb:art', ticker: 'Art' })]);
   await account.issueAssetCfa({ name: 'Art', details: '', precision: 0, amounts: [10] });
   expect((wallet as any).issueAssetCfa).toHaveBeenCalledWith('Art', null, 0, [10], null);
@@ -331,7 +331,7 @@ test('over kaleido-rgb’s own Wallet: every feature is offered and calls reach 
   });
   const account = await open(KaleidoRgb);
   expect(account.capabilities()).toEqual({ metadata: true, issueUda: true, issueIfa: true, inflate: true, drain: true, deleteTransfers: true });
-  expect(mockNative.openWallet).toHaveBeenCalledWith(expect.objectContaining({ network: 'SIGNET_CUSTOM', supportedSchemas: ['NIA', 'CFA', 'UDA', 'IFA'] }));
+  expect(mockNative.openWallet).toHaveBeenCalledWith(expect.objectContaining({ network: 'SIGNET_CUSTOM', supportedSchemas: ['NIA', 'CFA', 'UDA', 'IFA', 'BFA'] }));
   await account.drainTo({ address: 'tb1qdest', feeRate: 4 });
   expect(mockNative.drainTo).toHaveBeenCalledWith(3, { address: 'tb1qdest', feeRate: 4 });
   await account.issueAssetIfa({ ticker: 'IFA', name: 'Inflatable', precision: 2, amounts: [100], inflationAmounts: [500] });

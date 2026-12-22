@@ -93,7 +93,16 @@ export { ProtocolManager } from '@kaleidorg/wallet-engine'
 // (protocol SDKs are now optional peers; the root barrel is SDK-free).
 export {
   kaleidoClientManager,
-  flashnetClientManager,
   sparkClientManager,
   arkadeClientManager,
 } from '@kaleidorg/wallet-engine/adapters/native'
+
+// Flashnet AMM client manager was removed in wallet-engine@beta.116 (replaced by Flashnet Orchestra).
+// Keep a typed no-op stub so legacy SwapScreen references stay safe until Orchestra migration finishes.
+export const flashnetClientManager = {
+  isInitialized: () => false,
+  getPoolId: () => undefined as string | undefined,
+  getClient: (): any => {
+    throw new Error('Flashnet AMM pools are retired. Use Flashnet Orchestra or Maker v2 swaps.')
+  },
+}

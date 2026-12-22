@@ -1,9 +1,9 @@
 /** rgb-lib's types as they cross the bridge (amounts are numbers: sats and asset units). */
 
 export type BitcoinNetwork = 'MAINNET' | 'TESTNET' | 'TESTNET4' | 'SIGNET' | 'REGTEST' | 'SIGNET_CUSTOM'
-export type AssetSchema = 'NIA' | 'UDA' | 'CFA' | 'IFA'
+export type AssetSchema = 'NIA' | 'UDA' | 'CFA' | 'IFA' | 'BFA'
 export type WitnessVersion = 'TAPROOT' | 'SEG_WIT_V0'
-export type TransferKind = 'ISSUANCE' | 'RECEIVE_BLIND' | 'RECEIVE_WITNESS' | 'SEND' | 'INFLATION' | 'BURN'
+export type TransferKind = 'ISSUANCE' | 'RECEIVE_BLIND' | 'RECEIVE_WITNESS' | 'SEND' | 'INFLATION' | 'BURN' | 'LINK' | 'MINT'
 export type TransferStatus =
   | 'INITIATED' | 'WAITING_COUNTERPARTY' | 'WAITING_SAFE_HEIGHT' | 'WAITING_BROADCAST'
   | 'WAITING_CONFIRMATIONS' | 'SETTLED' | 'FAILED'
@@ -24,6 +24,8 @@ export type Assignment =
   | { type: 'FUNGIBLE'; amount: number }
   | { type: 'NON_FUNGIBLE' }
   | { type: 'INFLATION_RIGHT'; amount: number }
+  | { type: 'LINK_RIGHT' }
+  | { type: 'MINT_RIGHT' }
   | { type: 'ANY' }
 
 export interface Balance { settled: number; future: number; spendable: number }
@@ -60,9 +62,14 @@ export interface AssetNia extends AssetBase { ticker: string; issuedSupply: numb
 export interface AssetCfa extends AssetBase { issuedSupply: number }
 export interface AssetUda extends AssetBase { ticker: string; token: TokenLight | null }
 export interface AssetIfa extends AssetBase {
-  ticker: string
+  ticker: string | null
   initialSupply: number
   maxSupply: number
+  knownCirculatingSupply: number
+  rejectListUrl: string | null
+}
+export interface AssetBfa extends AssetBase {
+  ticker: string | null
   knownCirculatingSupply: number
   rejectListUrl: string | null
 }
@@ -71,6 +78,7 @@ export interface Assets {
   uda: AssetUda[] | null
   cfa: AssetCfa[] | null
   ifa: AssetIfa[] | null
+  bfa?: AssetBfa[] | null
 }
 
 export interface Metadata {
