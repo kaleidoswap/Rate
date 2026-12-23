@@ -56,6 +56,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   Arkade swap packages and `nostr-tools` ship one build instead of both their
   ESM and CJS builds, and only the lucide icons in use ship.
 
+### Fixed
+- **Arkade offline delegation works again.** Since 0.21.0 the wallet connected
+  without the delegator, so the balance at the delegated address could be
+  missing and payments were not renewed while the app was closed. The funds
+  were not lost: they show again after the update. Uses
+  `@kaleidoswap/wallet-engine` 1.0.0-beta.118.
+
 ### Security
 - The wallet engine's module registry is sealed once the app has registered
   its protocol modules, so no later code can replace one.

@@ -31,7 +31,7 @@
     "@expo/vector-icons": "^15.1.1",
     "@kaleidorg/kaleido-ui": "npm:kaleido-ui@^0.1.125",
     "@kaleidoswap/mind": "0.11.1",
-    "@kaleidoswap/wallet-engine": "1.0.0-beta.117",
+    "@kaleidoswap/wallet-engine": "1.0.0-beta.118",
     "@levischuck/tiny-cbor": "^0.3.6",
     "@noble/curves": "^1.9.0",
     "@noble/hashes": "^1.8.0",
