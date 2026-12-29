@@ -97,12 +97,20 @@ interface Asset {
 
 type SwapNetworkChoice = 'mainnet' | 'mutinynet';
 
+function safeReceiveChain(account: 'SPARK' | 'RGB' | 'ARKADE'): string | undefined {
+  try {
+    return receiveAccountChain(account);
+  } catch {
+    return undefined;
+  }
+}
+
 function detectInitialSwapNetwork(): SwapNetworkChoice {
-  const sparkChain = receiveAccountChain('SPARK');
+  const sparkChain = safeReceiveChain('SPARK');
   if (sparkChain === 'mainnet') return 'mainnet';
-  const rgbChain = receiveAccountChain('RGB');
+  const rgbChain = safeReceiveChain('RGB');
   if (rgbChain === 'mainnet') return 'mainnet';
-  const arkadeChain = receiveAccountChain('ARKADE');
+  const arkadeChain = safeReceiveChain('ARKADE');
   if (sparkChain || rgbChain || arkadeChain) return 'mutinynet';
   return 'mainnet';
 }
@@ -348,7 +356,7 @@ export default function SwapScreen({ navigation, route }: Props) {
       // node matches the chosen swap environment (mainnet vs mutinynet).
       try {
         const rgbAdapter = protocolManager.getAdapterIfAvailable('RGB_LN');
-        const rgbNetRaw = String((rgbAdapter as any)?.network ?? receiveAccountChain('RGB') ?? '').toLowerCase();
+        const rgbNetRaw = String((rgbAdapter as any)?.network ?? safeReceiveChain('RGB') ?? '').toLowerCase();
         const rgbMatchesEnv =
           !rgbNetRaw ||
           (targetNetwork === 'mainnet'

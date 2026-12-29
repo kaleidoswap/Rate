@@ -33,7 +33,7 @@ afterEach(() => {
 test.each(['beta', 'store'])('a %s build defaults to Spark and RGB on-device during onboarding', channel => {
   const { DEFAULT_ACCOUNTS, SETUP_ACCOUNTS } = loadChoices(channel);
   expect(DEFAULT_ACCOUNTS).toEqual({ spark: true, arkade: false, bark: false, rgbOnDevice: true });
-  expect(SETUP_ACCOUNTS.map(account => account.key)).toEqual(['spark', 'rgbOnDevice']);
+  expect(SETUP_ACCOUNTS.map(account => account.key)).toEqual(['spark', 'rgbOnDevice', 'arkade']);
 });
 
 test('a development build offers choices with Spark and RGB initially selected', () => {
