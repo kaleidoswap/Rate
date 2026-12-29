@@ -10,7 +10,7 @@ import { currentBarkHost, isBarkOff, loadBarkHost, saveBarkNetwork, setBarkOff }
 import { toEngineProtocol } from '../utils/protocol-bridge'
 // screens/SettingsScreen.tsx
 import React, { useCallback, useState, useEffect, useMemo } from 'react';
-import { View, ScrollView, StyleSheet, Switch, Alert, Text, TouchableOpacity, BackHandler, Keyboard, Platform } from 'react-native';
+import { View, ScrollView, StyleSheet, Switch, Alert, Text, TouchableOpacity, BackHandler, Keyboard, Platform, Clipboard } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { useFocusEffect } from '@react-navigation/native';
@@ -39,7 +39,7 @@ import { useFeature } from '../hooks/useFeature';
 import { CRASH_REPORTING_AVAILABLE } from '../services/crashReporting';
 import { feedback } from '../utils/feedback';
 import { OptionSheet, type SheetOption } from '../components/OptionSheet';
-import Constants from 'expo-constants';
+import { readAppUpdateInfo } from '../services/updateInfo';
 import { formatDenominatedAmount, useBitcoinPriceIn } from '../utils/bitcoinUnits';
 import { loadBtcBalance, setActiveWallet } from '../store/slices/walletSlice';
 import { Button, Input, MainHeader } from '../components';
@@ -78,6 +78,7 @@ const LABS_TERMS = 'labs experimental features beta arkade prismo assistant cont
 const BACKUP_TERMS = 'security backup rgb data restore view recovery phrase seed words mnemonic';
 const ACCOUNT_TERMS = 'accounts wallet protocols network spark arkade rgb bark servers mutinynet signet regtest testnet mainnet';
 const WALLET_TOOL_TERMS = 'advanced wallet tools open lightning channel liquidity';
+const ABOUT_TERMS = 'about informazioni version build update ota channel runtime bundle embedded';
 const APP_LOCK_TERMS = 'app lock biometric face id touch fingerprint pin passcode auto-lock autolock timeout';
 const AUTO_LOCK_MINUTES = [0, 1, 5, 15, 30, 60];
 const autoLockLabel = (m: number) => m === 0 ? 'Immediately' : m === 60 ? 'After 1 hour' : `After ${m} minute${m === 1 ? '' : 's'}`;
@@ -114,9 +115,11 @@ const Row: React.FC<{
   description?: string;
   value?: string;
   onPress?: () => void;
+  onLongPress?: () => void;
+  accessibilityHint?: string;
   right?: React.ReactNode;
   first?: boolean;
-}> = ({ icon, iconNode, iconColor, label, description, value, onPress, right, first }) => {
+}> = ({ icon, iconNode, iconColor, label, description, value, onPress, onLongPress, accessibilityHint, right, first }) => {
   const { t } = useAppLanguage();
   const theme = useAppTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -139,9 +142,9 @@ const Row: React.FC<{
       )}
     </View>
   );
-  if (onPress) {
+  if (onPress || onLongPress) {
     return (
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={t(label)} activeOpacity={0.7} onPress={onPress}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={t(label)} accessibilityHint={accessibilityHint ? t(accessibilityHint) : undefined} activeOpacity={0.7} onPress={onPress} onLongPress={onLongPress}>
         {content}
       </TouchableOpacity>
     );
@@ -165,8 +168,27 @@ export default function SettingsScreen({ navigation }: Props) {
     arkade: useFeature('arkade'), prismo: useFeature('prismo'), map: useFeature('map'), nwc: useFeature('nwc'),
     rgbNode: useFeature('rgbNode'), lsp: useFeature('lsp'), bark: useFeature('bark'), rgbOnDevice: useFeature('rgbOnDevice'),
   };
-  const expoVersion = Constants.expoConfig?.version;
-  const expoBuildVersion = Constants.expoConfig?.ios?.buildNumber;
+  const updateInfo = useMemo(() => readAppUpdateInfo(), []);
+  const expoVersion = updateInfo.version;
+  const updateSummary = (() => {
+    const build = updateInfo.buildNumber ? `${t('Build')} ${updateInfo.buildNumber}` : null;
+    if (updateInfo.isDev || !updateInfo.updatesEnabled) {
+      return [build, t(updateInfo.sourceLabel)].filter(Boolean).join(' · ');
+    }
+    const source = updateInfo.isEmbeddedLaunch
+      ? t('Embedded')
+      : ['OTA', updateInfo.updateIdShort, updateInfo.createdAtLabel].filter(Boolean).join(' · ');
+    return [build, updateInfo.channel, updateInfo.runtimeShort, source].filter(Boolean).join(' · ');
+  })();
+  const copyUpdateDetails = () => { Clipboard.setString(updateInfo.details); feedback.success(); };
+  const showAbout = () => Alert.alert(
+    t('KaleidoSwap Wallet'),
+    `${updateInfo.details}\n\n${t('A non-custodial Bitcoin & RGB wallet.')}`,
+    [
+      { text: t('Copy'), onPress: copyUpdateDetails },
+      { text: t('OK') },
+    ],
+  );
   const [settingsQuery, setSettingsQuery] = useState('');
   const [accountsExpanded, setAccountsExpanded] = useState(false);
   type SettingsPage = 'preferences' | 'security' | 'connections' | 'advanced' | 'labs';
@@ -189,6 +211,7 @@ export default function SettingsScreen({ navigation }: Props) {
     ...(feature.lsp ? [{ page: 'advanced', terms: WALLET_TOOL_TERMS }] : []),
     { page: 'security', terms: 'danger remove delete wallet' },
     { page: 'labs', terms: LABS_TERMS },
+    { page: null, terms: ABOUT_TERMS },
   ];
   const query = settingsQuery.trim().toLowerCase();
   const showSection = (terms: string) => account ? false : query
@@ -819,10 +842,18 @@ export default function SettingsScreen({ navigation }: Props) {
             {feature.map && <Row icon="map-outline" label="Places to pay" description="Nearby businesses accepting bitcoin" onPress={() => navigation.navigate('Map')} />}
             <Row icon="flask-outline" label="Labs" description="Experimental features you can turn on" onPress={() => openPage('labs')} />
             {(__DEV__ || !RGB_VIA_NWC || feature.lsp) && <Row icon="construct-outline" label="Advanced" onPress={() => openPage('advanced')} />}
-            <Row icon="information-circle-outline" label="About" value={`v${expoVersion ?? '—'}`} onPress={() => Alert.alert('KaleidoSwap Wallet', `Version ${expoVersion ?? '—'}\nBuild ${expoBuildVersion ?? '—'}\n\nA non-custodial Bitcoin & RGB wallet.`)} />
+            <Row icon="information-circle-outline" label="About" description={updateSummary} value={`v${expoVersion ?? '—'}`}
+              accessibilityHint="Long-press to copy update details" onLongPress={copyUpdateDetails} onPress={showAbout} />
 
           </Group>
         </>}
+        {!!query && !account && showSection(ABOUT_TERMS) && (
+          <Group>
+            <Row first icon="information-circle-outline" label="About" description={updateSummary} value={`v${expoVersion ?? '—'}`}
+              accessibilityHint="Long-press to copy update details" onLongPress={copyUpdateDetails} onPress={showAbout} />
+          </Group>
+        )}
+
         {page === 'labs' && !account && <Text style={styles.pageDescription}>{t('Experimental features are still being tested. Turn one on to try it; your funds stay in their accounts whether it is on or off.')}</Text>}
         {page === 'security' && !account && <Text style={styles.pageDescription}>Lock the app on this phone and keep your recovery phrase private. The phrase gives access to your funds.</Text>}
 

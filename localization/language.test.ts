@@ -49,6 +49,8 @@ it('translates navigation across languages and falls back for untranslated text'
   expect(translate('en', 'Activity')).toBe('Activity');
   expect(translate('it', 'Spark')).toBe('Spark');
   expect(translate('ja', 'Spark')).toBe('Spark');
+  expect(translate('it', 'Updates disabled (dev)')).toBe('Aggiornamenti disattivati (dev)');
+  expect(translate('it', 'Long-press to copy update details')).toBe('Tieni premuto per copiare i dettagli dell’aggiornamento');
 });
 
 it('keeps all 7 extra locales complete on the shared key set', () => {
