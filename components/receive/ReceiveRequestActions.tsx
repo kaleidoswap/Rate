@@ -156,7 +156,9 @@ export function ReceiveRequestActions({
           accessibilityState={{ expanded }}
           activeOpacity={0.7}
           onPress={() => setExpanded(v => !v)}
-          style={addressBox}
+          hitSlop={{ top: 8, bottom: 8 }}
+          // Closed it is a caption under the code; it gets a frame only once opened.
+          style={expanded ? addressBox : { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: t.spacing[1.5], paddingVertical: t.spacing[1] }}
         >
           <AddressGroups value={value} collapsed={!expanded} />
           <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={14} color={t.colors.text.tertiary} />

@@ -15,8 +15,8 @@ test('an open address is whole, in rows of four groups of four', () => {
   expect(screen.getByLabelText(address)).toBeTruthy();
 });
 
-test('a closed address is one line with its first and last groups', () => {
+test('a closed address is one line: its start and its end', () => {
   const screen = render(<AddressGroups value={address} collapsed />);
-  expect(groupsOf(screen)).toEqual(['bc1p', 'v88t', 'vwp4', '…', 'gnfq', 'jdzg', 'ju']);
+  expect(screen.getByLabelText(address).props.children.join('')).toBe('bc1pv88t…fqjdzgju');
   expect(addressOf('lightning:name@example.com')).toBe('name@example.com');
 });
