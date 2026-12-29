@@ -266,13 +266,15 @@ test('security explains both recovery requirements and opens RGB backup manageme
   expect(screen.getByLabelText('RGB data backup')).toBeTruthy();
 });
 
-test('keeps display preferences separate from technical wallet tools', async () => {
+test('exposes a single Advanced mode toggle on Settings home without duplicating it in Preferences', async () => {
   const screen = render(<SettingsScreen navigation={navigation} />);
   await act(async () => {});
+  expect(screen.getByLabelText('Advanced mode')).toBeTruthy();
   expect(screen.queryByLabelText('Display detail')).toBeNull();
   expect(screen.queryByLabelText('Component preview')).toBeNull();
   fireEvent.press(screen.getByLabelText('Preferences'));
-  expect(screen.getByLabelText('Display detail')).toBeTruthy();
+  expect(screen.queryByLabelText('Display detail')).toBeNull();
+  expect(screen.getByLabelText('Language')).toBeTruthy();
 });
 
 test('offers one persisted language preference for the app and Prismo', async () => {

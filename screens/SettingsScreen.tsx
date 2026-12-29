@@ -780,7 +780,11 @@ export default function SettingsScreen({ navigation }: Props) {
               icon="layers-outline"
               iconColor={theme.colors.primary[500]}
               label="Advanced mode"
-              description={isAdvancedMode ? 'Showing layer filters, network controls and routes' : 'Enable extra layers, network filters and route controls'}
+              description={
+                isAdvancedMode
+                  ? 'Layer filters, network badges and manual route controls are on'
+                  : 'Show layer filters, network badges and manual route controls'
+              }
               right={
                 <Switch
                   accessibilityLabel="Advanced mode"
@@ -1047,14 +1051,6 @@ export default function SettingsScreen({ navigation }: Props) {
             onPress={() => { Keyboard.dismiss(); setAccount('rgb-backup'); }} />}
         </Group>
         <Text style={styles.pageDescription}>Keep both your recovery phrase and any required account backups. A connected Lightning node has its own backup procedure.</Text>
-        </>}
-
-        {/* Preferences — display detail first: it shapes everything else. */}
-        {showSection('display detail mode lite advanced simple view interface') && <>
-          <SectionLabel>Interface detail</SectionLabel>
-          <Group>
-          <Row first icon="options-outline" label="Display detail" description="How much detail the app shows" value={disclosureLevel === 'lite' ? 'Simple' : 'Advanced'} onPress={() => setActiveSheet('display')} />
-          </Group>
         </>}
 
         {showSection('preferences bitcoin balance unit sats satoshis btc denomination sound sounds payment currency fiat notifications language lingua italiano english espanol francais deutsch portugues crash reports bugs privacy') && <>

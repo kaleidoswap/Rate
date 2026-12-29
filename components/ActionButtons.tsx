@@ -109,10 +109,10 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     },
     actionPill: {
         flex: 1,
-        minHeight: 72,
-        borderRadius: theme.borderRadius['2xl'],
+        minHeight: 68,
+        borderRadius: theme.borderRadius.lg,
         borderWidth: 1,
-        paddingVertical: theme.spacing[3],
+        paddingVertical: theme.spacing[2.5],
         paddingHorizontal: theme.spacing[2],
         alignItems: 'center',
         justifyContent: 'center',

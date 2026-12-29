@@ -3,16 +3,25 @@
  *
  * The build channel (EXPO_PUBLIC_CHANNEL) sets the ceiling:
  * - `dev` (default): everything exists and Labs features start on.
- * - `beta` / `store`: Held features don't exist; Labs features exist but start
- *   off until the user turns them on in Settings → Labs.
+ * - `beta` / `store`: Held features don't exist; Labs features (Prismo only)
+ *   exist but start off until the user turns them on in Settings → Labs.
  */
 
 export type Channel = 'dev' | 'beta' | 'store';
 
 /** Always-on core features shipped in every build channel (dev, beta, store). */
-export const CORE_FEATURES = ['rgbOnDevice'] as const;
-/** Off by default outside `dev`; the user can turn them on. */
-export const LABS_FEATURES = ['arkade', 'makerSwaps', 'prismo', 'social', 'map', 'nwc', 'rgbNode', 'lsp'] as const;
+export const CORE_FEATURES = [
+  'rgbOnDevice',
+  'arkade',
+  'makerSwaps',
+  'social',
+  'map',
+  'nwc',
+  'rgbNode',
+  'lsp',
+] as const;
+/** Off by default outside `dev`; only Prismo stays in Labs. */
+export const LABS_FEATURES = ['prismo'] as const;
 /** Not shipped outside `dev`. */
 export const HELD_FEATURES = ['bark', 'merchantOffer'] as const;
 
@@ -50,12 +59,5 @@ export function isFeatureOn(feature: Feature, labs: LabsState | undefined, chann
 }
 
 export const LABS_COPY: Record<LabsFeature, { label: string; description: string }> = {
-  arkade: { label: 'Arkade account', description: 'Low-fee off-chain bitcoin on Ark' },
-  makerSwaps: { label: 'KaleidoSwap maker swaps', description: 'Cross-layer Submarine & Reverse swaps via Maker v2' },
-  prismo: { label: 'Prismo', description: 'On-device assistant for chat and voice' },
-  social: { label: 'Contacts and chat', description: 'Pay and message your Nostr contacts' },
-  map: { label: 'Places to pay', description: 'Nearby businesses accepting bitcoin' },
-  nwc: { label: 'Wallet connections', description: 'Connect an NWC wallet to this app' },
-  rgbNode: { label: 'RGB Lightning node', description: 'Use your own RGB Lightning node' },
-  lsp: { label: 'Lightning channels', description: 'Open channels with a liquidity provider' },
+  prismo: { label: 'Prismo', description: 'On-device AI assistant for chat and voice' },
 };

@@ -25,7 +25,7 @@ export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarPro
   const renderItem = (route: typeof state.routes[number], index: number) => {
     const { options } = descriptors[route.key];
     const focused = state.index === index;
-    const color = focused ? theme.colors.text.primary : theme.colors.text.tertiary;
+    const color = focused ? theme.colors.primary[500] : theme.colors.text.secondary;
     const label = t(String(options.tabBarLabel ?? route.name));
     // Payments waiting for a check surface on the Activity tab; the badge says how many.
     const badge = route.name === 'Activity' ? pending : 0;
@@ -104,7 +104,7 @@ export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarPro
           style={tabStyles.scanSlot}
         >
           <View style={tabStyles.scanButton}>
-            <Ionicons name="scan" size={20} color={theme.colors.text.inverse} />
+            <Ionicons name="scan" size={20} color={theme.colors.primary[500]} />
           </View>
           <Text style={[tabStyles.label, tabStyles.scanLabel]} numberOfLines={1}>
             {t('Scan')}
@@ -127,9 +127,9 @@ const makeStyles = (theme: ReturnType<typeof useAppTheme>) =>
       flexDirection: 'row',
       alignItems: 'center',
       borderRadius: theme.borderRadius.full,
-      backgroundColor: theme.colors.surface.elevated,
+      backgroundColor: theme.colors.surface.primary,
       borderWidth: 1,
-      borderColor: theme.colors.border.light,
+      borderColor: theme.colors.border.medium,
       paddingHorizontal: theme.spacing[1.5],
       paddingVertical: theme.spacing[1.5],
       ...theme.shadows.lg,
@@ -144,7 +144,7 @@ const makeStyles = (theme: ReturnType<typeof useAppTheme>) =>
       paddingVertical: theme.spacing[1],
     },
     itemSelected: {
-      backgroundColor: theme.colors.surface.highlight,
+      backgroundColor: theme.colors.primary[500] + '18',
     },
     iconWrap: {
       position: 'relative',
@@ -182,15 +182,16 @@ const makeStyles = (theme: ReturnType<typeof useAppTheme>) =>
       gap: 2,
     },
     scanButton: {
-      width: 38,
+      width: 40,
       height: 30,
       borderRadius: theme.borderRadius.full,
-      backgroundColor: theme.colors.text.primary,
+      backgroundColor: theme.colors.primary[500] + '20',
+      borderWidth: 1.5,
+      borderColor: theme.colors.primary[500],
       alignItems: 'center',
       justifyContent: 'center',
-      ...theme.shadows.sm,
     },
     scanLabel: {
-      color: theme.colors.text.primary,
+      color: theme.colors.primary[500],
     },
   });

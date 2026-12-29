@@ -546,7 +546,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: theme.colors.surface.primary,
-        borderRadius: theme.borderRadius['2xl'],
+        borderRadius: theme.borderRadius.lg,
         padding: theme.spacing[3.5],
         marginBottom: theme.spacing[2],
         borderWidth: StyleSheet.hairlineWidth,
