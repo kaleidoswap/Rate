@@ -1,0 +1,105 @@
+name: iOS Simulator Maestro
+
+# Manual simulator build and UI smoke. Pull-request CI stays on ci.yml
+# (type-check, lint, Jest) and does not compile native code.
+on:
+  workflow_dispatch:
+    inputs:
+      flow:
+        description: Maestro flow path
+        type: string
+        default: .maestro/onboarding-to-backup.yaml
+
+concurrency:
+  group: ios-simulator-maestro-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    name: Build simulator app and run Maestro
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Read pinned kaleido-pay commit
+        id: kaleido-pay
+        run: |
+          pin="$(tr -d '[:space:]' < kaleido-pay.ref)"
+          echo "$pin" | grep -Eq '^[0-9a-f]{40}$'
+          echo "kaleidoPayPin=$pin" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: kaleidoswap/kaleido-pay
+          ref: ${{ steps.kaleido-pay.outputs.kaleidoPayPin }}
+          path: universal-bolt12
+      - name: Place universal-bolt12 beside the app
+        run: mv universal-bolt12 ../universal-bolt12 && (cd ../universal-bolt12 && npm ci --ignore-scripts)
+
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install CocoaPods
+        run: |
+          export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+          cd ios && pod install
+
+      - name: Boot an iPhone simulator
+        id: simulator
+        run: |
+          UDID="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ && /Shutdown/ { print $2; exit }')"
+          if [ -z "$UDID" ]; then
+            echo "No available iPhone simulator" >&2
+            exit 1
+          fi
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build Release simulator app
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: SKIP_INSTALL=1 bash scripts/ios-simulator.sh build
+
+      - name: Install and launch
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          bash scripts/ios-simulator.sh install
+          bash scripts/ios-simulator.sh launch
+
+      - name: Install Maestro
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Run Maestro
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+          MAESTRO_FLOW: ${{ inputs.flow }}
+        run: |
+          case "$MAESTRO_FLOW" in
+            .maestro/*.yaml) ;;
+            *) echo "Flow must be a .maestro/*.yaml path" >&2; exit 1 ;;
+          esac
+          test -f "$MAESTRO_FLOW"
+          maestro --device "$SIMULATOR_UDID" test "$MAESTRO_FLOW" --debug-output "$RUNNER_TEMP/maestro"
+
+      - name: Upload Maestro screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro-screenshots
+          path: ${{ runner.temp }}/maestro
+          if-no-files-found: ignore
