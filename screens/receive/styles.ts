@@ -204,6 +204,16 @@ export const createReceiveStyles = (theme: ThemeType) => StyleSheet.create({
     fontSize: theme.typography.fontSize.sm,
     color: theme.colors.text.secondary,
   },
+  // Share/Copy stay on screen however long the request above them is.
+  pinnedActions: {
+    paddingHorizontal: theme.spacing[5],
+    paddingTop: theme.spacing[3],
+    paddingBottom: theme.spacing[2],
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.colors.border.light,
+    backgroundColor: theme.colors.background.primary,
+  },
+
   rgbEditFooter: {
     paddingHorizontal: theme.spacing[5],
     paddingVertical: theme.spacing[3],

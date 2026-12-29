@@ -15,6 +15,7 @@ export function ReceiveRequestActions({
   showNetworkLabel = true,
   network,
   summary,
+  part = 'all',
 }: {
   value: string;
   label?: string;
@@ -22,6 +23,8 @@ export function ReceiveRequestActions({
   showNetworkLabel?: boolean;
   network?: string;
   summary?: string;
+  /** `details` and `buttons` split the request from its Share/Copy bar, for a bar pinned under the scroll. */
+  part?: 'all' | 'details' | 'buttons';
 }) {
   const t = useAppTheme();
   const { fontScale } = useWindowDimensions();
@@ -67,6 +70,8 @@ export function ReceiveRequestActions({
     }
   };
 
+  const details = part !== 'buttons';
+  const buttons = part !== 'details';
   const ink = t.colors.text.inverse;
   const button = {
     minHeight: 50,
@@ -80,10 +85,10 @@ export function ReceiveRequestActions({
   };
 
   return (
-    <View style={{ width: '100%', gap: t.spacing[3], paddingTop: t.spacing[2] }}>
-      {showNetworkLabel && <PaymentNetworkLabel request={value} network={network} />}
+    <View style={{ width: '100%', gap: t.spacing[3], paddingTop: buttons && !details ? 0 : t.spacing[2] }}>
+      {details && showNetworkLabel && <PaymentNetworkLabel request={value} network={network} />}
 
-      {showValue && (
+      {details && showValue && (
         <View>
           <TouchableOpacity
             accessibilityRole="button"
@@ -129,7 +134,7 @@ export function ReceiveRequestActions({
         </View>
       )}
 
-      {!showValue && !!value && (
+      {details && !showValue && !!value && (
         <PressableScale
           scaleTo={0.98}
           onPress={() => void copy()}
@@ -164,7 +169,7 @@ export function ReceiveRequestActions({
         </PressableScale>
       )}
 
-      <View style={{ flexDirection: fontScale > 1.3 ? 'column' : 'row', gap: t.spacing[2.5] }}>
+      {buttons && <View style={{ flexDirection: fontScale > 1.3 ? 'column' : 'row', gap: t.spacing[2.5] }}>
         {/* Share is the primary: the code is meant to be shown, not pasted. */}
         <PressableScale
           scaleTo={0.97}
@@ -201,7 +206,7 @@ export function ReceiveRequestActions({
             {copied ? 'Copied' : 'Copy'}
           </Text>
         </PressableScale>
-      </View>
+      </View>}
 
       {!!error && (
         <Text accessibilityRole="alert" style={{ color: t.colors.warning[500] }}>

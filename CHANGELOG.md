@@ -61,6 +61,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Fixed
+- **Receive keeps Share and Copy on screen.** The two buttons sit in a bar
+  under the request instead of at the end of the scroll, where most phones cut
+  them off.
+- **Wallet setup fits small phones.** The backup step shows all 12 words
+  without scrolling (the warning moved under them), and the first step no
+  longer hides the Restore link under the Continue button.
 - **Arkade offline delegation works again.** Since 0.21.0 the wallet connected
   without the delegator, so the balance at the delegated address could be
   missing and payments were not renewed while the app was closed. The funds

@@ -62,7 +62,9 @@ export default function WalletSetupScreen({ navigation }: Props) {
   // The RGB node step (NWC) only where the build ships it and Labs has it on.
   const rgbNodeStep = useFeature('rgbNode');
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  // Small phones drop the decorative step icon so the step's own content stays above the footer.
+  const compact = windowHeight - insets.top - insets.bottom < 700;
   const dispatch = useAppDispatch();
   const [step, setStep] = useState<SetupStep>('welcome');
   // No screenshots / recordings while the new recovery phrase is on screen.
@@ -429,11 +431,13 @@ export default function WalletSetupScreen({ navigation }: Props) {
       keyboardDismissMode="none"
       contentContainerStyle={styles.scrollContent}
     >
-      <View style={styles.iconHeader}>
-        <View style={styles.welcomeIconContainer}>
-          <Ionicons name="wallet" size={32} color={theme.colors.primary[500]} />
+      {!compact && (
+        <View style={styles.iconHeader}>
+          <View style={styles.welcomeIconContainer}>
+            <Ionicons name="wallet" size={32} color={theme.colors.primary[500]} />
+          </View>
         </View>
-      </View>
+      )}
 
       <Text style={styles.stepTitle}>{prismoText('Create Your Wallet')}</Text>
       <Text style={styles.stepDescription}>
@@ -495,11 +499,13 @@ export default function WalletSetupScreen({ navigation }: Props) {
       keyboardDismissMode="none"
       contentContainerStyle={styles.scrollContent}
     >
-      <View style={styles.iconHeader}>
-        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
-          <Ionicons name="git-network" size={32} color={theme.colors.primary[500]} />
+      {!compact && (
+        <View style={styles.iconHeader}>
+          <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
+            <Ionicons name="git-network" size={32} color={theme.colors.primary[500]} />
+          </View>
         </View>
-      </View>
+      )}
 
       <Text style={styles.stepTitle}>{prismoText('Choose accounts')}</Text>
       <Text style={styles.stepDescription}>
@@ -547,11 +553,13 @@ export default function WalletSetupScreen({ navigation }: Props) {
       keyboardDismissMode="none"
       contentContainerStyle={styles.scrollContent}
     >
-      <View style={styles.iconHeader}>
-        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
-          <NetworkIcon network="rgb" size={32} />
+      {!compact && (
+        <View style={styles.iconHeader}>
+          <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
+            <NetworkIcon network="rgb" size={32} />
+          </View>
         </View>
-      </View>
+      )}
 
       <Text style={styles.stepTitle}>{prismoText('Lightning wallet')}</Text>
       <Text style={styles.stepDescription}>
@@ -628,23 +636,11 @@ export default function WalletSetupScreen({ navigation }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        <View style={styles.iconHeader}>
-          <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
-            <Ionicons name="shield-checkmark-outline" size={32} color={theme.colors.warning[500]} />
-          </View>
-        </View>
 
         <Text style={styles.stepTitle}>{prismoText('Backup Recovery Phrase')}</Text>
         <Text style={styles.stepDescription}>
           Write down these 12 words in order. You'll need them to restore your wallet if you lose access.
         </Text>
-
-        <View style={styles.warningBox}>
-          <Ionicons name="warning" size={20} color={theme.colors.warning[600]} />
-          <Text style={styles.warningText}>
-            Never share your recovery phrase. Anyone with these words can access your funds.
-          </Text>
-        </View>
 
         <Card style={styles.mnemonicCard}>
           <View style={styles.mnemonicGrid}>
@@ -675,6 +671,13 @@ export default function WalletSetupScreen({ navigation }: Props) {
           </TouchableOpacity>
         </Card>
 
+        <View style={styles.warningBox}>
+          <Ionicons name="warning" size={20} color={theme.colors.warning[600]} />
+          <Text style={styles.warningText}>
+            Never share your recovery phrase. Anyone with these words can access your funds.
+          </Text>
+        </View>
+
         <View style={styles.tipContainer}>
           <View style={styles.tipIcon}>
             <Ionicons name="bulb-outline" size={18} color={theme.colors.info[500]} />
@@ -693,11 +696,13 @@ export default function WalletSetupScreen({ navigation }: Props) {
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.scrollContent}
     >
-      <View style={styles.iconHeader}>
-        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
-          <Ionicons name="checkbox-outline" size={32} color={theme.colors.success[500]} />
+      {!compact && (
+        <View style={styles.iconHeader}>
+          <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
+            <Ionicons name="checkbox-outline" size={32} color={theme.colors.success[500]} />
+          </View>
         </View>
-      </View>
+      )}
 
       <Text style={styles.stepTitle}>{prismoText('Check your backup')}</Text>
       <Card style={styles.confirmCard}>

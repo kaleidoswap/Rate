@@ -58,3 +58,12 @@ test('shares an RGB invoice with its asset and route and copies the raw invoice'
   await act(async () => { fireEvent.press(ui.getByText('Copy')); });
   expect(Clipboard.setString).toHaveBeenCalledWith('rgb:invoice');
 });
+test('splits into the request details and a Share/Copy bar', () => {
+  const details = render(<ReceiveRequestActions value="bitcoin:first" part="details" />);
+  expect(details.getByLabelText('Tap to copy Payment request')).toBeTruthy();
+  expect(details.queryByLabelText('Share Payment request')).toBeNull();
+  const bar = render(<ReceiveRequestActions value="bitcoin:first" part="buttons" />);
+  expect(bar.getByLabelText('Share Payment request')).toBeTruthy();
+  expect(bar.getByLabelText('Copy Payment request')).toBeTruthy();
+  expect(bar.queryByLabelText('Tap to copy Payment request')).toBeNull();
+});
