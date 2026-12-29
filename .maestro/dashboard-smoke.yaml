@@ -1,0 +1,46 @@
+appId: com.kaleidoswap.wallet
+name: Dashboard smoke
+# Requires a wallet that already finished onboarding. Does not clear app data.
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Wallet balance"
+    timeout: 45000
+- takeScreenshot: dashboard
+- tapOn: "Receive"
+- extendedWaitUntil:
+    visible: "Receive"
+    timeout: 15000
+- takeScreenshot: receive
+- tapOn:
+    point: "9%,10%"
+- extendedWaitUntil:
+    visible: "Wallet balance"
+    timeout: 15000
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 15000
+- assertVisible: "Paste an invoice or address"
+- takeScreenshot: send
+- tapOn:
+    point: "9%,10%"
+- extendedWaitUntil:
+    visible: "Wallet balance"
+    timeout: 15000
+- tapOn: "Swap"
+- extendedWaitUntil:
+    visible: "Swap Assets"
+    timeout: 20000
+- takeScreenshot: swap
+- tapOn:
+    point: "9%,10%"
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Search settings"
+    timeout: 15000
+- assertVisible: "Preferences"
+- scrollUntilVisible:
+    element: "About"
+    direction: DOWN
+- takeScreenshot: settings

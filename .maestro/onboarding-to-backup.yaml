@@ -1,0 +1,26 @@
+appId: com.kaleidoswap.wallet
+name: Onboarding through wallet generation
+# Fresh install only. Stops on the recovery-phrase screen and does not type or
+# screenshot the phrase. New wallets start on mainnet. Do not fund this wallet.
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Create Your Wallet"
+    timeout: 45000
+- takeScreenshot: onboarding-welcome
+- tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Skip for now"
+    commands:
+      - tapOn: "Skip for now"
+- extendedWaitUntil:
+    visible: "Generate Wallet"
+    timeout: 20000
+- takeScreenshot: onboarding-accounts
+- tapOn: "Generate Wallet"
+- extendedWaitUntil:
+    visible: "Backup Recovery Phrase"
+    timeout: 90000
+- assertVisible: "Never share your recovery phrase. Anyone with these words can access your funds."

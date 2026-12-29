@@ -1,0 +1,19 @@
+appId: com.kaleidoswap.wallet
+name: Launch smoke
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Wallet balance"
+    timeout: 45000
+    optional: true
+- runFlow:
+    when:
+      visible: "Create Your Wallet"
+    commands:
+      - assertVisible: "Create Your Wallet"
+- runFlow:
+    when:
+      visible: "Wallet balance"
+    commands:
+      - assertVisible: "Wallet balance"
+- takeScreenshot: launch-smoke

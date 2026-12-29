@@ -290,6 +290,8 @@ pnpm test:coverage      # coverage report
 pnpm exec jest path/to/file.test.ts   # single file
 ```
 
+iOS Simulator builds and Maestro smoke flows are documented in [.maestro/README.md](.maestro/README.md). Build and launch with `bash scripts/ios-simulator.sh all`.
+
 Coverage floor (enforced by `jest.config.js` and checked in CI): current coverage, about 36% statements/lines, 35% functions, 34% branches. Raise it as tests are added.
 
 ---
