@@ -30,6 +30,7 @@ import ChatNotifications from './components/ChatNotifications';
 import PaymentNotifications from './components/PaymentNotifications';
 import NetworkService from './services/NetworkService';
 import { preloadFeedback } from './utils/feedback';
+import { downloadAvailableUpdate } from './services/otaUpdates';
 
 import { store, persistor } from './store';
 import { closeAgentWallet, watchAgentWalletLifecycle } from './services/agentWallet/lifecycle';
@@ -374,6 +375,10 @@ export default function App() {
 
     // Warm the UI sound cache so the first tap/chime plays without synthesis lag.
     preloadFeedback();
+
+    // Fetch a compatible OTA bundle in the background. expo-updates applies it
+    // on the next cold start; never reload here (a payment may be in flight).
+    void downloadAvailableUpdate();
 
     const stopAgentLifecycle = watchAgentWalletLifecycle(store, closeAgentWallet);
 

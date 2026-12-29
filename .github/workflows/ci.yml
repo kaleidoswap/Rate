@@ -80,6 +80,9 @@ jobs:
       - name: Native image asset formats
         run: node --test scripts/image-assets.test.cjs scripts/check-release-dependencies.test.cjs
 
+      - name: OTA and Quick build script tests
+        run: node --test scripts/configure-updates-native.test.cjs scripts/require-env.test.cjs scripts/ios-udid.test.cjs scripts/register-ios-device.test.cjs scripts/refresh-adhoc-profile.test.cjs
+
       - name: Unit tests (with the coverage floor from jest.config.js)
         run: pnpm exec jest --ci --coverage --coverageReporters=text-summary
 

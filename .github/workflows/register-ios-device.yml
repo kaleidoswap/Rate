@@ -1,0 +1,60 @@
+name: Register iOS device
+
+# After a tester shares their UDID (Firebase invite → Share UDID), register it
+# so the next Quick build's ad hoc profile includes the phone.
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: 'Device name, e.g. Ada iPhone'
+        type: string
+        required: true
+      udid:
+        description: 'iPhone UDID'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  register:
+    name: Register device
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Require App Store Connect secrets
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: bash scripts/require-env.sh ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_BASE64
+
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+
+      - name: Write App Store Connect API key
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: echo "$ASC_KEY_P8_BASE64" | base64 -d > "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Register UDID
+        env:
+          ASC_KEY_P8: ${{ runner.temp }}/AuthKey.p8
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          DEVICE_NAME: ${{ inputs.name }}
+          DEVICE_UDID: ${{ inputs.udid }}
+        run: |
+          node scripts/register-ios-device.mjs --name "$DEVICE_NAME" --udid "$DEVICE_UDID"
+          {
+            echo "### Device registration"
+            echo "- Name: ${{ inputs.name }}"
+            echo "- UDID: \`${{ inputs.udid }}\`"
+            echo
+            echo "Run **Quick build** next so the ad hoc profile includes this iPhone."
+          } >> "$GITHUB_STEP_SUMMARY"

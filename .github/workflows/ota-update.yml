@@ -1,0 +1,96 @@
+name: OTA update
+
+# Publish a JS/asset update to builds that already include expo-updates.
+# Native changes need a new Quick build or Release — fingerprint runtime
+# versions will not match otherwise.
+#
+# Dispatch this workflow on the branch you want to publish. A branch input
+# that checks out another ref would run untrusted code in this run's cache scope.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'EAS Update channel'
+        type: choice
+        required: true
+        default: preview
+        options: [preview, production]
+      message:
+        description: 'Update message shown in the Expo dashboard'
+        type: string
+        required: true
+
+concurrency:
+  group: ota-${{ inputs.channel }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish ${{ inputs.channel }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Require EXPO_TOKEN
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: bash scripts/require-env.sh EXPO_TOKEN
+
+      - name: Guard production publishes
+        if: inputs.channel == 'production' && github.ref != 'refs/heads/main'
+        run: |
+          echo '::error::production OTA updates must be published from main'
+          exit 1
+
+      - name: Read pinned kaleido-pay commit
+        id: kaleido-pay
+        run: echo "ref=$(tr -d '[:space:]' < kaleido-pay.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: kaleidoswap/kaleido-pay
+          ref: ${{ steps.kaleido-pay.outputs.ref }}
+          path: universal-bolt12
+      - name: Place universal-bolt12 beside the app
+        run: mv universal-bolt12 ../universal-bolt12 && (cd ../universal-bolt12 && npm ci --ignore-scripts)
+
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Publish EAS Update
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_UPDATES_CODE_SIGNING_KEY_PEM: ${{ secrets.EXPO_UPDATES_CODE_SIGNING_KEY }}
+          CHANNEL: ${{ inputs.channel }}
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          if [ -f certs/certificate.pem ] && [ -z "$EXPO_UPDATES_CODE_SIGNING_KEY_PEM" ]; then
+            echo '::error::Code signing is configured (certs/certificate.pem) but EXPO_UPDATES_CODE_SIGNING_KEY is missing'
+            exit 1
+          fi
+          if [ -n "$EXPO_UPDATES_CODE_SIGNING_KEY_PEM" ]; then
+            KEY="$RUNNER_TEMP/updates-private-key.pem"
+            printf '%s\n' "$EXPO_UPDATES_CODE_SIGNING_KEY_PEM" > "$KEY"
+            export EXPO_UPDATES_CODE_SIGNING_KEY="$KEY"
+          fi
+          bash scripts/ota-publish.sh "$CHANNEL" "$MESSAGE"
+          {
+            echo "### OTA update"
+            echo "- Channel: \`$CHANNEL\`"
+            echo "- Branch: \`${{ github.ref_name }}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Message: $MESSAGE"
+            echo
+            echo "Compatible binaries pick this up on the next cold start (no mid-session reload)."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -156,6 +156,19 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Store builds listen on the production EAS Update channel; TestFlight /
+      # beta builds stay on preview so a tester update never reaches store users.
+      - name: Configure expo-updates channel
+        env:
+          APP_CHANNEL: ${{ env.EXPO_PUBLIC_CHANNEL }}
+        run: |
+          CHANNEL=preview
+          if [ "$APP_CHANNEL" = "store" ]; then CHANNEL=production; fi
+          HASH="$(node scripts/configure-updates-native.mjs --platform android --channel preview --resolve-only | awk -F= '/^android=/{print $2}')"
+          echo "EXPO_UPDATES_FINGERPRINT_OVERRIDE=$HASH" >> "$GITHUB_ENV"
+          node scripts/configure-updates-native.mjs --platform android --channel "$CHANNEL"
+          echo "Android updates channel=$CHANNEL runtime=$HASH" >> "$GITHUB_STEP_SUMMARY"
+
       # Firebase config for FCM push. Optional: without it the APK builds without push.
       - name: Write google-services.json
         env:
@@ -250,6 +263,17 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Configure expo-updates channel
+        env:
+          APP_CHANNEL: ${{ env.EXPO_PUBLIC_CHANNEL }}
+        run: |
+          CHANNEL=preview
+          if [ "$APP_CHANNEL" = "store" ]; then CHANNEL=production; fi
+          HASH="$(node scripts/configure-updates-native.mjs --platform ios --channel preview --resolve-only | awk -F= '/^ios=/{print $2}')"
+          echo "EXPO_UPDATES_FINGERPRINT_OVERRIDE=$HASH" >> "$GITHUB_ENV"
+          node scripts/configure-updates-native.mjs --platform ios --channel "$CHANNEL"
+          echo "iOS updates channel=$CHANNEL runtime=$HASH" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write App Store Connect API key
         env:

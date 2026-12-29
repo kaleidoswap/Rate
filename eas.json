@@ -7,15 +7,18 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "channel": "preview",
       "ios": { "simulator": false }
     },
     "preview": {
       "distribution": "internal",
+      "channel": "preview",
       "env": { "EXPO_PUBLIC_CHANNEL": "beta" },
       "ios": { "simulator": false }
     },
     "production": {
       "autoIncrement": true,
+      "channel": "production",
       "env": { "EXPO_PUBLIC_CHANNEL": "store" },
       "ios": {
         "resourceClass": "m-medium"

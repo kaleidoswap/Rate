@@ -1,0 +1,6 @@
+# Channel headers are stamped per binary (preview vs production).
+ios/KaleidoSwap/Supporting/Expo.plist
+
+# Firebase configs are written from CI secrets and are absent from git.
+android/app/google-services.json
+ios/**/GoogleService-Info.plist
