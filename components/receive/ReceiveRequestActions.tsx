@@ -73,14 +73,19 @@ export function ReceiveRequestActions({
   const details = part !== 'buttons';
   const buttons = part !== 'details';
   const ink = t.colors.text.inverse;
+  // A centred pill that grows into a block when the address opens.
   const addressBox = {
-    alignSelf: 'stretch' as const,
-    paddingHorizontal: t.spacing[4],
-    paddingVertical: t.spacing[3],
+    alignSelf: 'center' as const,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: t.spacing[2],
+    paddingHorizontal: t.spacing[3.5],
+    paddingVertical: t.spacing[2],
     borderRadius: t.borderRadius.lg,
     backgroundColor: t.colors.surface.primary,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: t.colors.border.light,
+    maxWidth: '100%' as const,
   };
   const button = {
     minHeight: 50,
@@ -144,10 +149,18 @@ export function ReceiveRequestActions({
       )}
 
       {details && !buttons && !showValue && !!value && (
-        // The pinned bar has the Copy button: here the address is shown in full, to be checked.
-        <View accessible accessibilityLabel={label} style={addressBox}>
-          <AddressGroups value={value} />
-        </View>
+        // The pinned bar copies; here the address is checked: one line, or all of it on tap.
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={`${expanded ? 'Hide' : 'Show'} full ${label}`}
+          accessibilityState={{ expanded }}
+          activeOpacity={0.7}
+          onPress={() => setExpanded(v => !v)}
+          style={addressBox}
+        >
+          <AddressGroups value={value} collapsed={!expanded} />
+          <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={14} color={t.colors.text.tertiary} />
+        </TouchableOpacity>
       )}
 
       {details && buttons && !showValue && !!value && (
@@ -158,17 +171,18 @@ export function ReceiveRequestActions({
           accessibilityLabel={`Tap to copy ${label}`}
           style={[addressBox, copied && { borderColor: t.colors.primary[500] }]}
         >
-          <AddressGroups value={value} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing[1.5], marginTop: t.spacing[1.5] }}>
-            <Ionicons
-              name={copied ? 'checkmark' : 'copy-outline'}
-              size={14}
-              color={copied ? t.colors.primary[500] : t.colors.text.tertiary}
-            />
-            <Text style={{ color: copied ? t.colors.primary[500] : t.colors.text.tertiary, fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>
-              {copied ? 'Copied to clipboard' : 'Tap to copy'}
+          {copied ? (
+            <Text style={{ color: t.colors.primary[500], fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>
+              Copied to clipboard
             </Text>
-          </View>
+          ) : (
+            <AddressGroups value={value} collapsed />
+          )}
+          <Ionicons
+            name={copied ? 'checkmark' : 'copy-outline'}
+            size={14}
+            color={copied ? t.colors.primary[500] : t.colors.text.tertiary}
+          />
         </PressableScale>
       )}
 

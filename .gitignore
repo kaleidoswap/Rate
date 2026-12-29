@@ -55,3 +55,6 @@ output/
 # and they embed this checkout's absolute path.
 qvac/worker.bundle.js
 qvac/addons.manifest.json
+
+# The wasm rgb-lib build the web preview can run on (preview/web/fetch-rgb-wasm.sh)
+preview/web/vendor/

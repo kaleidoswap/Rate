@@ -21,7 +21,6 @@ import {
   registerWdkModule,
   sealWdkModuleRegistry,
   ArkadeWdkAdapter,
-  RgbLibWdkAdapter,
   type SparkAdapterConfig,
   type RlnAdapterConfig,
   type ArkadeAdapterConfig,
@@ -40,6 +39,7 @@ import {
   isRgbL1NetworkSwitchSupported, isRgbL1Ready, loadRgbL1Network, loadRgbL1Host, markRgbL1Ready, rgbL1Restorer, rgbLibModule, saveRgbL1Network, type RgbL1Network,
 } from './rgbL1'
 import { createRgbLibRnModule } from './rgbLibRn'
+import { createRgbL1Adapter, registerRgbL1PlatformModules } from './rgbL1Adapter'
 import { rgbOnlineOptions } from './rgbOnlineOptions'
 import { findRgbCloudBackup, restoreRgbFromCloud, runRgbBackup, scheduleRgbBackup, setRgbBackupContext } from './rgbBackup'
 import { RgbBackupLegacyConflict } from './rgbVss'
@@ -98,6 +98,7 @@ function registerWdkModuleLoaders(): void {
   // The engine's RGB_L1 adapter loads the WDK rgb module; on the phone that is native
   // rgb-lib behind the same surface (./rgbLibRn.ts), required only on connect.
   if (RGB_L1_ENABLED) {
+    registerRgbL1PlatformModules()
     // Every change (send, receive, settle) schedules the automatic cloud backup.
     // Each step and failure goes to the RGB diagnostics Settings › RGB shows and exports.
     registerWdkModule('@utexo/wdk-wallet-rgb', () => createRgbLibRnModule(rgbLibModule, {
@@ -126,7 +127,7 @@ export function getWdkProtocolManager(): ProtocolManager {
     register(new NwcRgbAdapter())
     // Liquid and Bark native libraries are omitted on mobile to keep binary size and UniFFI clean.
     if (ARKADE_ENABLED) register(withArkadeExitGuard(withArkadeBalance(new ArkadeWdkAdapter())))
-    if (RGB_L1_ENABLED) register(new RgbLibWdkAdapter())
+    if (RGB_L1_ENABLED) register(createRgbL1Adapter())
   }
   return _wdkManager
 }

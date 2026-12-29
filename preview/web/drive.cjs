@@ -9,7 +9,9 @@
 // Env:   OUT (screenshot dir, default output/web-preview), PROFILE (browser
 //        profile dir: the wallet created in the preview lives there),
 //        VW / VH (viewport, default 390x844), DSF (pixel ratio, default 2),
-//        URL (default http://localhost:8081/).
+//        URL (default http://localhost:8081/), DIALOG=dismiss to cancel the
+//        app's confirmations (they are accepted by default), DIALOG_VALUE for
+//        the option number of a multi-choice one.
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require('playwright');
@@ -33,6 +35,11 @@ const url = process.env.URL || 'http://localhost:8081/';
   const page = context.pages()[0] || await context.newPage();
   const errors = new Set();
   page.on('console', (m) => { if (m.type() === 'error') errors.add(`[console] ${m.text().slice(0, 300)}`); });
+  // The preview turns the app's confirmations into browser dialogs: accept them unless told otherwise.
+  page.on('dialog', async (d) => {
+    console.log(`[dialog:${d.type()}] ${d.message().replace(/\n+/g, ' / ').slice(0, 400)}`);
+    if (process.env.DIALOG === 'dismiss') await d.dismiss(); else await d.accept(process.env.DIALOG_VALUE);
+  });
   page.on('pageerror', (e) => errors.add(`[page] ${String(e.stack || e).slice(0, 500)}`));
   const load = async (target) => { await page.goto(target, { waitUntil: 'load', timeout: 240000 }); await page.waitForTimeout(6000); };
   if (!steps.some((s) => s.goto)) await load(url);

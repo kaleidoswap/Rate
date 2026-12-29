@@ -23,8 +23,10 @@ preview wallet) lives in `output/web-preview/.profile`.
 ## What is real and what is not
 
 Real: every screen and component, the theme and Satoshi fonts, Redux and
-redux-persist, navigation, SQLite (expo-sqlite's wasm build), wallet creation
-and Spark (its browser SDK connects to mainnet).
+redux-persist, navigation, SQLite (expo-sqlite's wasm build), wallet creation,
+Spark (mainnet and Regtest) and Arkade (mainnet and Mutinynet) through their
+JS SDKs, and RGB on its wasm build once fetched. The test networks are the
+place to try payments: the wallet's accounts switch network in Settings.
 
 Stand-ins, all in `stubs/` and wired in `metro.web.js`:
 
@@ -33,7 +35,10 @@ Stand-ins, all in `stubs/` and wired in `metro.web.js`:
 | `expo-secure-store` | `localStorage`. **Not secure: use throwaway wallets only, never a seed that holds funds.** |
 | `expo-file-system` | In memory, gone on reload |
 | `@qvac/sdk`, `react-native-bare-kit` | Model catalog only; Prismo cannot load a model |
-| RGB on this phone, Bark | Not available (native libraries): the app shows them as offline |
+| RGB on this phone | rgb-lib's wasm build, after `bash preview/web/fetch-rgb-wasm.sh` (about 20 MB, not committed): the engine's `RgbLibWasmAdapter`, state in IndexedDB. Without it the app shows RGB as not part of the build. Cloud backup and UTXO listing are native-only |
+| Arkade storage | In memory (SQLite's synchronous API needs `SharedArrayBuffer`): the wallet re-syncs on every load |
+| `Alert.alert` | Browser dialogs (`confirm` / `prompt`). react-native-web's own Alert does nothing, which would swallow every confirmation |
+| Bark | Not available (native library) |
 
 Also different from a phone:
 

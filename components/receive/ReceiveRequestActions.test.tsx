@@ -60,8 +60,9 @@ test('shares an RGB invoice with its asset and route and copies the raw invoice'
 });
 test('splits into the request details and a Share/Copy bar', () => {
   const details = render(<ReceiveRequestActions value="bitcoin:first" part="details" />);
-  expect(details.getByLabelText('Payment request')).toBeTruthy();
   expect(details.queryByLabelText('Tap to copy Payment request')).toBeNull();
+  fireEvent.press(details.getByLabelText('Show full Payment request')); // the address opens to be checked
+  expect(details.getByLabelText('Hide full Payment request')).toBeTruthy();
   expect(details.queryByLabelText('Share Payment request')).toBeNull();
   const bar = render(<ReceiveRequestActions value="bitcoin:first" part="buttons" />);
   expect(bar.getByLabelText('Share Payment request')).toBeTruthy();

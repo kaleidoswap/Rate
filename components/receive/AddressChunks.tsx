@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text, StyleSheet } from 'react-native';
+import { Text, View, StyleSheet } from 'react-native';
 import { useAppTheme } from '../../theme/ThemeProvider';
 
 interface AddressChunksProps {
@@ -50,10 +50,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 0.2,
   },
-  groups: {
-    fontSize: 14,
-    lineHeight: 22,
-    letterSpacing: 0.3,
+  // A left-aligned block, itself centred: the rows share their column edges.
+  groupRows: {
+    alignSelf: 'center',
+    alignItems: 'flex-start',
+    gap: 2,
+  },
+  groupRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  // Four monospace characters at 12px, so groups sit in columns.
+  group: {
+    fontSize: 12,
+    lineHeight: 18,
+    width: 30,
   },
 });
 
@@ -62,31 +73,42 @@ export function addressOf(value: string): string {
   return value.replace(/^[a-z][a-z0-9+.-]*:/i, '').split('?')[0];
 }
 
-/** Groups shown in full; longer values (invoices) keep their first and last groups. */
-const MAX_GROUPS = 24;
-const EDGE_GROUPS = 6;
+/** Groups per row when the address is open: rows line up as a block. */
+const GROUPS_PER_ROW = 4;
+/** Groups kept at each end when it is closed. */
+const EDGE_GROUPS = 3;
 
 /**
- * The whole address in groups of four characters, the way the browser
- * extension shows it: every group can be read back and compared. Alternate
- * groups dim slightly so the eye keeps its place across lines.
+ * An address in groups of four characters, the way the browser extension shows
+ * it. Closed, it is one line with the first and last groups; open, the whole
+ * address in aligned rows, so every group can be read back and compared.
  */
-export function AddressGroups({ value, align = 'center' }: { value: string; align?: 'center' | 'left' }) {
+export function AddressGroups({ value, collapsed = false }: { value: string; collapsed?: boolean }) {
   const theme = useAppTheme();
   const groups = addressOf(value).match(/.{1,4}/g) ?? [];
-  const shown = groups.length > MAX_GROUPS
-    ? [...groups.slice(0, EDGE_GROUPS), '…', ...groups.slice(-EDGE_GROUPS)]
-    : groups;
+  const short = collapsed && groups.length > EDGE_GROUPS * 2 + 1;
+  const rows: string[][] = short
+    ? [[...groups.slice(0, EDGE_GROUPS), '…', ...groups.slice(-EDGE_GROUPS)]]
+    : Array.from({ length: Math.ceil(groups.length / GROUPS_PER_ROW) }, (_, r) => groups.slice(r * GROUPS_PER_ROW, (r + 1) * GROUPS_PER_ROW));
   return (
-    <Text
-      accessibilityLabel={addressOf(value)}
-      style={[styles.groups, { fontFamily: theme.typography.fontFamily.mono, textAlign: align }]}
-    >
-      {shown.map((group, i) => (
-        <Text key={i} style={{ color: group === '…' ? theme.colors.text.tertiary : i % 2 ? theme.colors.text.secondary : theme.colors.text.primary }}>
-          {group}{i < shown.length - 1 ? ' ' : ''}
-        </Text>
+    <View accessible accessibilityLabel={addressOf(value)} style={styles.groupRows}>
+      {rows.map((row, r) => (
+        <View key={r} style={styles.groupRow}>
+          {row.map((group, i) => (
+            <Text
+              key={i}
+              style={[
+                styles.group,
+                { fontFamily: theme.typography.fontFamily.mono },
+                group === '…' ? { color: theme.colors.text.tertiary, textAlign: 'center' }
+                  : { color: (r * GROUPS_PER_ROW + i) % 2 ? theme.colors.text.secondary : theme.colors.text.primary },
+              ]}
+            >
+              {group}
+            </Text>
+          ))}
+        </View>
       ))}
-    </Text>
+    </View>
   );
 }

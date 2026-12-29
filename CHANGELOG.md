@@ -38,10 +38,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   Lightning node and choosing accounts moved out of setup: wallets start with
   the default accounts and Settings changes them.
 - **Receive, fewer controls.** The asset tab and the "lands in" section show
-  only when there is a choice to make. The request shows its address whole, in
-  groups of four characters, with one Copy button. Amount, note and expiry
+  only when there is a choice to make. The request shows its address in groups
+  of four characters, one line that opens to the whole address in aligned
+  rows, with one Copy button. Amount, note and expiry
   open as a full-screen step with Save always on screen; quick amounts use the
   selected currency's symbol.
+- **Arkade settings no longer repeat the balance.** The funds card shows only
+  what needs attention: funds to recover, renewals due, deposits in progress.
 - **Send says when the wallet is empty** instead of asking for an amount it
   cannot pay, and offers Receive.
 - **Swap.** The Mutinynet switch shows only for wallets with a test account.
