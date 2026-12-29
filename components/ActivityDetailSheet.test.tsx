@@ -12,7 +12,7 @@ jest.mock('../store/hooks', () => ({
 }));
 const mockCheckSwap = jest.fn();
 jest.mock('../services/orchestra/flashnetSwapStatus', () => ({
-  canCheckFlashnetSwap: (order: any) => !!order && (!!order.orderId || (!!order.quoteId && !!order.depositTxid)),
+  canCheckFlashnetSwap: (order: any) => !!order && (!!order.orderId || !!order.quoteId),
   checkFlashnetSwap: (order: unknown) => mockCheckSwap(order),
 }));
 jest.mock('../services/paymentProofs', () => ({ findPaymentProof: jest.fn(async () => null) }));

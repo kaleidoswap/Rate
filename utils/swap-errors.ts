@@ -91,6 +91,8 @@ export function flashnetSwapNeedsVerification(error: unknown): boolean {
   } | null | undefined;
   // The deposit left the wallet and only the order's registration failed.
   if (details?.depositSent) return true;
+  // The swap stopped before anything was sent.
+  if (details?.depositSent === false) return false;
   if (details?.transferIds?.length) return true;
   const recovery = details?.clawbackSummary;
   if (recovery?.attempted && (recovery.totalTransfers ?? 0) > 0

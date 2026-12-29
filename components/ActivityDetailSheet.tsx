@@ -81,8 +81,8 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
         if (!unconfirmedSwap || swapCheck.checking) return;
         setSwapCheck({ checking: true, message: '' });
         try {
-            const status = await recheckFlashnetSwap(unconfirmedSwap, dispatch);
-            setSwapCheck({ checking: false, message: status === 'pending' ? 'The provider is still working on this swap.' : '' });
+            const result = await recheckFlashnetSwap(unconfirmedSwap, dispatch);
+            setSwapCheck({ checking: false, message: result.status === 'pending' ? result.message ?? 'The provider is still working on this swap.' : '' });
         } catch {
             setSwapCheck({ checking: false, message: 'Could not reach the swap provider. Check your connection and try again.' });
         }

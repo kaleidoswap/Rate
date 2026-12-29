@@ -24,7 +24,7 @@ export interface FlashnetSwapCheck {
 
 /** True when the record carries enough to ask the provider about it. */
 export function canCheckFlashnetSwap(order: ProviderOrder | undefined): order is ProviderOrder {
-  return !!order && (!!order.orderId || (!!order.quoteId && !!order.depositTxid));
+  return !!order && (!!order.orderId || !!order.quoteId);
 }
 
 export async function checkFlashnetSwap(saved: ProviderOrder): Promise<FlashnetSwapCheck> {
@@ -33,8 +33,14 @@ export async function checkFlashnetSwap(saved: ProviderOrder): Promise<FlashnetS
     const submitted = await submitOrder({ quoteId: order.quoteId, sparkTxHash: order.depositTxid });
     order = { ...order, orderId: submitted.orderId, ...(submitted.readToken ? { readToken: submitted.readToken } : {}) };
   }
-  if (!order.orderId) return { status: 'pending', order };
-  const found = await getStatus({ id: order.orderId, readToken: order.readToken });
+  // Without a deposit id the quote is all there is: the provider has an order for it only if the deposit arrived.
+  const found = order.orderId
+    ? await getStatus({ id: order.orderId, readToken: order.readToken })
+    : await getStatus({ quoteId: order.quoteId });
+  if (!found?.status) {
+    return { status: 'pending', order, message: 'The provider has not received a deposit for this swap. If your balance did not change, nothing was sent and you can remove this record.' };
+  }
+  if (!order.orderId && found.id) order = { ...order, orderId: found.id, ...(found.readToken ? { readToken: found.readToken } : {}) };
   if (found.status === 'completed') return { status: 'completed', order, amountOut: found.amountOut };
   if (found.status === 'refunded') return { status: 'failed', order, message: 'The provider returned the funds for this swap.' };
   if (found.status === 'failed') return { status: 'failed', order, message: 'The provider could not complete this swap. Check your balance: the amount is returned when a swap fails.' };

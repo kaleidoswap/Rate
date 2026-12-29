@@ -106,43 +106,58 @@ export function createOrchestraSparkClientManager(deps: OrchestraSparkSwapDeps) 
       minAmountOut?: string;
       maxSlippageBps?: number;
     }) {
+      // Until the deposit is sent nothing has left the wallet: a failure here
+      // is a swap that did not start, not one to verify.
+      const notStarted = (error: unknown) =>
+        Object.assign(error instanceof Error ? error : new Error(String(error)), { depositSent: false });
       const adapter = deps.getSparkAdapter();
       if (!adapter?.isConnected?.()) {
-        throw new Error('Connect Spark before swapping BTC and USDB.');
+        throw notStarted(new Error('Connect Spark before swapping BTC and USDB.'));
       }
-      const sourceAsset = sparkSymbolForAddress(params.assetInAddress);
-      const destinationAsset = sparkSymbolForAddress(params.assetOutAddress);
-      const receive = await adapter.getReceiveAddress('SPARK');
-      const recipientAddress = typeof receive === 'string' ? receive : receive?.address;
-      if (!recipientAddress) {
-        throw new Error('Could not read your Spark receive address.');
+      let sourceAsset: SparkSwapSymbol;
+      let quote: orchestra.OrchestraQuote;
+      try {
+        sourceAsset = sparkSymbolForAddress(params.assetInAddress);
+        const destinationAsset = sparkSymbolForAddress(params.assetOutAddress);
+        const receive = await adapter.getReceiveAddress('SPARK');
+        const recipientAddress = typeof receive === 'string' ? receive : receive?.address;
+        if (!recipientAddress) {
+          throw new Error('Could not read your Spark receive address.');
+        }
+        quote = await orchestra.createQuote({
+          sourceChain: 'spark',
+          sourceAsset,
+          destinationChain: 'spark',
+          destinationAsset,
+          amount: String(params.amountIn),
+          amountMode: 'exact_in',
+          recipientAddress,
+          slippageBps: params.maxSlippageBps ?? DEFAULT_SLIPPAGE_BPS,
+        });
+      } catch (error) {
+        throw notStarted(error);
       }
 
-      const quote = await orchestra.createQuote({
-        sourceChain: 'spark',
-        sourceAsset,
-        destinationChain: 'spark',
-        destinationAsset,
-        amount: String(params.amountIn),
-        amountMode: 'exact_in',
-        recipientAddress,
-        slippageBps: params.maxSlippageBps ?? DEFAULT_SLIPPAGE_BPS,
-      });
-
+      // The deposit. If this call fails the transfer may or may not have left
+      // (a timeout after it was accepted), so the quote is kept for a later look.
       let txHash: string | undefined;
-      if (sourceAsset === 'BTC') {
-        const res = await adapter.sendPayment({
-          invoice: quote.depositAddress,
-          amount: Number(params.amountIn),
-        });
-        txHash = typeof res === 'string' ? res : (res?.txid ?? res?.id ?? res?.paymentHash);
-      } else {
-        const res = await adapter.sendAsset({
-          assetId: USDB_TOKEN_ADDRESS.mainnet,
-          recipientId: quote.depositAddress,
-          amount: Number(params.amountIn),
-        });
-        txHash = typeof res === 'string' ? res : (res?.txid ?? res?.id);
+      try {
+        if (sourceAsset === 'BTC') {
+          const res = await adapter.sendPayment({
+            invoice: quote.depositAddress,
+            amount: Number(params.amountIn),
+          });
+          txHash = typeof res === 'string' ? res : (res?.txid ?? res?.id ?? res?.paymentHash);
+        } else {
+          const res = await adapter.sendAsset({
+            assetId: USDB_TOKEN_ADDRESS.mainnet,
+            recipientId: quote.depositAddress,
+            amount: Number(params.amountIn),
+          });
+          txHash = typeof res === 'string' ? res : (res?.txid ?? res?.id);
+        }
+      } catch (error) {
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { providerOrder: { quoteId: quote.quoteId } });
       }
 
       // From here the funds are with the provider. A failure to register the

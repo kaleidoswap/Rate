@@ -100,6 +100,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   funds. The sheet now pays from the first account that holds the amount
   (Spark, then the RGB Lightning node, Bark, Arkade), says which one under the
   amount, and says so in plain words when no account can pay.
+- **A Flashnet swap that never started is no longer shown as pending.** A
+  failure before anything was sent (no quote, no connection) was recorded as
+  "not confirmed yet". It is now a failed swap, and nothing is left pending.
 - **A Flashnet swap that was not confirmed no longer stays pending forever.**
   The swap now keeps its quote and deposit references. The app asks the
   provider about unconfirmed swaps when it opens and every minute, and marks

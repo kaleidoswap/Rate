@@ -13,8 +13,8 @@ const RECHECK_MS = 60_000;
 export async function recheckFlashnetSwap(
   swap: SwapExecution,
   dispatch: ReturnType<typeof useAppDispatch>,
-): Promise<'completed' | 'failed' | 'pending'> {
-  if (!canCheckFlashnetSwap(swap.provider_order)) return 'pending';
+): Promise<{ status: 'completed' | 'failed' | 'pending'; message?: string }> {
+  if (!canCheckFlashnetSwap(swap.provider_order)) return { status: 'pending' };
   const result = await checkFlashnetSwap(swap.provider_order);
   dispatch(updateHistoryEntry({
     rfq_id: swap.rfq_id,
@@ -25,7 +25,7 @@ export async function recheckFlashnetSwap(
       ...(result.status === 'completed' ? { error_message: undefined } : {}),
     },
   }));
-  return result.status;
+  return { status: result.status, message: result.message };
 }
 
 export function FlashnetSwapRecovery() {

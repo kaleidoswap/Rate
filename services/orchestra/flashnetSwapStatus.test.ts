@@ -6,7 +6,8 @@ beforeEach(() => jest.clearAllMocks());
 
 test('a record can be asked about with an order id, or with the quote and its deposit', () => {
   expect(canCheckFlashnetSwap(undefined)).toBe(false);
-  expect(canCheckFlashnetSwap({ quoteId: 'q' })).toBe(false);
+  expect(canCheckFlashnetSwap({})).toBe(false);
+  expect(canCheckFlashnetSwap({ quoteId: 'q' })).toBe(true);
   expect(canCheckFlashnetSwap({ quoteId: 'q', depositTxid: 't' })).toBe(true);
   expect(canCheckFlashnetSwap({ orderId: 'o' })).toBe(true);
 });
@@ -38,8 +39,14 @@ test.each([
   expect(result.message).toMatch(message);
 });
 
-test('without a reference nothing is asked and the swap stays unconfirmed', async () => {
-  await expect(checkFlashnetSwap({ quoteId: 'q' })).resolves.toEqual({ status: 'pending', order: { quoteId: 'q' } });
+test('with only the quote, the provider is asked whether a deposit arrived for it', async () => {
+  (getStatus as jest.Mock).mockResolvedValueOnce({ quote: { quoteId: 'q' }, order: null });
+  const none = await checkFlashnetSwap({ quoteId: 'q' });
+  expect(none).toMatchObject({ status: 'pending', order: { quoteId: 'q' } });
+  expect(none.message).toMatch(/has not received a deposit/);
+  expect(getStatus).toHaveBeenCalledWith({ quoteId: 'q' });
   expect(submitOrder).not.toHaveBeenCalled();
-  expect(getStatus).not.toHaveBeenCalled();
+
+  (getStatus as jest.Mock).mockResolvedValueOnce({ id: 'o9', quoteId: 'q', status: 'completed', readToken: 'r9' });
+  await expect(checkFlashnetSwap({ quoteId: 'q' })).resolves.toMatchObject({ status: 'completed', order: { quoteId: 'q', orderId: 'o9', readToken: 'r9' } });
 });

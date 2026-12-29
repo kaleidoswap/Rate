@@ -1,6 +1,7 @@
 import { BTC_ASSET_PUBKEY, USDB_TOKEN_ADDRESS } from '../../utils/flashnet';
 import * as orchestra from './client';
 import { createOrchestraSparkClientManager, ORCHESTRA_SPARK_POOL_ID } from './sparkSwap';
+import { flashnetSwapNeedsVerification } from '../../utils/swap-errors';
 
 jest.mock('./client', () => ({
   isOrchestraConfigured: jest.fn(() => true),
@@ -94,5 +95,43 @@ describe('orchestra sparkSwap client manager', () => {
       amountIn: '6000',
     });
     expect(sim).toEqual({ amountOut: '2880000', feePaidAssetIn: '18' });
+  });
+
+  describe('what a failed swap leaves behind', () => {
+    const swap = () => createOrchestraSparkClientManager({ getSparkAdapter: () => mockSparkAdapter }).getClient().executeSwap({
+      poolId: ORCHESTRA_SPARK_POOL_ID, assetInAddress: BTC_ASSET_PUBKEY, assetOutAddress: USDB_TOKEN_ADDRESS.mainnet, amountIn: '100000',
+    });
+    const quote = { quoteId: 'q-1', depositAddress: 'sp1deposit', amountIn: '100000', estimatedOut: '99', expiresAt: '' };
+
+    it('a failure before the deposit is a swap that never started', async () => {
+      (orchestra.createQuote as jest.Mock).mockRejectedValue(new Error('quote unavailable'));
+      await expect(swap()).rejects.toMatchObject({ message: 'quote unavailable', depositSent: false });
+      expect(mockSparkAdapter.sendPayment).not.toHaveBeenCalled();
+      expect(flashnetSwapNeedsVerification(await swap().catch(e => e))).toBe(false);
+    });
+
+    it('a failed deposit keeps the quote, so the provider can be asked whether anything arrived', async () => {
+      (orchestra.createQuote as jest.Mock).mockResolvedValue(quote);
+      mockSparkAdapter.sendPayment.mockRejectedValueOnce(new Error('request timed out'));
+      const error = await swap().catch(e => e);
+      expect(error).toMatchObject({ message: 'request timed out', providerOrder: { quoteId: 'q-1' } });
+      expect(error.depositSent).toBeUndefined();
+      expect(orchestra.submitOrder).not.toHaveBeenCalled();
+      expect(flashnetSwapNeedsVerification(error)).toBe(true);
+    });
+
+    it('a deposit whose order was not registered keeps the quote and the deposit id', async () => {
+      (orchestra.createQuote as jest.Mock).mockResolvedValue(quote);
+      (orchestra.submitOrder as jest.Mock).mockRejectedValue(new Error('network down'));
+      const error = await swap().catch(e => e);
+      expect(error).toMatchObject({ depositSent: true, providerOrder: { quoteId: 'q-1', depositTxid: 'spark_tx_1' } });
+      expect(flashnetSwapNeedsVerification(error)).toBe(true);
+    });
+
+    it('a registered swap returns its references for the history record', async () => {
+      (orchestra.createQuote as jest.Mock).mockResolvedValue(quote);
+      (orchestra.submitOrder as jest.Mock).mockResolvedValue({ orderId: 'ord-1', status: 'processing', readToken: 'rt' });
+      await expect(swap()).resolves.toMatchObject({ accepted: true, providerOrder: { quoteId: 'q-1', depositTxid: 'spark_tx_1', orderId: 'ord-1', readToken: 'rt' } });
+    });
   });
 });
