@@ -1,5 +1,5 @@
 jest.mock('../components/ArkadeMaintenanceSettings', () => ({ ArkadeMaintenanceSettings: () => null }));
-jest.mock('expo-constants', () => ({ default: { expoConfig: { version: '0.16.0', ios: { buildNumber: '700' } } } }));
+jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '0.16.0', ios: { buildNumber: '700' } } } }));
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import SettingsScreen from './SettingsScreen';
@@ -297,6 +297,30 @@ test('advanced tools and the map remain accessible without crowding everyday con
   fireEvent.press(screen.getByLabelText('Advanced'));
   fireEvent.press(screen.getByLabelText('Open a Lightning channel'));
   expect(navigation.navigate).toHaveBeenCalledWith('LSP');
+});
+
+test('About shows the running bundle and copies the full update details', async () => {
+  const { Alert, Clipboard } = require('react-native');
+  const screen = render(<SettingsScreen navigation={navigation} />);
+  await act(async () => {});
+  expect(screen.getByLabelText('About')).toBeTruthy();
+  expect(screen.getByText('v0.16.0')).toBeTruthy();
+  expect(screen.getByText('Build 700 · Updates disabled (dev)')).toBeTruthy();
+  fireEvent(screen.getByLabelText('About'), 'longPress');
+  expect(Clipboard.setString).toHaveBeenCalledWith(expect.stringContaining('Version: 0.16.0'));
+  expect(Clipboard.setString).toHaveBeenCalledWith(expect.stringContaining('Updates disabled (dev)'));
+  fireEvent.press(screen.getByLabelText('About'));
+  expect(Alert.alert).toHaveBeenCalledWith('KaleidoSwap Wallet', expect.stringContaining('Build: 700'), expect.any(Array));
+  Alert.alert.mock.calls.at(-1)[2].find((b: any) => b.text === 'Copy').onPress();
+  expect(Clipboard.setString).toHaveBeenCalledTimes(2);
+});
+
+test('search finds the About update row', async () => {
+  const screen = render(<SettingsScreen navigation={navigation} />);
+  await act(async () => {});
+  fireEvent.changeText(screen.getByLabelText('Search settings'), 'ota');
+  expect(screen.getByLabelText('About')).toBeTruthy();
+  expect(screen.getByText('Build 700 · Updates disabled (dev)')).toBeTruthy();
 });
 
 test('Labs lists each experimental feature with a switch that records the choice', async () => {

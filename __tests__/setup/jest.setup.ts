@@ -4,9 +4,24 @@
 // Polyfill for React Native
 global.setImmediate = global.setImmediate || ((fn: (...args: unknown[]) => void, ...args: unknown[]) => global.setTimeout(() => fn(...args), 0));
 
+// Mock expo-constants so version/build reads never load expo-modules-core.
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: {
+    expoConfig: { version: '0.0.0-test', ios: { buildNumber: '1' }, android: { versionCode: 1 } },
+    nativeAppVersion: null,
+    nativeBuildVersion: null,
+  },
+}));
+
 // Mock expo-updates so unit tests never hit the native updates runtime.
 jest.mock('expo-updates', () => ({
   isEnabled: false,
+  channel: null,
+  runtimeVersion: null,
+  isEmbeddedLaunch: true,
+  updateId: null,
+  createdAt: null,
   checkForUpdateAsync: jest.fn(async () => ({ isAvailable: false })),
   fetchUpdateAsync: jest.fn(async () => ({ isNew: false })),
   reloadAsync: jest.fn(),
