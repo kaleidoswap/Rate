@@ -796,7 +796,7 @@ export default function DashboardScreen({ navigation }: Props) {
     showBtc: showBtcAsset,
     // Keep Lite's dollar row based on settled and channel amounts.
     assets: listedAssets,
-    btcPriceUSD,
+    btcPriceUSD: headline.testOnly ? 0 : btcPriceUSD,
     liteUsdAssetIds: isLite ? liteUsdAssetIds : undefined,
     testProtocols,
   }, walletKey);
