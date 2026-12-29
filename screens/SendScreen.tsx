@@ -51,7 +51,7 @@ import {
   bestOffer, executePaymentOffer, checkPaymentStatus, paymentAccountNetwork, PaymentNotSentError,
 } from '../services/kaleidoPay';
 import type { PayTarget, Preview, PaymentOffer, RequestAsset } from '../services/kaleidoPay';
-import { usePayAccounts, inspectRgbRequest, prepareRgbRequest, prepareSparkTokenRequest, sendableSparkTokens } from '../services/kaleidoPay/connect';
+import { usePayAccounts, inspectRgbRequest, prepareRgbRequest, prepareSparkTokenRequest, sendableSparkTokens, receiveAccountChain } from '../services/kaleidoPay/connect';
 import type { SparkToken } from '../services/kaleidoPay/sparkPay';
 import type { RgbRequestAsset } from '../services/kaleidoPay/connect';
 import { rgbL1FeeOptions, setRgbL1FeeSpeed, type RgbFeeSpeed } from '../services/kaleidoPay/rgbL1Pay';
@@ -105,9 +105,39 @@ export default function SendScreen({ navigation, route }: Props) {
     for (const k of ['SPARK', 'ARKADE', 'BARK', 'RGB'] as PayAccountId[]) { const b = byProtocol?.[k]; if (b) out[k] = b.confirmed; }
     return out;
   }, [byProtocol]);
-  // One payment spends from one account. The amount sheet's ceiling is the
-  // largest single balance, not the sum of Spark, Arkade and RGB.
-  const totalSpendable = useMemo(() => Math.max(0, ...Object.values(balancesSat).map(v => v ?? 0)), [balancesSat]);
+  // One payment spends from one account on the target's network. Never mix
+  // Signet/Mutinynet balances into a Mainnet send's Max ceiling (or vice versa).
+  const targetNetwork = preview?.request.network
+    ?? (target && 'network' in target ? (target as { network?: string }).network : undefined)
+    ?? (target?.kind === 'lnurl' ? 'mainnet' : undefined);
+  const spendableSummary = useMemo(() => {
+    let bestSats = 0;
+    let bestAccount: PayAccountId | null = null;
+    let bestChain: string | undefined;
+    for (const k of ['SPARK', 'ARKADE', 'BARK', 'RGB'] as PayAccountId[]) {
+      const confirmed = balancesSat[k];
+      if (confirmed === undefined) continue;
+      const chain = receiveAccountChain?.(k);
+      if (targetNetwork && chain && chain !== targetNetwork) continue;
+      if (confirmed >= bestSats) {
+        bestSats = confirmed;
+        bestAccount = k;
+        bestChain = chain ?? targetNetwork;
+      }
+    }
+    const chainLabel = bestChain
+      ? bestChain === 'mainnet'
+        ? 'Mainnet'
+        : bestChain === 'signet'
+          ? 'Signet'
+          : bestChain.charAt(0).toUpperCase() + bestChain.slice(1)
+      : undefined;
+    const sourceLabel = bestAccount
+      ? `${PAY_ACCOUNT_NAME[bestAccount]}${chainLabel ? ` · ${chainLabel}` : ''}`
+      : chainLabel;
+    return { maxSats: bestSats, sourceLabel };
+  }, [balancesSat, targetNetwork]);
+  const totalSpendable = spendableSummary.maxSats;
   const balancesKnown = Object.keys(balancesSat).length > 0;
   const anySpendable = useMemo(() => Object.values(balancesSat).some(v => (v ?? 0) > 0), [balancesSat]);
   const contacts = useAppSelector(s => s.contacts?.contacts);
@@ -1107,6 +1137,7 @@ export default function SendScreen({ navigation, route }: Props) {
             ? rgbAsset.available === undefined ? { unit: rgbAsset.ticker, decimals: rgbAsset.precision } : { unit: rgbAsset.ticker, maxUnits: rgbAsset.available / 10 ** rgbAsset.precision, availableLabel: `${formatSpend(rgbAsset.available, rgbAsset)} available`, decimals: rgbAsset.precision }
             : undefined}
         maxSats={amountEditorFor === 'btc' ? totalSpendable : undefined}
+        sourceLabel={amountEditorFor === 'btc' ? spendableSummary.sourceLabel : undefined}
         rates={rates} bitcoinUnit={bitcoinUnit}
         onConfirm={sats => { continueNow.current = continueAfterAmount.current && sats > 0; setAmountSat(sats > 0 ? sats : undefined); setShowAmountEditor(false); }}
         onConfirmAssetUnits={u => { setAssetAmount(u > 0 ? String(u) : ''); setShowAmountEditor(false); }} />
