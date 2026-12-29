@@ -421,7 +421,7 @@ export default function WalletRestoreScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: theme.colors.background.secondary,
+    backgroundColor: theme.colors.background.primary,
   },
   headerGradient: {
     paddingBottom: theme.spacing[6],
@@ -452,38 +452,33 @@ const styles = StyleSheet.create({
   },
   keyboardAvoid: {
     flex: 1,
-    marginTop: -theme.spacing[4],
   },
   contentContainer: {
     flex: 1,
   },
   animatedContent: {
     flex: 1,
-    backgroundColor: theme.colors.surface.primary,
-    borderTopLeftRadius: theme.borderRadius['2xl'],
-    borderTopRightRadius: theme.borderRadius['2xl'],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 8,
+    backgroundColor: theme.colors.background.primary,
   },
   stepContent: {
     flex: 1,
   },
   scrollContent: {
-    padding: theme.spacing[6],
-    paddingBottom: 180,
+    paddingHorizontal: theme.spacing[6],
+    paddingTop: theme.spacing[3],
+    paddingBottom: theme.spacing[10],
   },
   iconHeader: {
     alignItems: 'center',
     marginBottom: theme.spacing[4],
   },
   iconContainer: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: theme.colors.primary[50],
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: theme.colors.surface.elevated,
+    borderWidth: 1,
+    borderColor: theme.colors.border.light,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -530,7 +525,7 @@ const styles = StyleSheet.create({
   },
   modeButtonActive: {
     borderColor: theme.colors.primary[500],
-    backgroundColor: theme.colors.primary[50],
+    backgroundColor: theme.colors.surface.elevated,
   },
   modeButtonText: {
     fontSize: theme.typography.fontSize.sm,
@@ -538,7 +533,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   modeButtonTextActive: {
-    color: theme.colors.primary[600],
+    color: theme.colors.primary[500],
     fontWeight: '600',
   },
   mnemonicTextInput: {
@@ -591,9 +586,11 @@ const styles = StyleSheet.create({
   warningBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: theme.colors.info[50],
+    backgroundColor: theme.colors.surface.primary,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border.light,
     padding: theme.spacing[4],
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: theme.borderRadius.xl,
     gap: theme.spacing[3],
   },
   warningText: {
@@ -656,7 +653,7 @@ const styles = StyleSheet.create({
   loadingIcon: {
     width: 60,
     height: 60,
-    backgroundColor: theme.colors.primary[50],
+    backgroundColor: theme.colors.surface.elevated,
     borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',

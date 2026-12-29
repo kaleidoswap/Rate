@@ -384,28 +384,34 @@ export default function WalletSetupScreen({ navigation }: Props) {
 
     return (
       <View style={styles.stepIndicatorContainer}>
-        {steps.map((s, idx) => (
-          <View key={s} style={styles.stepDotContainer}>
-            <View style={[
-              styles.stepDot,
-              idx <= currentIdx ? styles.stepDotActive : styles.stepDotInactive
-            ]}>
-              {idx < currentIdx && (
-                <Ionicons name="checkmark" size={10} color="white" />
-              )}
-            </View>
-            {idx === currentIdx && (
-              <Text style={styles.stepDotLabel}>{labels[s]}</Text>
-            )}
-            {idx < steps.length - 1 && (
+        <View style={styles.stepTrackRow}>
+          {steps.map((s, idx) => (
+            <React.Fragment key={s}>
               <View style={[
-                styles.stepLine,
-                { width: lineWidth },
-                idx < currentIdx ? styles.stepLineActive : styles.stepLineInactive
-              ]} />
-            )}
-          </View>
-        ))}
+                styles.stepDot,
+                idx <= currentIdx ? styles.stepDotActive : styles.stepDotInactive
+              ]}>
+                {idx < currentIdx ? (
+                  <Ionicons name="checkmark" size={12} color={theme.colors.text.inverse} />
+                ) : (
+                  <Text style={[styles.stepDotNum, idx === currentIdx && styles.stepDotNumActive]}>
+                    {idx + 1}
+                  </Text>
+                )}
+              </View>
+              {idx < steps.length - 1 && (
+                <View style={[
+                  styles.stepLine,
+                  { width: lineWidth },
+                  idx < currentIdx ? styles.stepLineActive : styles.stepLineInactive
+                ]} />
+              )}
+            </React.Fragment>
+          ))}
+        </View>
+        <Text style={styles.stepDotLabel}>
+          {labels[step]} · {currentIdx + 1}/{steps.length}
+        </Text>
       </View>
     );
   };
@@ -444,7 +450,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
         />
       </View>
 
-      <Text style={styles.tipText}>
+      <Text style={styles.welcomeTipText}>
         Your wallet can send and receive bitcoin as soon as it’s created.
         {rgbNodeStep && ' You can connect a Lightning wallet later in Settings.'}
         {TEST_BUILD ? '\n\nThis version uses test networks: anything you receive is test bitcoin with no real value.' : ''}
@@ -485,8 +491,8 @@ export default function WalletSetupScreen({ navigation }: Props) {
       contentContainerStyle={styles.scrollContent}
     >
       <View style={styles.iconHeader}>
-        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.secondary[50] }]}>
-          <Ionicons name="git-network" size={32} color={theme.colors.secondary[500]} />
+        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
+          <Ionicons name="git-network" size={32} color={theme.colors.primary[500]} />
         </View>
       </View>
 
@@ -537,7 +543,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
       contentContainerStyle={styles.scrollContent}
     >
       <View style={styles.iconHeader}>
-        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.primary[50] }]}>
+        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
           <NetworkIcon network="rgb" size={32} />
         </View>
       </View>
@@ -618,7 +624,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
         contentContainerStyle={styles.scrollContent}
       >
         <View style={styles.iconHeader}>
-          <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.warning[50] }]}>
+          <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
             <Ionicons name="shield-checkmark-outline" size={32} color={theme.colors.warning[500]} />
           </View>
         </View>
@@ -683,7 +689,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
       contentContainerStyle={styles.scrollContent}
     >
       <View style={styles.iconHeader}>
-        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.success[50] }]}>
+        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
           <Ionicons name="checkbox-outline" size={32} color={theme.colors.success[500]} />
         </View>
       </View>
@@ -823,7 +829,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: theme.colors.background.secondary,
+    backgroundColor: theme.colors.background.primary,
   },
   headerGradient: {
     paddingBottom: theme.spacing[6],
@@ -855,20 +861,22 @@ const styles = StyleSheet.create({
     width: 40,
   },
   stepIndicatorContainer: {
+    alignItems: 'center',
+    paddingTop: theme.spacing[2],
+    paddingBottom: theme.spacing[3],
+    gap: theme.spacing[1.5],
+    backgroundColor: theme.colors.background.primary,
+  },
+  stepTrackRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    alignItems: 'center',
-    paddingBottom: theme.spacing[4],
-  },
-  stepDotContainer: {
-    flexDirection: 'row',
     alignItems: 'center',
   },
   stepDot: {
     width: 24,
     height: 24,
     borderRadius: 12,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: theme.colors.border.medium,
     alignItems: 'center',
     justifyContent: 'center',
@@ -878,59 +886,61 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.primary[500],
   },
   stepDotInactive: {
-    backgroundColor: 'transparent',
+    backgroundColor: theme.colors.surface.secondary,
+  },
+  stepDotNum: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: theme.colors.text.tertiary,
+  },
+  stepDotNumActive: {
+    color: theme.colors.text.inverse,
   },
   stepDotLabel: {
     fontSize: theme.typography.fontSize.xs,
     fontWeight: theme.typography.fontWeight.semibold,
-    color: theme.colors.primary[500],
-    marginTop: 2,
+    color: theme.colors.text.secondary,
   },
   stepLine: {
-    width: 60,
+    width: 48,
     height: 2,
-    marginHorizontal: 8,
+    marginHorizontal: 6,
   },
   stepLineActive: {
     backgroundColor: theme.colors.primary[500],
   },
   stepLineInactive: {
-    backgroundColor: theme.colors.border.medium,
+    backgroundColor: theme.colors.border.light,
   },
   keyboardAvoid: {
     flex: 1,
-    marginTop: -theme.spacing[4],
   },
   contentContainer: {
     flex: 1,
   },
   animatedContent: {
     flex: 1,
-    backgroundColor: theme.colors.surface.primary,
-    borderTopLeftRadius: theme.borderRadius['2xl'],
-    borderTopRightRadius: theme.borderRadius['2xl'],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 8,
+    backgroundColor: theme.colors.background.primary,
   },
   stepContent: {
     flex: 1,
   },
   scrollContent: {
-    padding: theme.spacing[6],
-    paddingBottom: 180,
+    paddingHorizontal: theme.spacing[6],
+    paddingTop: theme.spacing[3],
+    paddingBottom: theme.spacing[10],
   },
   iconHeader: {
     alignItems: 'center',
     marginBottom: theme.spacing[4],
   },
   welcomeIconContainer: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: theme.colors.primary[50],
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: theme.colors.surface.elevated,
+    borderWidth: 1,
+    borderColor: theme.colors.border.light,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -955,9 +965,11 @@ const styles = StyleSheet.create({
   tipContainer: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: theme.colors.warning[50],
+    backgroundColor: theme.colors.surface.primary,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border.light,
     padding: theme.spacing[4],
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: theme.borderRadius.xl,
     marginTop: theme.spacing[2],
   },
   tipIcon: {
@@ -969,6 +981,13 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.fontSize.sm,
     color: theme.colors.text.secondary,
     lineHeight: 20,
+  },
+  welcomeTipText: {
+    fontSize: theme.typography.fontSize.sm,
+    color: theme.colors.text.secondary,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: theme.spacing[3],
   },
   networkCard: {
     padding: 0,
@@ -986,7 +1005,7 @@ const styles = StyleSheet.create({
   },
   modeOptionActive: {
     borderColor: theme.colors.primary[500],
-    backgroundColor: theme.colors.primary[50],
+    backgroundColor: theme.colors.surface.elevated,
   },
   modeTextContainer: {
     flex: 1,
@@ -1064,7 +1083,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'center',
     gap: theme.spacing[2],
-    backgroundColor: theme.colors.warning[50],
+    backgroundColor: theme.colors.surface.elevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.warning[500],
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[2],
     borderRadius: theme.borderRadius.full,
@@ -1083,10 +1104,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: theme.spacing[2],
     paddingVertical: theme.spacing[3],
-    borderRadius: theme.borderRadius.md,
+    borderRadius: theme.borderRadius.full,
     borderWidth: 1.5,
     borderColor: theme.colors.primary[500],
-    backgroundColor: theme.colors.primary[50],
+    backgroundColor: theme.colors.surface.elevated,
     marginTop: theme.spacing[3],
   },
   scanButtonText: {
@@ -1173,7 +1194,7 @@ const styles = StyleSheet.create({
   loadingIcon: {
     width: 60,
     height: 60,
-    backgroundColor: theme.colors.primary[50],
+    backgroundColor: theme.colors.surface.elevated,
     borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1273,9 +1294,11 @@ const styles = StyleSheet.create({
   warningBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: theme.colors.warning[50],
+    backgroundColor: theme.colors.surface.primary,
+    borderWidth: 1,
+    borderColor: theme.colors.warning[500],
     padding: theme.spacing[4],
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: theme.borderRadius.xl,
     marginBottom: theme.spacing[4],
     gap: theme.spacing[3],
   },
@@ -1320,8 +1343,8 @@ const styles = StyleSheet.create({
     gap: theme.spacing[2],
     paddingVertical: theme.spacing[3],
     paddingHorizontal: theme.spacing[4],
-    backgroundColor: theme.colors.primary[50],
-    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.surface.elevated,
+    borderRadius: theme.borderRadius.full,
     borderWidth: 1,
     borderColor: theme.colors.primary[500],
   },
@@ -1365,9 +1388,11 @@ const styles = StyleSheet.create({
   reminderBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: theme.colors.info[50],
+    backgroundColor: theme.colors.surface.primary,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border.light,
     padding: theme.spacing[4],
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: theme.borderRadius.xl,
     gap: theme.spacing[3],
   },
   reminderContent: {
