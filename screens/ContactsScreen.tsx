@@ -798,7 +798,7 @@ export default function ContactsScreen({ navigation, route }: Props) {
       <MainHeader
         title="Contacts"
         subtitle={allContacts.length ? `${allContacts.length} ${allContacts.length === 1 ? 'contact' : 'contacts'}` : undefined}
-        icon="people"
+        onBack={() => navigation.goBack()}
         rightAction={
           <>
             {nostrConnected && (
@@ -849,8 +849,8 @@ export default function ContactsScreen({ navigation, route }: Props) {
         removeClippedSubviews
       />
 
-      {/* Floating add button — scanning lives inside the add sheet. */}
-      <PressableScale
+      {/* Floating add button — scanning lives inside the add sheet. The empty list has its own button. */}
+      {allContacts.length > 0 && <PressableScale
         style={styles.fab}
         onPress={() => { feedback.select(); setShowAddForm(true); }}
         scaleTo={0.92}
@@ -858,7 +858,7 @@ export default function ContactsScreen({ navigation, route }: Props) {
         accessibilityLabel="Add contact"
       >
         <Ionicons name="person-add" size={22} color={theme.colors.text.inverse} />
-      </PressableScale>
+      </PressableScale>}
 
       {renderAddModal()}
       {renderContactSheet()}

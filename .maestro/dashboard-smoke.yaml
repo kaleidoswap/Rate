@@ -30,7 +30,7 @@ name: Dashboard smoke
     timeout: 15000
 - tapOn: "Swap"
 - extendedWaitUntil:
-    visible: "Swap Assets"
+    visible: "You pay"
     timeout: 20000
 - takeScreenshot: swap
 - tapOn:

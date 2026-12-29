@@ -26,6 +26,30 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   has labeled copy and share actions.
 
 ### Changed
+- **A simpler Home.** The wallet's name replaces the greeting and the profile
+  prompt, the balance refreshes by pulling down (the button is gone), and recent
+  activity sits under the three actions. The asset list shows from the second
+  asset on; the separate Assets page is no longer linked for everyday use.
+- **Four tabs.** Wallet, Activity, Settings and Prismo when it is on, with Scan
+  in the middle as a plain action. Contacts opens from the Wallet header; Send
+  keeps its own contact picker. Settings as a tab no longer shows a back arrow.
+- **Wallet setup in three steps.** Name, recovery phrase, check. The accounts
+  step now shows only when connecting a Lightning node; other wallets start
+  with the default accounts, which Settings can change.
+- **Receive, fewer controls.** The asset tab and the "lands in" section show
+  only when there is a choice to make, the request has one Copy button, and
+  the amount sheet keeps Save on screen with expiry tucked under its own row.
+  Quick amounts use the selected currency's symbol.
+- **Send says when the wallet is empty** instead of asking for an amount it
+  cannot pay, and offers Receive.
+- **Swap.** The Mutinynet switch shows only for wallets with a test account.
+  The "no swaps" notice no longer asks to connect an account that is connected.
+- **Settings › Connections** is one list in plain words. Prismo's settings
+  moved to the Settings home.
+- **Readable secondary text.** Captions and descriptions were 2.3:1 against
+  cards; they now clear 4.5:1. Tab labels are 11px.
+- **One look for Receive, Swap and Send** on Home and on an asset's page.
+  Screen titles and buttons use sentence case.
 - **Account selection** is part of setup and restore. Spark is preselected
   in all builds, along with RGB on this phone where available. The optional
   RGB node setup follows its Labs setting.

@@ -1,5 +1,6 @@
 export const prismoItalian: Record<string, string> = {
   "Prismo settings": "Impostazioni Prismo",
+  "Assistant voice, memory and payments": "Voce, memoria e pagamenti dell'assistente",
   "Voice": "Voce",
   "Model": "Modello",
   "Responses": "Risposte",
@@ -271,13 +272,13 @@ export const prismoItalian: Record<string, string> = {
   "Delete all saved memories": "Elimina tutti i ricordi salvati",
 
   // Onboarding
-  "Create Your Wallet": "Crea il tuo wallet",
+  "Create your wallet": "Crea il tuo wallet",
   "Choose accounts": "Scegli gli account",
   "Lightning wallet": "Wallet Lightning",
-  "Backup Recovery Phrase": "Salva la frase di recupero",
+  "Back up your recovery phrase": "Salva la frase di recupero",
   "Check your backup": "Verifica il tuo backup",
-  "I've Backed It Up": "L'ho salvata",
-  "Create Wallet": "Crea wallet",
+  "I've backed it up": "L'ho salvata",
+  "Create wallet": "Crea wallet",
   "Connect a Lightning node": "Collega un nodo Lightning",
   "I already have a wallet · Restore": "Ho già un wallet · Ripristina",
   "Protect your wallet": "Proteggi il tuo wallet",

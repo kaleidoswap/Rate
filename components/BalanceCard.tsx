@@ -38,7 +38,6 @@ interface BalanceCardProps {
     /** A Lightning node is connected, so its channel balance has a row. */
     showLightning?: boolean;
     bitcoinUnit: string;
-    onRefresh: () => void;
     refreshing: boolean;
     formatSatoshis: (amount: number) => string;
     formatUSD: (amount: number) => string;
@@ -96,7 +95,6 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     rgbBalanceIsLightning = false,
     showLightning = true,
     bitcoinUnit,
-    onRefresh,
     refreshing,
     formatSatoshis,
     formatUSD,
@@ -236,19 +234,8 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                             />
                         </TouchableOpacity>
                     )}
-                    <TouchableOpacity
-                        style={styles.controlButton}
-                        accessibilityRole="button"
-                        onPress={onRefresh}
-                        disabled={syncing}
-                        accessibilityLabel="Refresh balance"
-                        accessibilityState={{ disabled: syncing, busy: buttonBusy }}
-                        hitSlop={CONTROL_HIT_SLOP}
-                    >
-                        {buttonBusy
-                            ? <ActivityIndicator size="small" accessibilityLabel="Updating balance" color={theme.colors.text.secondary} />
-                            : <Ionicons name="refresh" size={18} color={theme.colors.text.secondary} />}
-                    </TouchableOpacity>
+                    {/* Pull down to refresh; this only reports that an update is running. */}
+                    {buttonBusy && <ActivityIndicator size="small" accessibilityLabel="Updating balance" color={theme.colors.text.secondary} />}
                 </View>
             </View>
             <Animated.View style={[styles.totalBalanceContainer, { opacity: amountOpacity }]}>

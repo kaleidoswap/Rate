@@ -662,3 +662,16 @@ test('reopening a failed RGB payment shows its saved cause without expanding det
   expect(screen.getByText('The invoice has expired. Nothing was sent.')).toBeTruthy();
   expect(screen.getByText('Review transfer')).toBeTruthy();
 });
+
+test('an empty wallet is told to receive first instead of being asked for an amount', async () => {
+  mockState = { ...baseState(), wallet: { activeWallet: { id: 1 }, btcBalance: { byProtocol: { SPARK: { confirmed: 0, unconfirmed: 0, total: 0 } } } } };
+  const navigation = nav();
+  const screen = render(<SendScreen navigation={navigation} route={{ params: { prefilledAddress: 'spark1recipient' } }} />);
+  await act(async () => {});
+  expect(screen.queryByText('Amount to send')).toBeNull();
+  expect(screen.getByText('Your wallet is empty')).toBeTruthy();
+  expect(screen.queryByText('Ready to pay')).toBeNull();
+  fireEvent.press(screen.getByText('Receive bitcoin'));
+  expect(navigation.navigate).toHaveBeenCalledWith('Receive');
+  mockState = baseState();
+});

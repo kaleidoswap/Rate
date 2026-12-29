@@ -69,6 +69,7 @@ import {
 
 interface Props {
   navigation: any;
+  route?: { name?: string };
 }
 
 type WalletProtocol = 'RGB' | 'SPARK' | 'ARKADE';
@@ -78,6 +79,7 @@ const ACCOUNT_NAMES: Record<SettingsAccount, string> = { RGB: 'RGB', SPARK: 'Spa
 const RGB_VIA_NWC = process.env.EXPO_PUBLIC_RGB_VIA_NWC !== '0';
 const LABS_TERMS = 'labs experimental features beta arkade prismo assistant contacts chat places map nwc wallet connections rgb node lightning channels';
 const BACKUP_TERMS = 'security backup rgb data restore view recovery phrase seed words mnemonic';
+const PRISMO_TERMS = 'prismo kaleidomind ai assistant mind personalize voice memory budget model';
 const ACCOUNT_TERMS = 'accounts wallet protocols network spark arkade rgb bark servers mutinynet signet regtest testnet mainnet';
 const ABOUT_TERMS = 'about informazioni version build update ota channel runtime bundle embedded';
 const APP_LOCK_TERMS = 'app lock biometric face id touch fingerprint pin passcode auto-lock autolock timeout';
@@ -154,7 +156,7 @@ const Row: React.FC<{
   return content;
 };
 
-export default function SettingsScreen({ navigation }: Props) {
+export default function SettingsScreen({ navigation, route }: Props) {
   const { t, preference } = useAppLanguage();
   const theme = useAppTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -200,7 +202,8 @@ export default function SettingsScreen({ navigation }: Props) {
   const titles: Record<SettingsPage, string> = { preferences: 'Preferences', security: 'Security & backup', connections: 'Connections', labs: 'Labs' };
   const sections = [
     { page: 'connections', terms: 'nostr profile relays keys identity' },
-    { page: 'connections', terms: 'prismo kaleidomind ai assistant mind personalize voice memory budget model' },
+    // On the Settings home list; no page of its own, so only search shows it as a section.
+    { page: undefined, terms: PRISMO_TERMS },
     { page: 'connections', terms: 'wallet connection lightning nwc rgb node' },
     { page: 'connections', terms: 'connected apps webrgb nostr nwc qr' },
     { page: 'connections', terms: 'browser connection passkey phone rgb' },
@@ -742,7 +745,69 @@ export default function SettingsScreen({ navigation }: Props) {
   const accountIcon = (proto: SettingsAccount, size: number) => proto === 'RGB' && rgbNodeConnected()
     ? <RgbNodeIcon size={size} /> : <NetworkIcon network={proto} size={size} color={accountColors[proto]} />;
 
-  const canGoBack = !!(account || page || (typeof navigation.canGoBack === 'function' ? navigation.canGoBack() : true));
+  const nwcOn = feature.nwc || feature.rgbNode || (nostrState.nwcConnections ?? []).length > 0;
+  const connectionRows: { key: string; section: string; terms: string; render: (first: boolean) => React.ReactNode }[] = [
+    {
+      key: 'nostr', section: 'Social profile', terms: 'nostr profile relays keys identity',
+      render: first => (
+        <Row
+          first={first}
+          iconNode={<NostrIcon size={20} />}
+          label="Social profile"
+          description={nostrState.isConnected ? 'Your Nostr identity is connected' : 'Your Nostr identity for contacts and chat'}
+          right={
+            <View style={styles.rowRight}>
+              <View style={[styles.statusPill, { backgroundColor: (nostrState.isConnected ? theme.colors.success[500] : theme.colors.gray[400]) + '22' }]}>
+                <View style={[styles.statusDot, { backgroundColor: nostrState.isConnected ? theme.colors.success[500] : theme.colors.gray[400] }]} />
+                <Text style={[styles.statusPillText, { color: nostrState.isConnected ? theme.colors.success[500] : theme.colors.text.tertiary }]}>
+                  {nostrState.isConnected ? 'On' : 'Off'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={theme.colors.text.tertiary} />
+            </View>
+          }
+          onPress={() => navigation.navigate('NostrSettings')}
+        />
+      ),
+    },
+    ...(nwcOn ? [{
+      key: 'wallet', section: 'Lightning wallet', terms: 'wallet connection lightning nwc rgb node',
+      render: (first: boolean) => (
+        <Row
+          first={first}
+          icon="flash-outline"
+          iconNode={nostrState.connectedWallet && nostrState.nwcWalletType === 'rln' ? <RgbNodeIcon size={18} /> : undefined}
+          iconColor={theme.colors.warning[500]}
+          label="Lightning wallet"
+          description={nostrState.connectedWallet
+            ? nostrState.nwcWalletType === 'rln'
+              ? `${selectedNwcConnection?.alias || 'RGB Lightning node'} · RGB, Lightning and channels`
+              : `${selectedNwcConnection?.alias || 'NWC wallet'} · ${nostrState.nwcCapabilities?.includes('createInvoice') ? 'send and receive' : 'limited permissions'}`
+            : 'Use a Lightning wallet or node you already have'}
+          value={
+            nostrState.connectedWallet
+              ? nostrState.nwcWalletType === 'rln'
+                ? 'RGB Lightning node'
+                : 'Connected'
+              : undefined
+          }
+          onPress={() => navigation.navigate('NWCConnect')}
+        />
+      ),
+    }] : []),
+    {
+      key: 'apps', section: 'Connected apps', terms: 'connected apps webrgb nostr nwc qr',
+      render: first => <Row first={first} icon="link-outline" label="Connected apps" description="Websites allowed to ask this wallet for payments" onPress={() => navigation.navigate('WebRgbConnections')} />,
+    },
+    {
+      key: 'browser', section: 'Your computer', terms: 'browser connection passkey phone rgb',
+      render: first => <Row first={first} icon="desktop-outline" label="Pair a browser" description="Approve payments from your computer on this phone" onPress={() => navigation.navigate('PhoneWallet')} />,
+    },
+  ];
+
+  // As a tab, Settings is a root: there is nothing to go back to until a page opens.
+  const isTab = route?.name === 'SettingsTab';
+  const canGoBack = !!(account || page || query || (!isTab && (typeof navigation.canGoBack === 'function' ? navigation.canGoBack() : true)));
 
   return (
     <View style={styles.container}>
@@ -822,6 +887,7 @@ export default function SettingsScreen({ navigation }: Props) {
           <SectionLabel>More</SectionLabel>
           <Group>
             {feature.map && <Row icon="map-outline" label="Places to pay" description="Nearby businesses accepting bitcoin" onPress={() => navigation.navigate('Map')} />}
+            {feature.prismo && <Row icon="sparkles-outline" label="Prismo" description="Assistant voice, memory and payments" onPress={() => navigation.navigate('MindSettings')} />}
             <Row icon="flask-outline" label="Labs" description="Experimental features you can turn on" onPress={() => openPage('labs')} />
             <Row icon="information-circle-outline" label="About" description={updateSummary} value={`v${expoVersion ?? '—'}`}
               accessibilityHint="Long-press to copy update details" onLongPress={copyUpdateDetails} onPress={showAbout} />
@@ -847,29 +913,21 @@ export default function SettingsScreen({ navigation }: Props) {
           </View>
         )}
 
-        {/* Nostr */}
-        {showSection('nostr profile relays keys identity') && <>
-        <SectionLabel>Nostr</SectionLabel>
-        <Group>
-          <Row
-            first
-            iconNode={<NostrIcon size={20} />}
-            label="Profile, relays &amp; keys"
-            description={nostrState.isConnected ? 'Connected to relays' : 'Open to check your relay connections'}
-            right={
-              <View style={styles.rowRight}>
-                <View style={[styles.statusPill, { backgroundColor: (nostrState.isConnected ? theme.colors.success[500] : theme.colors.gray[400]) + '22' }]}>
-                  <View style={[styles.statusDot, { backgroundColor: nostrState.isConnected ? theme.colors.success[500] : theme.colors.gray[400] }]} />
-                  <Text style={[styles.statusPillText, { color: nostrState.isConnected ? theme.colors.success[500] : theme.colors.text.tertiary }]}>
-                    {nostrState.isConnected ? 'On' : 'Off'}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={theme.colors.text.tertiary} />
-              </View>
-            }
-            onPress={() => navigation.navigate('NostrSettings')}
-          />
-        </Group>
+        {/* Connections as a page: one list in plain words. Search still finds each row on its own. */}
+        {page === 'connections' && !query && !account && (
+          <Group>
+            {connectionRows.map((row, i) => <React.Fragment key={row.key}>{row.render(i === 0)}</React.Fragment>)}
+          </Group>
+        )}
+        {!!query && connectionRows.filter(row => showSection(row.terms)).map(row => (
+          <React.Fragment key={row.key}>
+            <SectionLabel>{row.section}</SectionLabel>
+            <Group>{row.render(true)}</Group>
+          </React.Fragment>
+        ))}
+        {!!query && feature.prismo && showSection(PRISMO_TERMS) && <>
+          <SectionLabel>Prismo</SectionLabel>
+          <Group><Row first icon="sparkles-outline" label="Prismo" description="Assistant voice, memory and payments" onPress={() => navigation.navigate('MindSettings')} /></Group>
         </>}
 
         {/* The HTTP node controls are a legacy/developer transport. Mobile uses
@@ -922,51 +980,6 @@ export default function SettingsScreen({ navigation }: Props) {
           </>
         )}
 
-        {/* Prismo — the assistant's settings, one name everywhere. */}
-        {feature.prismo && showSection('prismo kaleidomind ai assistant mind personalize voice memory budget model') && <>
-        <SectionLabel>Prismo</SectionLabel>
-        <Group>
-          <Row first icon="sparkles-outline" label="Prismo settings" description="Voice, responses, memory and payments" onPress={() => navigation.navigate('MindSettings')} />
-        </Group>
-        </>}
-
-        {(feature.nwc || feature.rgbNode || (nostrState.nwcConnections ?? []).length > 0) && showSection('wallet connection lightning nwc rgb node') && <>
-        <SectionLabel>Wallet connection</SectionLabel>
-        <Group>
-          <Row
-            first
-            icon="flash-outline"
-            iconNode={nostrState.connectedWallet && nostrState.nwcWalletType === 'rln' ? <RgbNodeIcon size={18} /> : undefined}
-            iconColor={theme.colors.warning[500]}
-            label="Lightning wallet"
-            description={nostrState.connectedWallet
-              ? nostrState.nwcWalletType === 'rln'
-                ? `${selectedNwcConnection?.alias || 'RGB Lightning node'} · RGB, Lightning and channels`
-                : `${selectedNwcConnection?.alias || 'NWC wallet'} · ${nostrState.nwcCapabilities?.includes('createInvoice') ? 'send and receive' : 'limited permissions'}`
-              : 'Connect any NWC wallet or RGB Lightning node'}
-            value={
-              nostrState.connectedWallet
-                ? nostrState.nwcWalletType === 'rln'
-                  ? 'RGB Lightning node'
-                  : 'Connected'
-                : undefined
-            }
-            onPress={() => navigation.navigate('NWCConnect')}
-          />
-        </Group>
-        </>}
-
-        {showSection('connected apps webrgb nostr nwc qr') && <>
-        <SectionLabel>WebRGB</SectionLabel>
-        <Group>
-          <Row first icon="link-outline" label="Connected apps" description="Manage WebRGB connections" onPress={() => navigation.navigate('WebRgbConnections')} />
-        </Group>
-        </>}
-
-        {showSection('browser connection passkey phone rgb') && <>
-          <SectionLabel>Browser connection</SectionLabel>
-          <Group><Row first icon="desktop-outline" label="Pair a browser" description="Approve RGB payments on this phone" onPress={() => navigation.navigate('PhoneWallet')} /></Group>
-        </>}
         {showSection(APP_LOCK_TERMS) && <>
         <SectionLabel>App lock</SectionLabel>
         <Group>
@@ -1123,7 +1136,7 @@ export default function SettingsScreen({ navigation }: Props) {
         </>}
 
         {showSection('danger remove delete disconnect wallet') && <>
-        <SectionLabel tone="danger">Disconnect wallet</SectionLabel>
+        <SectionLabel tone="danger">This wallet</SectionLabel>
         <Group>
           <TouchableOpacity activeOpacity={0.7} onPress={() => { void handleRemoveWallet(); }}>
             <View style={styles.row}>
@@ -1131,7 +1144,7 @@ export default function SettingsScreen({ navigation }: Props) {
                 <Ionicons name="trash-outline" size={18} color={theme.colors.error[500]} />
               </View>
               <View style={styles.rowText}>
-                <Text style={[styles.rowLabel, { color: theme.colors.error[500] }]}>Remove Wallet</Text>
+                <Text style={[styles.rowLabel, { color: theme.colors.error[500] }]}>Remove wallet</Text>
                 <Text style={styles.rowDescription}>Erases this wallet from your device and returns to onboarding</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={theme.colors.error[500]} />

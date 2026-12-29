@@ -28,7 +28,7 @@ Use Node 24 (CI and release run Node 24). Coverage floor: `jest.config.js` (62% 
 
 ### Entry flow
 
-`index.ts` (polyfills: Buffer, crypto, EventSource; background payment check) → `App.tsx` (Redux Provider, PersistGate, theme providers, navigation). Navigation lives in `App.tsx`: pre-auth screens (setup, restore) and the main app with bottom tabs (Wallet, Activity, and Contacts / Prismo when enabled in Labs) plus modal screens.
+`index.ts` (polyfills: Buffer, crypto, EventSource; background payment check) → `App.tsx` (Redux Provider, PersistGate, theme providers, navigation). Navigation lives in `App.tsx`: pre-auth screens (setup, restore) and the main app with bottom tabs (Wallet, Activity, Settings, and Prismo when enabled in Labs; Scan sits in the bar as an action) plus stack and modal screens. Contacts is a stack screen, opened from the Wallet header (Send has its own contact picker).
 
 ### State (Redux Toolkit + redux-persist)
 

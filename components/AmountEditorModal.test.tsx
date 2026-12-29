@@ -30,6 +30,8 @@ test('the keypad composes plain decimals and never a second point or extra decim
 test('saves amount, expiry and countdown atomically only on confirmation', () => {
   const p = { ...props(), initialSats: undefined }; const screen = render(<AmountEditorModal {...p} />);
   type(screen, ['2', '5', '0', '0']);
+  expect(screen.queryByLabelText('Expire after 24 hours')).toBeNull(); // expiry opens on request
+  fireEvent.press(screen.getByLabelText('Invoice expiry'));
   fireEvent.press(screen.getByLabelText('Expire after 24 hours'));
   fireEvent(screen.getByLabelText('Show expiry countdown'), 'valueChange', true);
   expect(p.onConfirm).not.toHaveBeenCalled();
@@ -38,6 +40,7 @@ test('saves amount, expiry and countdown atomically only on confirmation', () =>
 });
 test('dismissing edits leaves the request unchanged and reopening restores its values', () => {
   const p = props(); const screen = render(<AmountEditorModal {...p} />);
+  fireEvent.press(screen.getByLabelText('Invoice expiry'));
   fireEvent.press(screen.getByLabelText('Expire after 10 min'));
   fireEvent.press(screen.getByLabelText('Any amount: the sender decides'));
   fireEvent.changeText(screen.getByLabelText('Request note'), 'Pizza');
@@ -51,6 +54,7 @@ test('dismissing edits leaves the request unchanged and reopening restores its v
 test('a proxy v1 Receive editor shows and saves 30 min for a previously chosen 10 min', () => {
   const p = { ...props(), requestOptions: { expirySeconds: 600, showCountdown: false } };
   const screen = render(<AmountEditorModal {...p} rgbProxyV1 />);
+  fireEvent.press(screen.getByLabelText('Invoice expiry'));
   expect(screen.queryByLabelText('Expire after 10 min')).toBeNull();
   expect(screen.getByLabelText('Expire after 30 min').props.accessibilityState.checked).toBe(true);
   fireEvent.press(screen.getByText('Save request'));
@@ -87,7 +91,7 @@ test('sending: an amount is required and there is no "any amount"', () => {
 });
 test('quick dollar amounts, any amount and a note go into the request', () => {
   const p = props(); const screen = render(<AmountEditorModal {...p} />);
-  fireEvent.press(screen.getByLabelText('Request 5 dollars'));
+  fireEvent.press(screen.getByLabelText('Request 5 USD'));
   fireEvent.changeText(screen.getByLabelText('Request note'), '  Pizza on Friday ');
   fireEvent.press(screen.getByText('Save request'));
   // $5 at $60,000/BTC.

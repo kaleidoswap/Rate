@@ -15,6 +15,7 @@ import { useAppTheme } from '../theme/ThemeProvider';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { CopyButton } from '../components/CopyButton';
 import { AmountText } from '../components/AmountText';
+import { ActionButtons } from '../components/ActionButtons';
 import { AssetIcon } from '../components/AssetIcon';
 import { PressableScale } from '../components/PressableScale';
 import { RecentActivityWidget } from '../components/RecentActivityWidget';
@@ -188,11 +189,6 @@ export default function AssetDetailScreen({ navigation, route }: Props) {
     : asset.locations && asset.locations.length > 1 ? asset.locations
       : [{ label: NETWORK_LABEL[protocol], amount: bal.available / 10 ** precision, unit }];
   const selectedAsset = { asset_id: asset.asset_id, ticker: asset.ticker, name: asset.name, isRGB };
-  const actions: Array<{ key: string; label: string; icon: keyof typeof Ionicons.glyphMap; tint: string; onPress: () => void }> = [
-    { key: 'receive', label: 'Receive', icon: 'arrow-down', tint: theme.colors.success[500], onPress: () => navigation.navigate('Receive', { selectedAsset: { ...selectedAsset, protocol }, prefilledAssetTicker: isRGB ? asset.ticker : undefined }) },
-    { key: 'swap', label: 'Swap', icon: 'swap-horizontal', tint: theme.colors.brand.violet, onPress: () => navigation.navigate('Swap', { fromAsset: asset.ticker }) },
-    { key: 'send', label: 'Send', icon: 'arrow-up', tint: theme.colors.primary[500], onPress: () => navigation.navigate('Send', { selectedAsset }) },
-  ];
 
   // Only what the hero doesn't already say: no repeated name, ticker, network or balance.
   const issued = metadata?.issuedSupply ?? asset.issued_supply;
@@ -237,16 +233,13 @@ export default function AssetDetailScreen({ navigation, route }: Props) {
 
         {media && <Image source={{ uri: media.uri }} accessibilityLabel={`${asset.name} image`} resizeMode="contain" style={styles.media} />}
 
+        {/* The same three actions, in the same shape, as on the wallet's home. */}
         <Animated.View entering={FadeInDown.delay(motion.stagger).duration(motion.duration.base)} style={styles.actions}>
-          {actions.map(a => (
-            <PressableScale key={a.key} scaleTo={0.95} accessibilityRole="button" accessibilityLabel={`${a.label} ${asset.ticker}`}
-              onPress={() => { feedback.select(); a.onPress(); }} style={styles.action}>
-              <View style={[styles.actionIcon, { backgroundColor: `${a.tint}22` }]}>
-                <Ionicons name={a.icon} size={22} color={a.tint} />
-              </View>
-              <Text style={styles.actionLabel}>{a.label}</Text>
-            </PressableScale>
-          ))}
+          <ActionButtons
+            onReceive={() => navigation.navigate('Receive', { selectedAsset: { ...selectedAsset, protocol }, prefilledAssetTicker: isRGB ? asset.ticker : undefined })}
+            onSwap={() => navigation.navigate('Swap', { fromAsset: asset.ticker })}
+            onSend={() => navigation.navigate('Send', { selectedAsset })}
+          />
         </Animated.View>
 
         <View style={styles.group}>
@@ -314,11 +307,8 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     backgroundColor: `${theme.colors.warning[500]}1A`,
   },
   pendingText: { fontSize: theme.typography.fontSize.xs, color: theme.colors.warning[500], fontWeight: '600' },
-  actions: { flexDirection: 'row', justifyContent: 'center', gap: theme.spacing[6] },
+  actions: { alignSelf: 'stretch' },
   history: { marginTop: 0, paddingHorizontal: 0 },
-  action: { alignItems: 'center', gap: theme.spacing[1], minWidth: 64 },
-  actionIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  actionLabel: { fontSize: theme.typography.fontSize.sm, fontWeight: '600', color: theme.colors.text.primary },
   // Same grouped surface as the Dashboard asset list.
   group: {
     borderRadius: theme.borderRadius.xl, backgroundColor: theme.colors.surface.primary,

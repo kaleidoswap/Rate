@@ -31,6 +31,12 @@ describe('wallet navigation', () => {
       'Wallet', 'Scan', 'Activity',
     ]);
   });
+  it('keeps Scan neutral and centred between the tabs when Prismo is on', () => {
+    const screen = render(<WalletTabBar {...props(['DashboardTab', 'Activity', 'Prismo', 'SettingsTab'])} />);
+    expect(screen.getAllByText(/^(Wallet|Scan|Activity|Prismo|SettingsTab)$/).map(node => node.props.children)).toEqual([
+      'Wallet', 'Activity', 'Scan', 'Prismo', 'SettingsTab',
+    ]);
+  });
   it('makes activity a direct destination and preserves tab event cancellation', () => {
     const p = props();
     const screen = render(<WalletTabBar {...p} />);

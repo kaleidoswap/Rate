@@ -8,9 +8,9 @@ name: Launch smoke
     optional: true
 - runFlow:
     when:
-      visible: "Create Your Wallet"
+      visible: "Create your wallet"
     commands:
-      - assertVisible: "Create Your Wallet"
+      - assertVisible: "Create your wallet"
 - runFlow:
     when:
       visible: "Wallet balance"

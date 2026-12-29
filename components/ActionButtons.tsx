@@ -37,19 +37,12 @@ function cardStyle(theme: ReturnType<typeof useAppTheme>, tone: Tone) {
             label: theme.colors.text.inverse,
         };
     }
-    if (tone === 'swap') {
-        return {
-            surface: theme.colors.surface.elevated,
-            border: theme.colors.border.medium,
-            badgeBg: theme.colors.primary[500] + '1F',
-            glyph: theme.colors.primary[500],
-            label: theme.colors.text.primary,
-        };
-    }
+    // Swap and Send share one neutral look: only Receive, the first thing an
+    // empty wallet needs, carries the brand colour.
     return {
         surface: theme.colors.surface.elevated,
         border: theme.colors.border.medium,
-        badgeBg: theme.colors.surface.tertiary,
+        badgeBg: theme.colors.surface.highlight,
         glyph: theme.colors.text.primary,
         label: theme.colors.text.primary,
     };

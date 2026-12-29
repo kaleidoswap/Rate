@@ -81,6 +81,8 @@ export function AmountEditorModal({
   const [fiatCode, setFiatCode] = useState('USD');
   const [expirySeconds, setExpirySeconds] = useState(3600);
   const [showCountdown, setShowCountdown] = useState(false);
+  // Expiry and countdown are rarely changed: they open on request.
+  const [showExpiry, setShowExpiry] = useState(false);
   const [showFiatPicker, setShowFiatPicker] = useState(false);
   const [note, setNote] = useState('');
 
@@ -103,6 +105,7 @@ export function AmountEditorModal({
     setFiat(false);
     setExpirySeconds(requestOptions?.expirySeconds ?? 3600);
     setShowCountdown(requestOptions?.showCountdown ?? false);
+    setShowExpiry(false);
     setNote(requestOptions?.note ?? '');
   }, [visible]);
 
@@ -166,8 +169,8 @@ export function AmountEditorModal({
             : `${sats.toLocaleString('en-US')} sats`;
 
   return (
-    <Sheet visible={visible} onClose={close} title={requestOptions ? 'Edit request' : 'Enter amount'}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: t.spacing[3.5], paddingBottom: t.spacing[2] }}>
+    <Sheet visible={visible} onClose={close} title={requestOptions ? 'Amount and note' : 'Enter amount'}>
+      <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: t.spacing[3.5], paddingBottom: t.spacing[3] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[2] }}>
           <Text style={label}>{asset ? `Amount in ${asset.unit}` : sending ? 'Amount to send' : amountRequired ? 'Amount' : 'Amount · optional'}</Text>
           {sending && !asset && !!sourceLabel && (
@@ -312,7 +315,7 @@ export function AmountEditorModal({
                 <TouchableOpacity
                   key={usd}
                   accessibilityRole="button"
-                  accessibilityLabel={`Request ${usd} dollars`}
+                  accessibilityLabel={`Request ${usd} ${fiatCode}`}
                   onPress={() => {
                     feedback.select();
                     setFiat(true);
@@ -328,7 +331,7 @@ export function AmountEditorModal({
                     borderColor: t.colors.border.light,
                   }}
                 >
-                  <Text style={{ color: t.colors.text.primary, fontWeight: '600' }}>${usd}</Text>
+                  <Text style={{ color: t.colors.text.primary, fontWeight: '600' }}>{fiatSymbol.trim()}{usd}</Text>
                 </TouchableOpacity>
               ))}
             {!amountRequired && (
@@ -375,7 +378,20 @@ export function AmountEditorModal({
               }}
             />
             <Text style={muted}>Shown to the payer in the Lightning invoice.</Text>
-            <Text style={label}>Invoice expiry</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Invoice expiry"
+              accessibilityState={{ expanded: showExpiry }}
+              onPress={() => { feedback.select(); setShowExpiry(open => !open); }}
+              style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[2] }}
+            >
+              <Text style={label}>Invoice expiry</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[1.5] }}>
+                <Text style={muted}>{effectiveExpiry === shortExpiry.seconds ? shortExpiry.label : effectiveExpiry === 86400 ? '24 hours' : '1 hour'}</Text>
+                <Ionicons name={showExpiry ? 'chevron-up' : 'chevron-down'} size={16} color={t.colors.text.secondary} />
+              </View>
+            </TouchableOpacity>
+            {showExpiry && <>
             <View style={{ flexDirection: 'row', gap: t.spacing[2], flexWrap: 'wrap' }}>
               {([[shortExpiry.seconds, shortExpiry.label], [3600, '1 hour'], [86400, '24 hours']] as const).map(([seconds, title]) => (
                 <TouchableOpacity
@@ -401,16 +417,19 @@ export function AmountEditorModal({
               <Text style={label}>Show countdown</Text>
               <Switch accessibilityLabel="Show expiry countdown" value={showCountdown} onValueChange={setShowCountdown} />
             </View>
+            </>}
           </>
         )}
-
-        <Button
-          title={requestOptions ? 'Save request' : 'Set amount'}
-          onPress={save}
-          disabled={!valid}
-          fullWidth
-        />
       </ScrollView>
+
+      {/* Outside the scroll: the way out of the sheet is always on screen. */}
+      <Button
+        title={requestOptions ? 'Save request' : 'Set amount'}
+        onPress={save}
+        disabled={!valid}
+        fullWidth
+        style={{ marginTop: t.spacing[2] }}
+      />
 
       <OptionSheet
         visible={showFiatPicker}

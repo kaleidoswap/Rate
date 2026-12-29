@@ -1075,6 +1075,11 @@ export default function SwapScreen({ navigation, route }: Props) {
     );
   };
 
+  // Mutinynet is a test network: the switch shows for wallets with an account there,
+  // or while it is selected, and stays out of the way of everyone else.
+  const showNetworkChoice = swapNetwork !== 'mainnet'
+    || (['SPARK', 'RGB', 'ARKADE'] as const).some(account => { const chain = safeReceiveChain(account); return !!chain && chain !== 'mainnet'; });
+
   // Why there is nothing to swap: still loading, no swap account, or prices failed.
   const renderPairsNotice = () => {
     if (pairsLoading) {
@@ -1086,22 +1091,24 @@ export default function SwapScreen({ navigation, route }: Props) {
     if (tradingPairs.length > 0 || executableMakerRoutes.length > 0) return null;
     const noAccount = !rgbConnected && !sparkConnected;
     const altNetwork: SwapNetworkChoice = swapNetwork === 'mainnet' ? 'mutinynet' : 'mainnet';
+    // The other network is an answer only for a wallet that has test accounts.
+    const offerAltNetwork = showNetworkChoice && !noAccount;
     const message = noAccount
       ? (makerSwapsOn ? 'Swaps need Spark or your RGB Lightning node. Connect one to see prices.' : 'Swaps need a Spark account. Turn it on in Settings to see prices.')
       : pairsFailed ? 'Swap prices could not be loaded.'
       : swapNetwork === 'mainnet'
-        ? 'No Mainnet swaps are available right now. Connect Spark on Mainnet or switch to Mutinynet.'
+        ? `No swaps are available right now.${offerAltNetwork ? ' You can try again or switch to Mutinynet.' : ''}`
         : 'No Mutinynet swaps are available right now.';
-    return <View style={[styles.makerInfoRow, { flexWrap: 'wrap' }]}>
-      <Ionicons name={noAccount ? 'link-outline' : 'cloud-offline-outline'} size={14} color={theme.colors.text.secondary} />
-      <Text style={[styles.makerInfoLabel, { flex: 1 }]}>{message}</Text>
-      <TouchableOpacity accessibilityRole="button" onPress={() => setSwapNetwork(altNetwork)}>
-        <Text style={[styles.makerInfoLabel, { color: theme.colors.primary[500] }]}>
+    return <View style={styles.pairsNotice}>
+      <Ionicons name={noAccount ? 'link-outline' : 'cloud-offline-outline'} size={18} color={theme.colors.text.secondary} />
+      <Text style={styles.pairsNoticeText}>{message}</Text>
+      {offerAltNetwork && <TouchableOpacity accessibilityRole="button" hitSlop={8} onPress={() => setSwapNetwork(altNetwork)}>
+        <Text style={styles.pairsNoticeAction}>
           {altNetwork === 'mutinynet' ? 'Mutinynet' : 'Mainnet'}
         </Text>
-      </TouchableOpacity>
-      <TouchableOpacity accessibilityRole="button" onPress={() => (noAccount ? navigation.navigate('Settings') : void loadTradingPairs(swapNetwork))}>
-        <Text style={[styles.makerInfoLabel, { color: theme.colors.primary[500] }]}>{noAccount ? 'Settings' : 'Retry'}</Text>
+      </TouchableOpacity>}
+      <TouchableOpacity accessibilityRole="button" hitSlop={8} onPress={() => (noAccount ? navigation.navigate('Settings') : void loadTradingPairs(swapNetwork))}>
+        <Text style={styles.pairsNoticeAction}>{noAccount ? 'Settings' : 'Try again'}</Text>
       </TouchableOpacity>
     </View>;
   };
@@ -1136,7 +1143,7 @@ export default function SwapScreen({ navigation, route }: Props) {
       {/* From Section */}
       <View style={styles.swapInputContainer}>
         <View style={styles.swapInputHeader}>
-          <Text style={styles.swapLabel}>You Pay</Text>
+          <Text style={styles.swapLabel}>You pay</Text>
           {swapState.fromAsset && (
             <View style={styles.presetRow}>
               {([
@@ -1233,7 +1240,7 @@ export default function SwapScreen({ navigation, route }: Props) {
       {/* To Section */}
       <View style={styles.swapInputContainer}>
         <View style={styles.swapInputHeader}>
-          <Text style={styles.swapLabel}>You Receive</Text>
+          <Text style={styles.swapLabel}>You receive</Text>
         </View>
 
         <View style={styles.swapInputRow}>
@@ -1650,9 +1657,9 @@ export default function SwapScreen({ navigation, route }: Props) {
   return (
     <View style={styles.container}>
       <MainHeader
-        title="Swap Assets"
+        title="Swap"
         onBack={() => navigation.goBack()}
-        rightAction={
+        rightAction={!showNetworkChoice ? undefined :
           <TouchableOpacity
             style={styles.networkPill}
             accessibilityRole="button"
@@ -1931,6 +1938,25 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     paddingVertical: theme.spacing[2],
     borderRadius: theme.borderRadius.base,
     backgroundColor: theme.colors.background.secondary,
+  },
+  pairsNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[3],
+    padding: theme.spacing[3],
+    marginBottom: theme.spacing[3],
+    borderRadius: theme.borderRadius.lg,
+    backgroundColor: theme.colors.surface.primary,
+  },
+  pairsNoticeText: {
+    flex: 1,
+    fontSize: theme.typography.fontSize.sm,
+    color: theme.colors.text.secondary,
+  },
+  pairsNoticeAction: {
+    fontSize: theme.typography.fontSize.sm,
+    fontWeight: theme.typography.fontWeight.semibold,
+    color: theme.colors.primary[500],
   },
   makerInfoLabel: {
     fontSize: theme.typography.fontSize.xs,

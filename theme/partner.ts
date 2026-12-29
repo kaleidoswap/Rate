@@ -108,7 +108,10 @@ export function withPartnerTokens(base: ThemeType): ThemeType {
   colors.text = {
     primary: c('content-primary'),
     secondary: c('content-secondary'),
-    tertiary: c('content-tertiary'),
+    // content-tertiary (#585C74) is 2.3:1 on a card: fine for a disabled label,
+    // unreadable for the 11-13px captions the app sets in text.tertiary. This
+    // step sits just under content-secondary and clears 4.5:1 on cards.
+    tertiary: hex(base.dark ? '136 140 166' : channels['content-tertiary']),
     muted: c('content-secondary'),
     inverse: c('primary-foreground'),
     inverseSecondary: c('content-inverse'),

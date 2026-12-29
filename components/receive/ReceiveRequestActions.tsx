@@ -134,7 +134,27 @@ export function ReceiveRequestActions({
         </View>
       )}
 
-      {details && !showValue && !!value && (
+      {details && !buttons && !showValue && !!value && (
+        // The pinned bar has the Copy button: here the request is only shown.
+        <View
+          accessible
+          accessibilityLabel={label}
+          style={{
+            alignSelf: 'center',
+            paddingHorizontal: t.spacing[3.5],
+            paddingVertical: t.spacing[2],
+            borderRadius: t.borderRadius.full,
+            backgroundColor: t.colors.surface.primary,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: t.colors.border.light,
+            maxWidth: '100%',
+          }}
+        >
+          <AddressChunks value={value} head={14} tail={10} />
+        </View>
+      )}
+
+      {details && buttons && !showValue && !!value && (
         <PressableScale
           scaleTo={0.98}
           onPress={() => void copy()}

@@ -97,6 +97,7 @@ export type RootStackParamList = {
   SecuritySetup: { walletId?: number; isInitialSetup?: boolean; mode?: 'setup' | 'pin' | 'disablePin' };
   Dashboard: undefined;
   Settings: undefined;
+  Contacts: { scannedContact?: string } | undefined;
   Send: { selectedAsset?: any; preferredAccount?: 'BARK'; prefilledAddress?: string; contactName?: string; prefilledAmountSat?: number; resumePayment?: boolean } | undefined;
   MerchantOffer: undefined;
   Receive: import('./utils/receive-routes').ReceiveParams | undefined;
@@ -183,20 +184,6 @@ function DashboardTabs() {
           tabBarIcon: ({ focused, color, size }: TabBarIconProps) => (
             <Ionicons
               name={focused ? 'wallet' : 'wallet-outline'}
-              size={22}
-              color={color}
-            />
-          ),
-        }}
-      />
-      <Tab.Screen
-        name="Contacts"
-        component={ContactsScreen}
-        options={{
-          tabBarLabel: 'Contacts',
-          tabBarIcon: ({ focused, color }: TabBarIconProps) => (
-            <Ionicons
-              name={focused ? 'people' : 'people-outline'}
               size={22}
               color={color}
             />
@@ -297,6 +284,7 @@ function AppNavigator() {
         <Stack.Screen name="Dashboard" component={DashboardTabs} options={{ animation: 'fade', gestureEnabled: false }} />
         {/* Settings and its pages: full screen, slide in sideways, back arrow. */}
         <Stack.Screen name="Settings" component={SettingsScreen} />
+        <Stack.Screen name="Contacts" component={ContactsScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="PhoneWallet" component={PhoneWalletScreen} />
         <Stack.Screen name="NostrSettings" component={NostrSettingsScreen} />

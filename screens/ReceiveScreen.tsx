@@ -1412,6 +1412,8 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
       if (isBtc && networkType === 'unified') return;
       selectReceiveAsset(btcAsset());
     };
+    // With bitcoin as the only thing to receive there is nothing to choose.
+    if (isBtc && !canChooseRgb && !(rgbConnecting && !rgbConnected)) return null;
     return (
       <View style={styles.assetTabs}>
         <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: isBtc }} accessibilityLabel="Receive BTC"

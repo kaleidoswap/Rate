@@ -80,6 +80,8 @@ export default function WalletSetupScreen({ navigation }: Props) {
   const [mode, setMode] = useState<DisclosureLevel>('lite');
 
   const [accounts, setAccounts] = useState<AccountChoice>(DEFAULT_ACCOUNTS);
+  // Connecting a Lightning node is the one path that picks its accounts by hand.
+  const choosesAccounts = mode === 'advanced' && rgbNodeStep;
 
   // RLN (RGB Lightning Node) over NWC — paste/scan a connection string to drive a
   // remote node. Optional: the user can skip and add it later in Settings.
@@ -177,12 +179,14 @@ export default function WalletSetupScreen({ navigation }: Props) {
 
     if (step === 'welcome') {
       if (!name.trim()) {
-        Alert.alert('Wallet Name Required', 'Please give your wallet a name to continue.');
+        Alert.alert('Wallet name required', 'Please give your wallet a name to continue.');
         return;
       }
       dispatch(setDisclosureLevel('lite'));
       setMode('lite');
-      animateTransition('networks');
+      // The standard wallet starts with the default accounts; they can be changed
+      // in Settings. Only the node path stops to choose them.
+      void handleCreate();
     } else if (step === 'networks') {
       if (!hasAnyAccount(accounts, rlnConnected)) {
         Alert.alert('Choose an account', 'Turn on at least one account to receive and send payments.');
@@ -276,7 +280,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
     } else if (step === 'rln') {
       animateTransition('welcome');
     } else if (step === 'backup') {
-      animateTransition('networks');
+      animateTransition(choosesAccounts ? 'networks' : 'welcome');
     } else if (step === 'confirmBackup') {
       animateTransition('backup');
     } else if (step === 'welcome') {
@@ -375,9 +379,9 @@ export default function WalletSetupScreen({ navigation }: Props) {
   };
 
   const renderStepIndicator = () => {
-    const steps: SetupStep[] = mode === 'advanced' && rgbNodeStep
+    const steps: SetupStep[] = choosesAccounts
       ? ['welcome', 'rln', 'networks', 'backup', 'confirmBackup']
-      : ['welcome', 'networks', 'backup', 'confirmBackup'];
+      : ['welcome', 'backup', 'confirmBackup'];
     const labels: Record<SetupStep, string> = {
       welcome: 'Start', rln: 'Lightning', networks: 'Accounts',
       backup: 'Backup', confirmBackup: 'Verify', creating: '',
@@ -439,14 +443,14 @@ export default function WalletSetupScreen({ navigation }: Props) {
         </View>
       )}
 
-      <Text style={styles.stepTitle}>{prismoText('Create Your Wallet')}</Text>
+      <Text style={styles.stepTitle}>{prismoText('Create your wallet')}</Text>
       <Text style={styles.stepDescription}>
         Name your wallet, save your recovery phrase, and you’re ready to receive bitcoin.
       </Text>
 
       <View style={styles.inputWrapper}>
         <Input
-          label="Wallet Name"
+          label="Wallet name"
           value={name}
           onChangeText={setName}
           placeholder="e.g. My Lightning Wallet"
@@ -461,7 +465,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
 
       <Text style={styles.welcomeTipText}>
         Your wallet can send and receive bitcoin as soon as it’s created.
-        {rgbNodeStep && ' You can connect a Lightning wallet later in Settings.'}
+        {rgbNodeStep && ' You can connect a Lightning node later in Settings.'}
         {TEST_BUILD ? '\n\nThis version uses test networks: anything you receive is test bitcoin with no real value.' : ''}
       </Text>
       {rgbNodeStep && <TouchableOpacity
@@ -637,7 +641,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
         contentContainerStyle={styles.scrollContent}
       >
 
-        <Text style={styles.stepTitle}>{prismoText('Backup Recovery Phrase')}</Text>
+        <Text style={styles.stepTitle}>{prismoText('Back up your recovery phrase')}</Text>
         <Text style={styles.stepDescription}>
           Write down these 12 words in order. You'll need them to restore your wallet if you lose access.
         </Text>
@@ -666,7 +670,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
               color={mnemonicCopied ? theme.colors.success[500] : theme.colors.primary[500]} 
             />
             <Text style={[styles.copyButtonText, mnemonicCopied && styles.copyButtonTextSuccess]}>
-              {mnemonicCopied ? 'Copied' : 'Copy to Clipboard'}
+              {mnemonicCopied ? 'Copied' : 'Copy to clipboard'}
             </Text>
           </TouchableOpacity>
         </Card>
@@ -728,9 +732,9 @@ export default function WalletSetupScreen({ navigation }: Props) {
 
   const getButtonTitle = () => {
     if (step === 'welcome') return 'Continue';
-    if (step === 'networks') return 'Generate Wallet';
-    if (step === 'backup') return 'I\'ve Backed It Up';
-    if (step === 'confirmBackup') return 'Create Wallet';
+    if (step === 'networks') return 'Create wallet';
+    if (step === 'backup') return 'I\'ve backed it up';
+    if (step === 'confirmBackup') return 'Create wallet';
     return '';
   };
 

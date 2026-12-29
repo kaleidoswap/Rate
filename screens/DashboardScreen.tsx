@@ -105,22 +105,6 @@ interface Channel {
 }
 
 /**
- * A time-of-day greeting with a little variety so it changes between opens.
- * The name is never part of it: the profile chip shows the name right under
- * the greeting, so appending it here would only repeat it.
- */
-function buildGreeting(): string {
-  const hour = new Date().getHours();
-  const pool =
-    hour < 5 ? ['Still up', 'Good night', 'Hi']
-    : hour < 12 ? ['Good morning', 'Morning', 'Rise and shine']
-    : hour < 17 ? ['Good afternoon', 'Hey there', 'Hi']
-    : hour < 21 ? ['Good evening', 'Evening', 'Welcome back']
-    : ['Good night', 'Winding down', 'Hi'];
-  return pool[Math.floor(Math.random() * pool.length)];
-}
-
-/**
  * Accounts on a test network, with the network's name. Their sats have no value:
  * kept out of the total and its fiat figure, and shown on their own line.
  */
@@ -194,7 +178,6 @@ export default function DashboardScreen({ navigation }: Props) {
   // Top-left identity is the user's Nostr profile, with the greeting above the name.
   const nostrProfile = useSelector((state: RootState) => state.nostr?.profile ?? null);
   const hasNostrIdentity = useSelector((state: RootState) => !!state.nostr?.publicKey);
-  const greeting = useMemo(() => buildGreeting(), []);
   const openProfile = useCallback(
     () => navigation.navigate(hasNostrIdentity ? 'Profile' : 'NostrSettings'),
     [navigation, hasNostrIdentity],
@@ -1009,25 +992,37 @@ export default function DashboardScreen({ navigation }: Props) {
 
       {/* Sticky header: lives outside the ScrollView so it stays fixed while
           content scrolls beneath it. `elevated` gives it a downward shadow. */}
+      {/* The wallet's name on the left until the user has a profile to show there. */}
       <MainHeader
-        leftNode={
+        brandLogo={!hasNostrIdentity}
+        leftNode={hasNostrIdentity ? (
           <ProfileChip
             profile={nostrProfile}
-            hasIdentity={hasNostrIdentity}
-            greeting={greeting}
+            hasIdentity
             subtitle={payableLine}
             onPress={openProfile}
           />
-        }
+        ) : undefined}
         showLogo={false}
-        rightAction={
-          !isLite && !needsSetup && layerStatusItems.length > 0 ? (
-            <NetworkStatusHeader
-              items={layerStatusItems}
-              onOpenSettings={() => navigation.navigate('SettingsTab')}
-            />
-          ) : undefined
-        }
+        rightAction={needsSetup ? undefined : (
+          <View style={styles.headerActions}>
+            {!isLite && layerStatusItems.length > 0 && (
+              <NetworkStatusHeader
+                items={layerStatusItems}
+                onOpenSettings={() => navigation.navigate('SettingsTab')}
+              />
+            )}
+            <TouchableOpacity
+              style={styles.headerIconButton}
+              accessibilityRole="button"
+              accessibilityLabel="Contacts"
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              onPress={() => navigation.getParent()?.navigate('Contacts')}
+            >
+              <Ionicons name="people-outline" size={19} color={theme.colors.text.primary} />
+            </TouchableOpacity>
+          </View>
+        )}
         elevated
       />
 
@@ -1113,7 +1108,6 @@ export default function DashboardScreen({ navigation }: Props) {
             rgbBalanceIsLightning={rgbBalanceIsLightning}
             showLightning={hasChannelCapableNode}
             bitcoinUnit={bitcoinUnit}
-            onRefresh={() => onRefresh(true)}
             refreshing={refreshing}
             formatSatoshis={formatSatoshis}
             formatUSD={formatUSD}
@@ -1145,12 +1139,14 @@ export default function DashboardScreen({ navigation }: Props) {
           />}
         </View>
 
-        {showAssets && (
+        {/* Bitcoin alone is already the headline above: the list earns its place from the second asset on. */}
+        {showAssets && (tokens.length > 0 || assetList.filtered || policy.showExperimental) && (
           <View style={styles.assetsSection}>
             <SectionHeader
               title="Assets"
-              actionLabel="Open Assets"
-              onAction={() => navigation.getParent()?.navigate('Assets')}
+              // Issuing is the one thing the Assets screen adds to this list.
+              actionLabel={policy.showExperimental ? 'Issue asset' : undefined}
+              onAction={policy.showExperimental ? () => navigation.getParent()?.navigate('Assets', { issue: true }) : undefined}
               trailingAction={<AssetListSettingsButton onPress={assetList.openSettings} filtered={assetList.filtered} />}
             />
             <AssetList
@@ -1164,6 +1160,11 @@ export default function DashboardScreen({ navigation }: Props) {
             />
           </View>
         )}
+        <RecentActivityWidget
+          style={styles.activitySection}
+          limit={4}
+          onViewAll={() => navigation.navigate('Activity')}
+        />
         <InsightCards
           channels={channels}
           onAction={(action) => (action.kind === 'navigate'
@@ -1213,6 +1214,25 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
   assetsSection: {
     paddingHorizontal: theme.spacing[4],
     marginBottom: theme.spacing[4],
+  },
+  activitySection: {
+    marginHorizontal: theme.spacing[4],
+    marginBottom: theme.spacing[4],
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[2],
+  },
+  headerIconButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.colors.surface.secondary,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border.light,
   },
   placesLink: {
     flexDirection: 'row', alignItems: 'center', gap: theme.spacing[3],

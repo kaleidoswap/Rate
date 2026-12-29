@@ -102,7 +102,7 @@ export default function WalletRestoreScreen({ navigation }: Props) {
 
     if (step === 'input') {
       if (!name.trim()) {
-        Alert.alert('Wallet Name Required', 'Please give your wallet a name to continue.');
+        Alert.alert('Wallet name required', 'Please give your wallet a name to continue.');
         return;
       }
 
@@ -206,7 +206,7 @@ export default function WalletRestoreScreen({ navigation }: Props) {
 
       <View style={styles.inputWrapper}>
         <Input
-          label="Wallet Name"
+          label="Wallet name"
           value={name}
           onChangeText={setName}
           placeholder="e.g. My Restored Wallet"
