@@ -2,14 +2,13 @@ name: Quick build
 
 # Ad hoc iOS IPA for physical devices, distributed with Firebase App Distribution.
 # No version tag, no GitHub Release, no TestFlight upload.
+#
+# Dispatch this workflow on the branch you want to build ("Use workflow from").
+# Do not add a branch/ref input: checking out another ref from a run on main
+# would execute untrusted code in main's cache scope (CodeQL cache poisoning).
 on:
   workflow_dispatch:
     inputs:
-      branch:
-        description: 'Branch to build'
-        type: string
-        required: true
-        default: main
       include_android:
         description: 'Also build a signed APK and upload it to Firebase'
         type: boolean
@@ -21,7 +20,7 @@ on:
         default: internal
 
 concurrency:
-  group: quick-build-${{ inputs.branch }}
+  group: quick-build-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -48,7 +47,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ inputs.branch }}
           fetch-depth: 0
 
       - name: Require Quick build secrets
@@ -86,9 +84,9 @@ jobs:
           # Stay out of the Release/TestFlight range (commit count / app.json).
           CODE="$((1000000 + COUNT))"
           NAME="$(node -p "require('./app.json').expo.version")"
-          PR_TITLE="$(gh pr list --head "${{ inputs.branch }}" --json title --jq '.[0].title // empty' || true)"
+          PR_TITLE="$(gh pr list --head "${{ github.ref_name }}" --json title --jq '.[0].title // empty' || true)"
           NOTES="Quick build
-          Branch: ${{ inputs.branch }}
+          Branch: ${{ github.ref_name }}
           Commit: ${GITHUB_SHA}
           PR: ${PR_TITLE:-none}"
           echo "marketing_version=$NAME" >> "$GITHUB_OUTPUT"
@@ -106,7 +104,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ inputs.branch }}
 
       - name: Read pinned kaleido-pay commit
         id: kaleido-pay
@@ -140,9 +137,7 @@ jobs:
             ~/.ccache
             modules/kaleido-rgb/ios/rgb_libFFI.xcframework
             node_modules/@secondts/bark-react-native
-          key: quick-ios-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'ios/Podfile.lock', 'kaleido-pay.ref') }}
-          restore-keys: |
-            quick-ios-${{ runner.os }}-
+          key: quick-ios-${{ runner.os }}-${{ github.ref_name }}-${{ hashFiles('pnpm-lock.yaml', 'ios/Podfile.lock', 'kaleido-pay.ref') }}
 
       - name: Install ccache
         run: brew install ccache
@@ -224,7 +219,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ inputs.branch }}
 
       - name: Read pinned kaleido-pay commit
         id: kaleido-pay
@@ -251,7 +245,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: quick-android-${{ hashFiles('pnpm-lock.yaml', 'android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: quick-android-${{ github.ref_name }}-${{ hashFiles('pnpm-lock.yaml', 'android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
 
       - name: Install NDK 29.0.14206865
         run: yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" >/dev/null

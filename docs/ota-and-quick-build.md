@@ -61,6 +61,10 @@ the GitHub secret `EXPO_UPDATES_CODE_SIGNING_KEY`. Never commit the private key.
 Until that certificate is in the repo, publishes are unsigned and rely on Expo
 account auth plus HTTPS.
 
+Dispatch **OTA update** on the branch you want to publish (GitHub's **Use
+workflow from** selector). `production` is allowed only when that branch is
+`main`.
+
 ## Local OTA publish
 
 ```bash
@@ -73,7 +77,8 @@ EXPO_TOKEN=... pnpm ota:publish production "Store hotfix"
 1. Add the tester to the Firebase App Distribution group `internal`.
 2. The tester opens the Firebase invite on the iPhone and shares the UDID.
 3. Run **Register iOS device** with that name and UDID.
-4. Run **Quick build**. The workflow recreates the ad hoc profile with every
+4. Run **Quick build** on the branch you want to test (GitHub's **Use workflow
+   from** selector). The workflow recreates the ad hoc profile with every
    enabled device.
 
 ## Expected durations
