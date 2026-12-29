@@ -329,25 +329,24 @@ test('Labs lists each experimental feature with a switch that records the choice
   const screen = render(<SettingsScreen navigation={navigation} />);
   await act(async () => {});
   fireEvent.press(screen.getByLabelText('Labs'));
-  expect(screen.getByText('Arkade account')).toBeTruthy();
+  expect(screen.getByText('Prismo')).toBeTruthy();
+  expect(screen.queryByText('Arkade account')).toBeNull();
   fireEvent(screen.getByLabelText('Prismo'), 'valueChange', false);
   expect(mockDispatch).toHaveBeenCalledWith({ type: 'settings/setLabsFeature', payload: { feature: 'prismo', enabled: false } });
 });
 
-test('a Labs feature turned off loses its entry points', async () => {
+test('a Labs feature turned off updates its switch while core accounts remain visible', async () => {
   const settings = mockState.settings as typeof mockState.settings & { labs?: Record<string, boolean> };
-  settings.labs = { map: false, lsp: false, arkade: false };
+  settings.labs = { prismo: false };
   try {
     const screen = render(<SettingsScreen navigation={navigation} />);
     await act(async () => {});
-    expect(screen.queryByLabelText('Places to pay')).toBeNull();
-    expect(screen.queryByLabelText('Open a Lightning channel')).toBeNull();
     fireEvent.press(screen.getByLabelText('Accounts & networks'));
-    // Arkade is off and this wallet never set it up, so its account row is gone; Spark stays.
-    expect(screen.queryByLabelText('Arkade account settings')).toBeNull();
+    expect(screen.getByLabelText('Arkade account settings')).toBeTruthy();
     expect(screen.getByLabelText('Spark account settings')).toBeTruthy();
-    fireEvent.press(screen.getByLabelText('Advanced'));
-    expect(screen.queryByLabelText('Open a Lightning channel')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Back'));
+    fireEvent.press(screen.getByLabelText('Labs'));
+    expect(screen.getByLabelText('Prismo').props.value).toBe(false);
   } finally {
     delete settings.labs;
   }

@@ -876,7 +876,7 @@ export default function ContactsScreen({ navigation, route }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.colors.background.secondary },
+  container: { flex: 1, backgroundColor: theme.colors.background.primary },
   flex: { flex: 1, minWidth: 0 },
   headerIconBtn: {
     width: 38, height: 38, borderRadius: 19,
