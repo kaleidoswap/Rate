@@ -1,9 +1,27 @@
 /**
- * Must load before wallet SDKs. @scure/base picks TextEncoder once, when its
- * module starts, and Arkade settle encodes the PSBT magic through that coder.
- * A TextEncoder whose encode() is missing throws "undefined is not a function"
- * and the confirmed boarding output never becomes spendable.
+ * Must load before wallet SDKs.
+ *
+ * Arkade settle encodes a PSBT with @scure/base. That coder calls
+ * String.prototype.isWellFormed. On this Hermes build the method is reported as
+ * a function, but calling it throws "undefined is not a function", and the
+ * confirmed boarding output never becomes spendable.
+ *
+ * @scure/base also selects TextEncoder when its module starts, so a missing
+ * encode() has to be replaced before that import.
  */
+function installWellFormed(): void {
+  try {
+    if (typeof ''.isWellFormed === 'function' && 'psbt'.isWellFormed() === true) return;
+  } catch { /* replace a method that exists but cannot be called */ }
+  Object.defineProperty(String.prototype, 'isWellFormed', {
+    configurable: true,
+    writable: true,
+    value(this: string) {
+      try { return encodeURI(String(this)) !== null; } catch { return false; }
+    },
+  });
+}
+
 function installTextEncoding(): void {
   let usable = false;
   try {
@@ -19,4 +37,5 @@ function installTextEncoding(): void {
   (global as any).TextDecoder = polyfill.TextDecoder;
 }
 
+installWellFormed();
 installTextEncoding();
