@@ -35,7 +35,7 @@ import { downloadAvailableUpdate } from './services/otaUpdates';
 
 import { store, persistor } from './store';
 import { closeAgentWallet, watchAgentWalletLifecycle } from './services/agentWallet/lifecycle';
-import { selectAiMode, selectCrashReports } from './store/slices/settingsSlice';
+import { selectAiMode, selectCrashReports, selectPrismoInTabBar } from './store/slices/settingsSlice';
 import QVACService from './services/QVACService';
 import { setCrashReporting } from './services/crashReporting';
 import { theme, createNavigationTheme } from './theme';
@@ -97,7 +97,7 @@ export type RootStackParamList = {
   SecuritySetup: { walletId?: number; isInitialSetup?: boolean; mode?: 'setup' | 'pin' | 'disablePin' };
   Dashboard: undefined;
   Settings: undefined;
-  Contacts: { scannedContact?: string } | undefined;
+  PrismoChat: undefined;
   Send: { selectedAsset?: any; preferredAccount?: 'BARK'; prefilledAddress?: string; contactName?: string; prefilledAmountSat?: number; resumePayment?: boolean } | undefined;
   MerchantOffer: undefined;
   Receive: import('./utils/receive-routes').ReceiveParams | undefined;
@@ -145,7 +145,9 @@ const Tab = createBottomTabNavigator();
 
 function DashboardTabs() {
   const theme = useAppTheme();
-  const prismo = useFeature('prismo');
+  // Prismo opens from Settings; it joins the bar only when the user asks for it there.
+  const prismoFeature = useFeature('prismo');
+  const prismo = useAppSelector(selectPrismoInTabBar) && prismoFeature;
 
   return (
     <Tab.Navigator
@@ -191,6 +193,16 @@ function DashboardTabs() {
         }}
       />
       <Tab.Screen
+        name="Contacts"
+        component={ContactsScreen}
+        options={{
+          tabBarLabel: 'Contacts',
+          tabBarIcon: ({ focused, color }: TabBarIconProps) => (
+            <Ionicons name={focused ? 'people' : 'people-outline'} size={22} color={color} />
+          ),
+        }}
+      />
+      <Tab.Screen
         name="Activity"
         component={HistoryScreen}
         options={{
@@ -202,7 +214,7 @@ function DashboardTabs() {
       />
       {prismo && <Tab.Screen
         name="Prismo"
-        component={AIAssistantScreen}
+        component={MindTabScreen}
         options={{
           tabBarLabel: 'Prismo',
           tabBarIcon: ({ focused, color }: TabBarIconProps) => (
@@ -284,7 +296,7 @@ function AppNavigator() {
         <Stack.Screen name="Dashboard" component={DashboardTabs} options={{ animation: 'fade', gestureEnabled: false }} />
         {/* Settings and its pages: full screen, slide in sideways, back arrow. */}
         <Stack.Screen name="Settings" component={SettingsScreen} />
-        <Stack.Screen name="Contacts" component={ContactsScreen} />
+        {features.prismo && <Stack.Screen name="PrismoChat" component={MindTabScreen} />}
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="PhoneWallet" component={PhoneWalletScreen} />
         <Stack.Screen name="NostrSettings" component={NostrSettingsScreen} />

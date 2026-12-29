@@ -1004,25 +1004,14 @@ export default function DashboardScreen({ navigation }: Props) {
           />
         ) : undefined}
         showLogo={false}
-        rightAction={needsSetup ? undefined : (
-          <View style={styles.headerActions}>
-            {!isLite && layerStatusItems.length > 0 && (
-              <NetworkStatusHeader
-                items={layerStatusItems}
-                onOpenSettings={() => navigation.navigate('SettingsTab')}
-              />
-            )}
-            <TouchableOpacity
-              style={styles.headerIconButton}
-              accessibilityRole="button"
-              accessibilityLabel="Contacts"
-              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              onPress={() => navigation.getParent()?.navigate('Contacts')}
-            >
-              <Ionicons name="people-outline" size={19} color={theme.colors.text.primary} />
-            </TouchableOpacity>
-          </View>
-        )}
+        rightAction={
+          !isLite && !needsSetup && layerStatusItems.length > 0 ? (
+            <NetworkStatusHeader
+              items={layerStatusItems}
+              onOpenSettings={() => navigation.navigate('SettingsTab')}
+            />
+          ) : undefined
+        }
         elevated
       />
 
@@ -1218,21 +1207,6 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
   activitySection: {
     marginHorizontal: theme.spacing[4],
     marginBottom: theme.spacing[4],
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing[2],
-  },
-  headerIconButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.surface.secondary,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border.light,
   },
   placesLink: {
     flexDirection: 'row', alignItems: 'center', gap: theme.spacing[3],

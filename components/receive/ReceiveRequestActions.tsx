@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { PaymentNetworkLabel } from '../payments/PaymentNetworkLabel';
 import { PressableScale } from '../PressableScale';
-import { AddressChunks } from './AddressChunks';
+import { AddressChunks, AddressGroups } from './AddressChunks';
 import { feedback } from '../../utils/feedback';
 
 /** Copy/share feedback belongs to the exact request, never to another method. */
@@ -73,6 +73,15 @@ export function ReceiveRequestActions({
   const details = part !== 'buttons';
   const buttons = part !== 'details';
   const ink = t.colors.text.inverse;
+  const addressBox = {
+    alignSelf: 'stretch' as const,
+    paddingHorizontal: t.spacing[4],
+    paddingVertical: t.spacing[3],
+    borderRadius: t.borderRadius.lg,
+    backgroundColor: t.colors.surface.primary,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: t.colors.border.light,
+  };
   const button = {
     minHeight: 50,
     borderRadius: t.borderRadius.full,
@@ -135,22 +144,9 @@ export function ReceiveRequestActions({
       )}
 
       {details && !buttons && !showValue && !!value && (
-        // The pinned bar has the Copy button: here the request is only shown.
-        <View
-          accessible
-          accessibilityLabel={label}
-          style={{
-            alignSelf: 'center',
-            paddingHorizontal: t.spacing[3.5],
-            paddingVertical: t.spacing[2],
-            borderRadius: t.borderRadius.full,
-            backgroundColor: t.colors.surface.primary,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: t.colors.border.light,
-            maxWidth: '100%',
-          }}
-        >
-          <AddressChunks value={value} head={14} tail={10} />
+        // The pinned bar has the Copy button: here the address is shown in full, to be checked.
+        <View accessible accessibilityLabel={label} style={addressBox}>
+          <AddressGroups value={value} />
         </View>
       )}
 
@@ -160,32 +156,19 @@ export function ReceiveRequestActions({
           onPress={() => void copy()}
           accessibilityRole="button"
           accessibilityLabel={`Tap to copy ${label}`}
-          style={{
-            alignSelf: 'center',
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: t.spacing[2],
-            paddingHorizontal: t.spacing[3.5],
-            paddingVertical: t.spacing[2],
-            borderRadius: t.borderRadius.full,
-            backgroundColor: t.colors.surface.primary,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: copied ? t.colors.primary[500] : t.colors.border.light,
-            maxWidth: '100%',
-          }}
+          style={[addressBox, copied && { borderColor: t.colors.primary[500] }]}
         >
-          {copied ? (
-            <Text style={{ color: t.colors.primary[500], fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>
-              Copied to clipboard
+          <AddressGroups value={value} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing[1.5], marginTop: t.spacing[1.5] }}>
+            <Ionicons
+              name={copied ? 'checkmark' : 'copy-outline'}
+              size={14}
+              color={copied ? t.colors.primary[500] : t.colors.text.tertiary}
+            />
+            <Text style={{ color: copied ? t.colors.primary[500] : t.colors.text.tertiary, fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>
+              {copied ? 'Copied to clipboard' : 'Tap to copy'}
             </Text>
-          ) : (
-            <AddressChunks value={value} head={14} tail={10} />
-          )}
-          <Ionicons
-            name={copied ? 'checkmark' : 'copy-outline'}
-            size={14}
-            color={copied ? t.colors.primary[500] : t.colors.text.tertiary}
-          />
+          </View>
         </PressableScale>
       )}
 

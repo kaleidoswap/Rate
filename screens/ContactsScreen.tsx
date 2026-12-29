@@ -798,7 +798,7 @@ export default function ContactsScreen({ navigation, route }: Props) {
       <MainHeader
         title="Contacts"
         subtitle={allContacts.length ? `${allContacts.length} ${allContacts.length === 1 ? 'contact' : 'contacts'}` : undefined}
-        onBack={() => navigation.goBack()}
+        icon="people"
         rightAction={
           <>
             {nostrConnected && (

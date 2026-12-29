@@ -10,9 +10,9 @@ import { feedback } from '../utils/feedback';
 import { PressableScale } from './PressableScale';
 
 /**
- * Floating dock tab bar: Wallet · Activity · [Scan] · Settings, with Prismo
- * before Settings when it is on. Scan is an action, not a tab, so it stays
- * neutral: green marks only the selected tab here.
+ * Floating dock tab bar: Wallet · Contacts · [Scan] · Activity · Settings, with
+ * Prismo before Settings when the user adds it. Scan is an action, not a tab,
+ * so it stays neutral: green marks only the selected tab here.
  */
 export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const { language, t } = useAppLanguage();
@@ -20,7 +20,8 @@ export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarPro
   const theme = useAppTheme();
   const tabStyles = useMemo(() => makeStyles(theme), [theme]);
   const pending = usePendingPaymentsCount();
-  const scanIndex = Math.ceil(state.routes.length / 2);
+  // Scan keeps one place, after the second tab, whatever else is in the bar.
+  const scanIndex = Math.min(2, Math.ceil(state.routes.length / 2));
 
   const renderItem = (route: typeof state.routes[number], index: number) => {
     const { options } = descriptors[route.key];

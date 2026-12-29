@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Switch, ScrollView, Keyboard, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Switch, ScrollView, Keyboard, StyleSheet, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeProvider';
-import { Sheet } from './Sheet';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from './Button';
 import { AmountPad, groupComposedAmount } from './AmountPad';
 import { OptionSheet } from './OptionSheet';
@@ -76,6 +76,7 @@ export function AmountEditorModal({
   onConfirmAssetUnits,
 }: Props) {
   const t = useAppTheme();
+  const insets = useSafeAreaInsets();
   const [value, setValue] = useState('');
   const [fiat, setFiat] = useState(false);
   const [fiatCode, setFiatCode] = useState('USD');
@@ -168,9 +169,24 @@ export function AmountEditorModal({
             ? `≈ ${fiatSymbol}${((sats / 1e8) * rate).toFixed(2)} ${fiatCode}`
             : `${sats.toLocaleString('en-US')} sats`;
 
+  if (!visible) return null;
   return (
-    <Sheet visible={visible} onClose={close} title={requestOptions ? 'Amount and note' : 'Enter amount'}>
-      <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: t.spacing[3.5], paddingBottom: t.spacing[3] }}>
+    // A full-screen modal, like Send and Receive themselves: the amount is a step, not a peek.
+    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={close}>
+      <View style={{ flex: 1, backgroundColor: t.colors.background.primary, paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, t.spacing[4]) }}>
+      {/* Its own header: the editor opens from several screens and must not depend on their navigator. */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[3], paddingHorizontal: t.spacing[4], paddingVertical: t.spacing[3],
+        borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.colors.border.light }}>
+        <TouchableOpacity onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.surface.secondary,
+            borderWidth: StyleSheet.hairlineWidth, borderColor: t.colors.border.light }}>
+          <Ionicons name="close" size={20} color={t.colors.text.primary} />
+        </TouchableOpacity>
+        <Text accessibilityRole="header" style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.xl, fontWeight: '700' }}>
+          {requestOptions ? 'Amount and note' : 'Enter amount'}
+        </Text>
+      </View>
+      <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: t.spacing[3.5], padding: t.spacing[5] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[2] }}>
           <Text style={label}>{asset ? `Amount in ${asset.unit}` : sending ? 'Amount to send' : amountRequired ? 'Amount' : 'Amount · optional'}</Text>
           {sending && !asset && !!sourceLabel && (
@@ -422,14 +438,15 @@ export function AmountEditorModal({
         )}
       </ScrollView>
 
-      {/* Outside the scroll: the way out of the sheet is always on screen. */}
-      <Button
-        title={requestOptions ? 'Save request' : 'Set amount'}
-        onPress={save}
-        disabled={!valid}
-        fullWidth
-        style={{ marginTop: t.spacing[2] }}
-      />
+      {/* Outside the scroll: the way forward is always on screen. */}
+      <View style={{ paddingHorizontal: t.spacing[5], paddingTop: t.spacing[3] }}>
+        <Button
+          title={requestOptions ? 'Save request' : 'Set amount'}
+          onPress={save}
+          disabled={!valid}
+          fullWidth
+        />
+      </View>
 
       <OptionSheet
         visible={showFiatPicker}
@@ -452,7 +469,8 @@ export function AmountEditorModal({
         }}
         onClose={() => setShowFiatPicker(false)}
       />
-    </Sheet>
+      </View>
+    </Modal>
   );
 }
 export default AmountEditorModal;

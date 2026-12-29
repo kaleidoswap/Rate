@@ -32,6 +32,7 @@ import {
   setTransactionNotifications,
   setAutoLockTimeout,
   setLabsFeature,
+  setPrismoInTabBar,
   setCrashReports,
   type DisplayDenomination,
 } from '../store/slices/settingsSlice';
@@ -168,6 +169,7 @@ export default function SettingsScreen({ navigation, route }: Props) {
   );
   const rgbConnection = RGB_VIA_NWC && selectedNwcConnection?.type === 'rln' ? selectedNwcConnection : undefined;
   const disclosureLevel = useAppSelector(selectDisclosureLevel);
+  const prismoInTabBar = settings.prismoInTabBar ?? false;
   const feature = {
     arkade: useFeature('arkade'), prismo: useFeature('prismo'), map: useFeature('map'), nwc: useFeature('nwc'),
     rgbNode: useFeature('rgbNode'), lsp: useFeature('lsp'), bark: useFeature('bark'), rgbOnDevice: useFeature('rgbOnDevice'),
@@ -887,7 +889,7 @@ export default function SettingsScreen({ navigation, route }: Props) {
           <SectionLabel>More</SectionLabel>
           <Group>
             {feature.map && <Row icon="map-outline" label="Places to pay" description="Nearby businesses accepting bitcoin" onPress={() => navigation.navigate('Map')} />}
-            {feature.prismo && <Row icon="sparkles-outline" label="Prismo" description="Assistant voice, memory and payments" onPress={() => navigation.navigate('MindSettings')} />}
+            {feature.prismo && <Row icon="sparkles-outline" label="Prismo" description="Your wallet assistant, for chat and voice" onPress={() => navigation.navigate('PrismoChat')} />}
             <Row icon="flask-outline" label="Labs" description="Experimental features you can turn on" onPress={() => openPage('labs')} />
             <Row icon="information-circle-outline" label="About" description={updateSummary} value={`v${expoVersion ?? '—'}`}
               accessibilityHint="Long-press to copy update details" onLongPress={copyUpdateDetails} onPress={showAbout} />
@@ -927,7 +929,7 @@ export default function SettingsScreen({ navigation, route }: Props) {
         ))}
         {!!query && feature.prismo && showSection(PRISMO_TERMS) && <>
           <SectionLabel>Prismo</SectionLabel>
-          <Group><Row first icon="sparkles-outline" label="Prismo" description="Assistant voice, memory and payments" onPress={() => navigation.navigate('MindSettings')} /></Group>
+          <Group><Row first icon="sparkles-outline" label="Prismo" description="Your wallet assistant, for chat and voice" onPress={() => navigation.navigate('PrismoChat')} /></Group>
         </>}
 
         {/* The HTTP node controls are a legacy/developer transport. Mobile uses
@@ -1074,6 +1076,19 @@ export default function SettingsScreen({ navigation, route }: Props) {
               />
             }
           />
+          {feature.prismo && <Row
+            icon="apps-outline"
+            label="Prismo in the navigation bar"
+            description="Adds the assistant as a tab. It always opens from Settings."
+            right={
+              <Switch
+                accessibilityLabel="Prismo in the navigation bar"
+                value={prismoInTabBar}
+                onValueChange={(on) => { dispatch(setPrismoInTabBar(on)); }}
+                trackColor={{ true: theme.colors.primary[500], false: theme.colors.gray[300] }}
+              />
+            }
+          />}
           <Row icon="cash-outline" iconColor={theme.colors.success[500]} label="Currency" description="Used for fiat estimates" value={settings.currency} onPress={() => setActiveSheet('currency')} />
           {CRASH_REPORTING_AVAILABLE && <Row
             icon="bug-outline"

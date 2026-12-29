@@ -101,6 +101,8 @@ interface SettingsState {
   labs?: LabsState;
   // Opt-in crash reports (Sentry); off until the user turns them on.
   crashReports?: boolean;
+  // Prismo as a tab in the navigation bar; otherwise it opens from Settings.
+  prismoInTabBar?: boolean;
 }
 
 const initialState: SettingsState = {
@@ -244,6 +246,9 @@ const settingsSlice = createSlice({
     setCrashReports: (state, action: PayloadAction<boolean>) => {
       state.crashReports = action.payload;
     },
+    setPrismoInTabBar: (state, action: PayloadAction<boolean>) => {
+      state.prismoInTabBar = action.payload;
+    },
     setLabsFeature: (state, action: PayloadAction<{ feature: LabsFeature; enabled: boolean }>) => {
       state.labs = { ...state.labs, [action.payload.feature]: action.payload.enabled };
     },
@@ -281,11 +286,14 @@ export const {
   setAiOnboarded,
   setAiEnabled,
   setLabsFeature,
+  setPrismoInTabBar,
   setCrashReports,
   clearApiConfigUpdateFlag
 } = settingsSlice.actions;
 
 export const selectCrashReports = (state: RootState): boolean => state.settings.crashReports ?? false;
+
+export const selectPrismoInTabBar = (state: RootState): boolean => state.settings.prismoInTabBar ?? false;
 
 // Whether a feature ships in this build and is on. State persisted before Labs
 // existed has no `labs` field, so unset features follow the build channel.

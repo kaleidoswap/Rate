@@ -57,7 +57,7 @@ import * as Haptics from 'expo-haptics';
 
 interface Props {
   navigation: any;
-  route?: { params?: { openSettings?: boolean } };
+  route?: { name?: string; params?: { openSettings?: boolean } };
 }
 
 interface Contact {
@@ -872,7 +872,9 @@ export default function AIAssistantScreen({ navigation, route }: Props) {
       <VoiceAgentOverlay messages={messages} onMessagesChange={setMessages} visible={voiceAgentOpen} autoListen={true} onClose={() => setVoiceAgentOpen(false)} />
       <MainHeader
         title="Prismo"
-        iconNode={<MindCharacterBadge size={22} color={theme.colors.text.primary} />}
+        // Opened from Settings it is a page with a way back; as a tab it is a root.
+        onBack={route?.name === 'PrismoChat' ? () => navigation.goBack() : undefined}
+        iconNode={route?.name === 'PrismoChat' ? undefined : <MindCharacterBadge size={22} color={theme.colors.text.primary} />}
         rightAction={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             {!isEmpty && (

@@ -385,3 +385,14 @@ test('Connections is one list in plain words, and Settings as a tab has no back 
   expect(screen.getByLabelText('Connections')).toBeTruthy();
   expect(navigation.goBack).not.toHaveBeenCalled();
 });
+
+test('Prismo opens from Settings and can be added to the navigation bar', async () => {
+  const screen = render(<SettingsScreen navigation={navigation} route={{ name: 'SettingsTab' }} />);
+  await act(async () => {});
+  fireEvent.press(screen.getByLabelText('Prismo'));
+  expect(navigation.navigate).toHaveBeenCalledWith('PrismoChat');
+  fireEvent.press(screen.getByLabelText('Preferences'));
+  mockDispatch.mockClear();
+  fireEvent(screen.getAllByLabelText('Prismo in the navigation bar').find(node => node.props.onValueChange)!, 'valueChange', true);
+  expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'settings/setPrismoInTabBar', payload: true }));
+});
