@@ -23,7 +23,7 @@ interface ChannelListProps {
     formatSatoshis: (amount: number) => string;
     onChannelPress: (channel: Channel) => void;
     /** Opens a new channel (the LSP order flow). */
-    onOpenChannel: () => void;
+    onOpenChannel?: () => void;
 }
 
 const PREVIEW_COUNT = 3;
@@ -42,7 +42,7 @@ export const ChannelList: React.FC<ChannelListProps> = ({
         <View style={styles.section}>
             <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Lightning Channels</Text>
-                {channels.length > 0 && (
+                {channels.length > 0 && onOpenChannel && (
                     <TouchableOpacity accessibilityRole="button" onPress={onOpenChannel}>
                         <Text style={styles.sectionAction}>Open channel</Text>
                     </TouchableOpacity>
@@ -57,17 +57,19 @@ export const ChannelList: React.FC<ChannelListProps> = ({
                         </View>
                         <Text style={styles.emptyTitle}>No channels yet</Text>
                         <Text style={styles.emptyDescription}>
-                            Open your first Lightning channel to start transacting
+                            {onOpenChannel ? 'Open your first Lightning channel to start transacting' : 'Your active Lightning channels will appear here'}
                         </Text>
-                        <View style={styles.emptyActions}>
-                            <Button
-                                title="Open a channel"
-                                variant="primary"
-                                size="sm"
-                                onPress={onOpenChannel}
-                                style={styles.emptyButton}
-                            />
-                        </View>
+                        {onOpenChannel && (
+                            <View style={styles.emptyActions}>
+                                <Button
+                                    title="Open a channel"
+                                    variant="primary"
+                                    size="sm"
+                                    onPress={onOpenChannel}
+                                    style={styles.emptyButton}
+                                />
+                            </View>
+                        )}
                     </View>
                 </Card>
             ) : (
