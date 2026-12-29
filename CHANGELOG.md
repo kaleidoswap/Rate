@@ -26,6 +26,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   has labeled copy and share actions.
 
 ### Changed
+- **Arkade on the latest SDK.** `@arkade-os/sdk` 0.5.26 and `@arkade-os/swap`
+  0.1.28. Arkade connects and keeps its addresses. Lightning through Arkade
+  still needs the swap venue moved to the new swap client: the calls it used
+  were removed upstream (they were already missing in 0.1.26).
 - **A simpler Home.** The wallet's name replaces the greeting and the profile
   prompt, the balance refreshes by pulling down (the button is gone), and recent
   activity sits under the three actions. The asset list shows from the second
