@@ -34,4 +34,4 @@ elif [ -f "$ROOT/certs/certificate.pem" ]; then
   exit 1
 fi
 
-pnpm dlx eas-cli@16.32.0 update "${ARGS[@]}"
+pnpm dlx eas-cli@28.5.0 update "${ARGS[@]}"
