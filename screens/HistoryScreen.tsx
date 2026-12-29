@@ -471,7 +471,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
 const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: theme.colors.background.secondary,
+        backgroundColor: theme.colors.background.primary,
     },
     previewRow: {
         flexDirection: 'row',

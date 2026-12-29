@@ -49,16 +49,16 @@ const PRESET_MAKERS = [
 ];
 
 
-export default function MakerRoutesScreen({ navigation }: { navigation: any }) {
+export default function MakerRoutesScreen({ navigation, route }: { navigation: any; route?: { params?: { initialRouteId?: string; network?: MakerCatalog['network'] } } }) {
   const walletId = useAppSelector(s => s.wallet.activeWallet?.id);
   const opts = arkadeReceiveOptions();
-  const network = opts?.network ?? receiveAccountChain('RGB') ?? receiveAccountChain('SPARK') ?? 'mutinynet';
-  const url = opts?.makerUrl ?? kaleidoswapMakerUrl(network, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(network);
+  const network = route?.params?.network ?? opts?.network ?? receiveAccountChain('RGB') ?? receiveAccountChain('SPARK') ?? 'mutinynet';
+  const url = (opts && opts.network === network ? opts.makerUrl : undefined) ?? kaleidoswapMakerUrl(network, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(network);
   // Remount on account/network changes so an old invoice cannot appear for a new wallet.
-  return <MakerRoutesSession key={`${walletId}:${network}:${url}`} walletId={walletId} network={network} url={url ?? undefined} navigation={navigation} />;
+  return <MakerRoutesSession key={`${walletId}:${network}:${url}`} walletId={walletId} network={network} url={url ?? undefined} initialRouteId={route?.params?.initialRouteId} navigation={navigation} />;
 }
 
-function MakerRoutesSession({ walletId, network, url, navigation }: { walletId?: number; network: MakerCatalog['network']; url?: string; navigation: any }) {
+function MakerRoutesSession({ walletId, network, url, initialRouteId, navigation }: { walletId?: number; network: MakerCatalog['network']; url?: string; initialRouteId?: string; navigation: any }) {
   const t = useAppTheme(); const focused = useIsFocused();
   const now = useForegroundClock(focused);
   const [customMakerUrl, setCustomMakerUrl] = useState<string | null>(null);
@@ -90,7 +90,16 @@ function MakerRoutesSession({ walletId, network, url, navigation }: { walletId?:
     const target = overrideUrl ?? activeUrl;
     if (!target) { setError('Configure a maker for this wallet network in Settings.'); return; }
     setBusy(true); setError(''); setCatalog(undefined);
-    try { const next = await loadMakerCatalog(target, network); if (alive.current) setCatalog(next); }
+    try {
+      const next = await loadMakerCatalog(target, network);
+      if (alive.current) {
+        setCatalog(next);
+        if (initialRouteId) {
+          const matched = next.routes.find(r => r.id === initialRouteId && r.action);
+          if (matched) setSelection(prev => prev ?? matched);
+        }
+      }
+    }
     catch (e) { if (alive.current) setError(makerSwapError(e, 'Could not load maker routes.')); }
     finally { if (alive.current) setBusy(false); }
   };

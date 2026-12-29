@@ -38,7 +38,7 @@ import {
 import { protocolManager, rgbAccountIsOnDevice } from '../services/protocols';
 import { kaleidoswapMakerUrl, receiveAccountChain } from '../services/kaleidoPay/connect';
 import { getPayOptions } from '../services/kaleidoPay/payOptions';
-import { loadMakerCatalog } from '../services/makerRoutes';
+import { loadMakerCatalog, type MakerCatalog, type MakerRoute } from '../services/makerRoutes';
 import { resolveDefaultMakerV2Url } from '../services/makerV2';
 import { kaleidoClientManager, flashnetClientManager } from '../services/protocols';
 import { syncAssets } from '../store/slices/assetsSlice';
@@ -93,6 +93,18 @@ interface Asset {
   balance: number;
   icon?: string;
   precision?: number;
+}
+
+type SwapNetworkChoice = 'mainnet' | 'mutinynet';
+
+function detectInitialSwapNetwork(): SwapNetworkChoice {
+  const sparkChain = receiveAccountChain('SPARK');
+  if (sparkChain === 'mainnet') return 'mainnet';
+  const rgbChain = receiveAccountChain('RGB');
+  if (rgbChain === 'mainnet') return 'mainnet';
+  const arkadeChain = receiveAccountChain('ARKADE');
+  if (sparkChain || rgbChain || arkadeChain) return 'mutinynet';
+  return 'mainnet';
 }
 
 export default function SwapScreen({ navigation, route }: Props) {
@@ -154,6 +166,9 @@ export default function SwapScreen({ navigation, route }: Props) {
   const [pollingInterval, setPollingInterval] = useState<ReturnType<typeof setInterval> | null>(null);
   const [tradingPairs, setTradingPairs] = useState<SwapPair[]>([]);
   const [venueFilter, setVenueFilter] = useState<SwapVenueFilter>('all');
+  const [swapNetwork, setSwapNetwork] = useState<SwapNetworkChoice>(() => detectInitialSwapNetwork());
+  const [showNetworkPicker, setShowNetworkPicker] = useState(false);
+  const [makerCatalog, setMakerCatalog] = useState<MakerCatalog | null>(null);
   // Lite hides the venue filter and maker configuration.
   const policy = usePolicy();
   const [swapProgress, setSwapProgress] = useState<SwapProgress>('idle');
@@ -168,9 +183,9 @@ export default function SwapScreen({ navigation, route }: Props) {
   const liquidityRef = React.useRef(liquidity);
   const walletId = walletState?.activeWallet?.id;
   const quoteContext = useMemo(() => ({
-    walletId, makerSwapsOn, bitcoinUnit, venueFilter, tradingPairs,
+    walletId, makerSwapsOn, bitcoinUnit, venueFilter, swapNetwork, tradingPairs,
     from: swapState.fromAsset, to: swapState.toAsset, amount: Number(swapState.fromAmount),
-  }), [walletId, makerSwapsOn, bitcoinUnit, venueFilter, tradingPairs, swapState.fromAsset, swapState.toAsset, swapState.fromAmount]);
+  }), [walletId, makerSwapsOn, bitcoinUnit, venueFilter, swapNetwork, tradingPairs, swapState.fromAsset, swapState.toAsset, swapState.fromAmount]);
   const activeQuoteContext = React.useRef(quoteContext);
   const quoteContexts = React.useRef(new WeakMap<SwapQuote, typeof quoteContext>());
   const currentQuote = swapState.currentQuote && quoteContexts.current.get(swapState.currentQuote) === quoteContext
@@ -249,15 +264,16 @@ export default function SwapScreen({ navigation, route }: Props) {
     }));
   };
 
-  // Load trading pairs and assets on mount
+  // Load trading pairs and assets on mount and whenever the selected swap network changes
   useEffect(() => {
-    loadTradingPairs();
+    loadTradingPairs(swapNetwork);
     loadAvailableAssets();
 
     if (!swapState.fromAsset) dispatch(setFromAsset('BTC'));
     // The destination comes from the loaded pairs (USDT on the RGB node, USDB on
     // Spark): presetting one here showed it for a moment, then swapped it.
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [swapNetwork]);
 
   // Prefilled from KaleidoMind: the pair and amount the user asked for; quoting and review stay here.
   useEffect(() => {
@@ -317,24 +333,32 @@ export default function SwapScreen({ navigation, route }: Props) {
     getQuoteRef.current();
   }, [quoteNow, currentQuote, reviewQuote, swapState.isExecuting, showConfirmModal, reviewCurrent, swapState.isQuoteLoading, reviewRefreshing]);
 
-  const loadTradingPairs = async () => {
+  const loadTradingPairs = async (targetNetwork: SwapNetworkChoice = swapNetwork) => {
     setPairsLoading(true);
     setPairsFailed(false);
     setMakerApiUnavailable(false);
+    setMakerCatalog(null);
     const loadingStarted = Date.now();
     let failed = false;
     try {
       let makerPairs: SwapPair[] = [];
       let flashnetPairs: SwapPair[] = [];
 
-      // Load Kaleidoswap pairs (via RGB adapter / kaleido-sdk maker)
+      // Load Kaleidoswap pairs (via RGB adapter / kaleido-sdk maker) when the RGB
+      // node matches the chosen swap environment (mainnet vs mutinynet).
       try {
         const rgbAdapter = protocolManager.getAdapterIfAvailable('RGB_LN');
-        if (makerSwapsOn && rgbAdapter?.isConnected()) {
+        const rgbNetRaw = String((rgbAdapter as any)?.network ?? receiveAccountChain('RGB') ?? '').toLowerCase();
+        const rgbMatchesEnv =
+          !rgbNetRaw ||
+          (targetNetwork === 'mainnet'
+            ? rgbNetRaw === 'mainnet' || rgbNetRaw === 'bitcoin'
+            : rgbNetRaw === 'mutinynet' || rgbNetRaw === 'signet' || rgbNetRaw === 'testnet');
+        if (makerSwapsOn && rgbAdapter?.isConnected() && rgbMatchesEnv) {
           const client = kaleidoClientManager.getClient();
           const rawPairs = await client.maker.listPairs();
           makerPairs = normalizeMakerPairs((rawPairs as any)?.pairs || rawPairs || []);
-          console.log(`[SwapScreen] Loaded ${makerPairs.length} Kaleidoswap pairs`);
+          console.log(`[SwapScreen] Loaded ${makerPairs.length} Kaleidoswap pairs (${targetNetwork})`);
         }
       } catch (err) {
         console.warn('[SwapScreen] Failed to load Kaleidoswap pairs:', err);
@@ -343,9 +367,9 @@ export default function SwapScreen({ navigation, route }: Props) {
         failed = true;
       }
 
-      // Load Flashnet pools (via Spark → Flashnet)
+      // Load Flashnet pools (via Spark → Flashnet Orchestra, mainnet only).
       try {
-        if (flashnetClientManager.isInitialized()) {
+        if (targetNetwork === 'mainnet' && flashnetClientManager.isInitialized()) {
           const client = flashnetClientManager.getClient();
           const pools = await client.listPools({ sort: 'TVL_DESC' });
           const poolArray = Array.isArray(pools) ? pools : (pools as any)?.pools || [];
@@ -381,17 +405,24 @@ export default function SwapScreen({ navigation, route }: Props) {
 
       if (makerSwapsOn) {
         try {
-          const network = receiveAccountChain('ARKADE') ?? receiveAccountChain('RGB') ?? 'mutinynet';
-          const makerUrl = kaleidoswapMakerUrl(network, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(network);
+          const makerUrl = kaleidoswapMakerUrl(targetNetwork, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(targetNetwork);
           if (makerUrl) {
-            const catalog = await loadMakerCatalog(makerUrl, network === 'signet' ? 'mutinynet' : network);
+            const catalog = await loadMakerCatalog(makerUrl, targetNetwork);
+            setMakerCatalog(catalog);
             setMakerV2Routes(catalog.routes.some(route => !!route.action));
-          } else setMakerV2Routes(false);
+          } else {
+            setMakerCatalog(null);
+            setMakerV2Routes(false);
+          }
         } catch (err) {
           console.warn('[SwapScreen] Maker v2 routes unavailable:', err);
+          setMakerCatalog(null);
           setMakerV2Routes(false);
         }
-      } else setMakerV2Routes(false);
+      } else {
+        setMakerCatalog(null);
+        setMakerV2Routes(false);
+      }
 
       setTradingPairs([...makerPairs, ...flashnetPairs]);
     } catch (error) {
@@ -956,18 +987,18 @@ export default function SwapScreen({ navigation, route }: Props) {
   }, [venueFilter, rgbConnected, sparkConnected]);
 
   const renderVenueFilter = () => {
-    // Only surface venues whose protocol is actually connected. KaleidoSwap
-    // needs an RLN/RGB node; Flashnet needs Spark. With a single venue there's
-    // nothing to switch between, so hide the strip entirely.
+    // Show All / KaleidoSwap / Flashnet together whenever both venues are active.
+    const hasKaleido = rgbConnected || makerV2Routes;
+    const hasFlashnet = swapNetwork === 'mainnet' && sparkConnected;
     const venues: Array<{ id: SwapVenueFilter; label: string }> = [
       { id: 'all', label: 'All' },
-      ...(rgbConnected ? [{ id: 'kaleidoswap' as const, label: 'KaleidoSwap' }] : []),
-      ...(sparkConnected ? [{ id: 'flashnet' as const, label: 'Flashnet' }] : []),
+      ...(hasKaleido ? [{ id: 'kaleidoswap' as const, label: 'KaleidoSwap' }] : []),
+      ...(hasFlashnet ? [{ id: 'flashnet' as const, label: 'Flashnet' }] : []),
     ];
     if (venues.length <= 2) return null;
 
     return (
-      <View style={{ flexDirection: 'row', marginBottom: theme.spacing[3], borderRadius: theme.borderRadius.base, backgroundColor: theme.colors.background.secondary, padding: 3 }}>
+      <View style={{ flexDirection: 'row', marginBottom: theme.spacing[3], borderRadius: theme.borderRadius.base, backgroundColor: theme.colors.surface.primary, padding: 3, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border.light }}>
         {venues.map(venue => (
           <TouchableOpacity
             key={venue.id}
@@ -994,6 +1025,48 @@ export default function SwapScreen({ navigation, route }: Props) {
     );
   };
 
+  const executableMakerRoutes = useMemo<MakerRoute[]>(
+    () => (makerCatalog?.routes ?? []).filter(r => !!r.action),
+    [makerCatalog],
+  );
+
+  const renderInlineMakerRoutes = () => {
+    if (!makerSwapsOn || venueFilter === 'flashnet' || !executableMakerRoutes.length) return null;
+    return (
+      <View style={styles.makerRoutesSection}>
+        <View style={styles.makerRoutesHeader}>
+          <View style={styles.makerRoutesTitleRow}>
+            <View style={[styles.networkDot, { backgroundColor: theme.colors.primary[500] }]} />
+            <Text style={styles.makerRoutesTitle}>KaleidoSwap Routes</Text>
+          </View>
+          <Text style={styles.makerRoutesNetwork}>
+            {swapNetwork === 'mainnet' ? 'Mainnet' : 'Mutinynet'}
+          </Text>
+        </View>
+        {executableMakerRoutes.map(r => (
+          <TouchableOpacity
+            key={r.id}
+            accessibilityRole="button"
+            accessibilityLabel={`Swap ${r.from} to ${r.to} via KaleidoSwap`}
+            onPress={() => {
+              feedback.tap();
+              navigation.navigate('MakerRoutes', { initialRouteId: r.id, network: swapNetwork });
+            }}
+            style={styles.makerRouteCard}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.makerRoutePair}>{r.from} → {r.to}</Text>
+              <Text style={styles.makerRouteMeta}>
+                {r.feePercent}% fee · {r.min.toLocaleString('en-US')}–{r.max.toLocaleString('en-US')} {r.rawFrom === 'USDT-RGB' ? 'units' : 'sats'}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.colors.primary[500]} />
+          </TouchableOpacity>
+        ))}
+      </View>
+    );
+  };
+
   // Why there is nothing to swap: still loading, no swap account, or prices failed.
   const renderPairsNotice = () => {
     if (pairsLoading) {
@@ -1002,16 +1075,24 @@ export default function SwapScreen({ navigation, route }: Props) {
         <Text style={styles.makerInfoLabel}>Loading swap prices…</Text>
       </View>;
     }
-    if (tradingPairs.length > 0) return null;
+    if (tradingPairs.length > 0 || executableMakerRoutes.length > 0) return null;
     const noAccount = !rgbConnected && !sparkConnected;
-    const message = noAccount ? (makerSwapsOn ? 'Swaps need Spark or your RGB Lightning node. Connect one to see prices.' : 'Swaps need a Spark account. Turn it on in Settings to see prices.')
-      : makerV2Routes ? 'Maker routes are available. Open maker routes to swap.'
+    const altNetwork: SwapNetworkChoice = swapNetwork === 'mainnet' ? 'mutinynet' : 'mainnet';
+    const message = noAccount
+      ? (makerSwapsOn ? 'Swaps need Spark or your RGB Lightning node. Connect one to see prices.' : 'Swaps need a Spark account. Turn it on in Settings to see prices.')
       : pairsFailed ? 'Swap prices could not be loaded.'
-      : 'No swaps are available for your accounts right now.';
+      : swapNetwork === 'mainnet'
+        ? 'No Mainnet swaps are available right now. Connect Spark on Mainnet or switch to Mutinynet.'
+        : 'No Mutinynet swaps are available right now.';
     return <View style={[styles.makerInfoRow, { flexWrap: 'wrap' }]}>
       <Ionicons name={noAccount ? 'link-outline' : 'cloud-offline-outline'} size={14} color={theme.colors.text.secondary} />
       <Text style={[styles.makerInfoLabel, { flex: 1 }]}>{message}</Text>
-      <TouchableOpacity accessibilityRole="button" onPress={() => (noAccount ? navigation.navigate('Settings') : void loadTradingPairs())}>
+      <TouchableOpacity accessibilityRole="button" onPress={() => setSwapNetwork(altNetwork)}>
+        <Text style={[styles.makerInfoLabel, { color: theme.colors.primary[500] }]}>
+          {altNetwork === 'mutinynet' ? 'Mutinynet' : 'Mainnet'}
+        </Text>
+      </TouchableOpacity>
+      <TouchableOpacity accessibilityRole="button" onPress={() => (noAccount ? navigation.navigate('Settings') : void loadTradingPairs(swapNetwork))}>
         <Text style={[styles.makerInfoLabel, { color: theme.colors.primary[500] }]}>{noAccount ? 'Settings' : 'Retry'}</Text>
       </TouchableOpacity>
     </View>;
@@ -1029,8 +1110,8 @@ export default function SwapScreen({ navigation, route }: Props) {
     <View style={styles.swapContainer}>
       {makerApiUnavailable && <Callout tone="warning" title="RGB swaps unavailable with this maker" message="This maker cannot provide RGB Lightning swaps in this version of Rate. Choose another maker in Settings, or use Send and Receive for supported payments." />}
       {renderPairsNotice()}
-      {/* Venue filter tabs for Advanced mode. */}
-      {policy.showRouteSelector && renderVenueFilter()}
+      {/* Unified venue filter: All · KaleidoSwap · Flashnet whenever both are available. */}
+      {renderVenueFilter()}
 
       {/* KaleidoSwap maker provider — shows which maker is serving pairs so an
           empty pair list (e.g. "No trading pair found for BTC/USD") is debuggable. */}
@@ -1565,12 +1646,24 @@ export default function SwapScreen({ navigation, route }: Props) {
         onBack={() => navigation.goBack()}
         rightAction={
           <TouchableOpacity
-            style={styles.helpButton}
+            style={styles.networkPill}
             accessibilityRole="button"
-            accessibilityLabel="How swaps work"
-            onPress={() => Alert.alert('Swaps', 'Exchange bitcoin for your other assets, or back. You see the price and every fee before you confirm, and the swap either completes in full or not at all.')}
+            accessibilityLabel={`Swap network: ${swapNetwork === 'mainnet' ? 'Mainnet' : 'Mutinynet'}`}
+            onPress={() => {
+              feedback.tap();
+              setShowNetworkPicker(true);
+            }}
           >
-            <Ionicons name="help-circle-outline" size={20} color={theme.colors.text.primary} />
+            <View
+              style={[
+                styles.networkDot,
+                { backgroundColor: swapNetwork === 'mainnet' ? theme.colors.success[500] : theme.colors.warning[500] },
+              ]}
+            />
+            <Text style={styles.networkPillText}>
+              {swapNetwork === 'mainnet' ? 'Mainnet' : 'Mutinynet'}
+            </Text>
+            <Ionicons name="chevron-down" size={14} color={theme.colors.text.secondary} />
           </TouchableOpacity>
         }
       />
@@ -1594,17 +1687,56 @@ export default function SwapScreen({ navigation, route }: Props) {
           </Card>
         )}
 
-        {makerSwapsOn && (
-          <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('MakerRoutes')} style={{ minHeight: 48, padding: theme.spacing[4], marginBottom: theme.spacing[4], borderRadius: theme.borderRadius.xl, backgroundColor: theme.colors.surface.primary }}>
-            <Text style={{ color: theme.colors.primary[500], fontWeight: '600' }}>Explore maker routes →</Text>
-            <Text style={{ color: theme.colors.text.secondary }}>Bitcoin, Lightning, RGB, Arkade and supported assets</Text>
-          </TouchableOpacity>
-        )}
         {renderSwapInterface()}
+        {renderInlineMakerRoutes()}
       </ScrollView>
 
       {renderAssetPicker()}
       {renderConfirmModal()}
+      <Sheet
+        visible={showNetworkPicker}
+        title="Swap network"
+        onClose={() => setShowNetworkPicker(false)}
+      >
+        <View style={{ gap: theme.spacing[2] }}>
+          {([
+            {
+              id: 'mainnet' as const,
+              label: 'Mainnet',
+              subtitle: 'Flashnet (Spark BTC ↔ USDB) & KaleidoSwap Mainnet',
+              dot: theme.colors.success[500],
+            },
+            {
+              id: 'mutinynet' as const,
+              label: 'Mutinynet',
+              subtitle: 'KaleidoSwap Maker v2 (Lightning, On-chain, RGB, Arkade)',
+              dot: theme.colors.warning[500],
+            },
+          ]).map((opt) => {
+            const active = swapNetwork === opt.id;
+            return (
+              <TouchableOpacity
+                key={opt.id}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  feedback.select?.();
+                  setSwapNetwork(opt.id);
+                  setShowNetworkPicker(false);
+                }}
+                style={[styles.networkOption, active && styles.networkOptionActive]}
+              >
+                <View style={[styles.networkDot, { backgroundColor: opt.dot }]} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.networkOptionTitle}>{opt.label}</Text>
+                  <Text style={styles.networkOptionSubtitle}>{opt.subtitle}</Text>
+                </View>
+                {active && <Ionicons name="checkmark-circle" size={20} color={theme.colors.primary[500]} />}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </Sheet>
       <ProviderSheet visible={showProviders} selectedId={selectedProvider.current} onClose={() => setShowProviders(false)}
         options={providerOffers.map(o => ({ id: o.id, name: swapProviderName(o.pair), account: policy.showNetworks ? (isFlashnetPair(o.pair) ? 'Spark' : 'RGB Lightning node') : undefined,
           amountLabel: 'You receive', amount: o.quote ? `${formatDisplayAmount(o.quote.to_amount, o.quote.to_asset)} ${unitLabelFor(o.quote.to_asset)}` : 'Unavailable',
@@ -1625,7 +1757,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
   quoteChangeNotice: { color: theme.colors.warning[500], fontSize: theme.typography.fontSize.sm, lineHeight: 20, marginBottom: theme.spacing[3] },
   container: {
     flex: 1,
-    backgroundColor: theme.colors.background.secondary,
+    backgroundColor: theme.colors.background.primary,
   },
 
   scrollView: {
@@ -1642,6 +1774,112 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     borderColor: theme.colors.border.light,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+
+  networkPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[1.5],
+    height: 34,
+    paddingHorizontal: theme.spacing[3],
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.surface.secondary,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border.medium,
+  },
+
+  networkDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+
+  networkPillText: {
+    fontSize: theme.typography.fontSize.xs,
+    fontWeight: theme.typography.fontWeight.bold,
+    color: theme.colors.text.primary,
+    letterSpacing: 0.4,
+  },
+
+  networkOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[3],
+    padding: theme.spacing[3.5],
+    borderRadius: theme.borderRadius.lg,
+    backgroundColor: theme.colors.surface.primary,
+    borderWidth: 1,
+    borderColor: theme.colors.border.light,
+  },
+
+  networkOptionActive: {
+    borderColor: theme.colors.primary[500],
+  },
+
+  networkOptionTitle: {
+    fontSize: theme.typography.fontSize.base,
+    fontWeight: theme.typography.fontWeight.semibold,
+    color: theme.colors.text.primary,
+  },
+
+  networkOptionSubtitle: {
+    fontSize: theme.typography.fontSize.xs,
+    color: theme.colors.text.secondary,
+    marginTop: 2,
+  },
+
+  makerRoutesSection: {
+    marginTop: theme.spacing[4],
+    gap: theme.spacing[2.5],
+  },
+
+  makerRoutesHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: theme.spacing[1],
+  },
+
+  makerRoutesTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[2],
+  },
+
+  makerRoutesTitle: {
+    fontSize: theme.typography.fontSize.sm,
+    fontWeight: theme.typography.fontWeight.bold,
+    color: theme.colors.text.primary,
+  },
+
+  makerRoutesNetwork: {
+    fontSize: theme.typography.fontSize.xs,
+    fontWeight: theme.typography.fontWeight.semibold,
+    color: theme.colors.text.tertiary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+
+  makerRouteCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[3],
+    padding: theme.spacing[3.5],
+    borderRadius: theme.borderRadius.lg,
+    backgroundColor: theme.colors.surface.primary,
+    borderWidth: 1,
+    borderColor: theme.colors.border.light,
+  },
+
+  makerRoutePair: {
+    fontSize: theme.typography.fontSize.base,
+    fontWeight: theme.typography.fontWeight.semibold,
+    color: theme.colors.text.primary,
+  },
+
+  makerRouteMeta: {
+    fontSize: theme.typography.fontSize.xs,
+    color: theme.colors.text.secondary,
   },
 
   scrollContent: {

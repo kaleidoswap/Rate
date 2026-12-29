@@ -1268,7 +1268,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
   pageDescription: { color: theme.colors.text.secondary, fontSize: theme.typography.fontSize.sm, paddingTop: theme.spacing[4], lineHeight: 21 },
   container: {
     flex: 1,
-    backgroundColor: theme.colors.background.secondary,
+    backgroundColor: theme.colors.background.primary,
   },
   scrollView: {
     flex: 1,

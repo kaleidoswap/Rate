@@ -105,39 +105,6 @@ export default function SendScreen({ navigation, route }: Props) {
     for (const k of ['SPARK', 'ARKADE', 'BARK', 'RGB'] as PayAccountId[]) { const b = byProtocol?.[k]; if (b) out[k] = b.confirmed; }
     return out;
   }, [byProtocol]);
-  // One payment spends from one account on the target's network. Never mix
-  // Signet/Mutinynet balances into a Mainnet send's Max ceiling (or vice versa).
-  const targetNetwork = preview?.request.network
-    ?? (target && 'network' in target ? (target as { network?: string }).network : undefined)
-    ?? (target?.kind === 'lnurl' ? 'mainnet' : undefined);
-  const spendableSummary = useMemo(() => {
-    let bestSats = 0;
-    let bestAccount: PayAccountId | null = null;
-    let bestChain: string | undefined;
-    for (const k of ['SPARK', 'ARKADE', 'BARK', 'RGB'] as PayAccountId[]) {
-      const confirmed = balancesSat[k];
-      if (confirmed === undefined) continue;
-      const chain = receiveAccountChain?.(k);
-      if (targetNetwork && chain && chain !== targetNetwork) continue;
-      if (confirmed >= bestSats) {
-        bestSats = confirmed;
-        bestAccount = k;
-        bestChain = chain ?? targetNetwork;
-      }
-    }
-    const chainLabel = bestChain
-      ? bestChain === 'mainnet'
-        ? 'Mainnet'
-        : bestChain === 'signet'
-          ? 'Signet'
-          : bestChain.charAt(0).toUpperCase() + bestChain.slice(1)
-      : undefined;
-    const sourceLabel = bestAccount
-      ? `${PAY_ACCOUNT_NAME[bestAccount]}${chainLabel ? ` · ${chainLabel}` : ''}`
-      : chainLabel;
-    return { maxSats: bestSats, sourceLabel };
-  }, [balancesSat, targetNetwork]);
-  const totalSpendable = spendableSummary.maxSats;
   const balancesKnown = Object.keys(balancesSat).length > 0;
   const anySpendable = useMemo(() => Object.values(balancesSat).some(v => (v ?? 0) > 0), [balancesSat]);
   const contacts = useAppSelector(s => s.contacts?.contacts);
@@ -216,6 +183,39 @@ export default function SendScreen({ navigation, route }: Props) {
   const [celebrateAttempt, setCelebrateAttempt] = useState<PaymentAttempt | null>(null);
 
   const { target, error: decodeError } = useMemo(() => decodeQuietly(input), [input]);
+  // One payment spends from one account on the target's network. Never mix
+  // Signet/Mutinynet balances into a Mainnet send's Max ceiling (or vice versa).
+  const targetNetwork = preview?.request.network
+    ?? (target && 'network' in target ? (target as { network?: string }).network : undefined)
+    ?? (target?.kind === 'lnurl' ? 'mainnet' : undefined);
+  const spendableSummary = useMemo(() => {
+    let bestSats = 0;
+    let bestAccount: PayAccountId | null = null;
+    let bestChain: string | undefined;
+    for (const k of ['SPARK', 'ARKADE', 'BARK', 'RGB'] as PayAccountId[]) {
+      const confirmed = balancesSat[k];
+      if (confirmed === undefined) continue;
+      const chain = receiveAccountChain?.(k);
+      if (targetNetwork && chain && chain !== targetNetwork) continue;
+      if (confirmed >= bestSats) {
+        bestSats = confirmed;
+        bestAccount = k;
+        bestChain = chain ?? targetNetwork;
+      }
+    }
+    const chainLabel = bestChain
+      ? bestChain === 'mainnet'
+        ? 'Mainnet'
+        : bestChain === 'signet'
+          ? 'Signet'
+          : bestChain.charAt(0).toUpperCase() + bestChain.slice(1)
+      : undefined;
+    const sourceLabel = bestAccount
+      ? `${PAY_ACCOUNT_NAME[bestAccount]}${chainLabel ? ` · ${chainLabel}` : ''}`
+      : chainLabel;
+    return { maxSats: bestSats, sourceLabel };
+  }, [balancesSat, targetNetwork]);
+  const totalSpendable = spendableSummary.maxSats;
   // People-first: while typing, matching contacts autocomplete above everything else.
   const matchingContacts = useMemo(() => {
     const q = input.trim().toLowerCase();

@@ -27,6 +27,13 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  EXPO_PUBLIC_FLASHNET_ORCHESTRA_KEY: ${{ vars.FLASHNET_ORCHESTRA_KEY }}
+  EXPO_PUBLIC_CHANNEL: ${{ inputs.channel == 'production' && 'production' || 'beta' }}
+  EXPO_PUBLIC_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+  EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS: ${{ vars.RGB_L1_MUTINYNET_EVM_CHAINS }}
+  EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS: ${{ vars.RGB_L1_SIGNET_EVM_CHAINS }}
+
 jobs:
   publish:
     name: Publish ${{ inputs.channel }} (${{ matrix.platform }})
