@@ -43,7 +43,7 @@ test('search opens from the header, filters the rows, and rows open their detail
 test('filter sheet: period chips filter the list, show active chips and reset', async () => {
   const ui = render(<HistoryScreen />); await act(async () => {});
   expect(ui.queryByText('7 days')).toBeNull();
-  expect(ui.queryByText('Swaps')).toBeNull();
+  expect(ui.getByText('Swaps')).toBeTruthy();
   fireEvent.press(ui.getByLabelText('Filters'));
   fireEvent.press(ui.getByText('7 days'));
   expect(ui.queryByLabelText(/100 sats.*Open details/)).toBeNull();

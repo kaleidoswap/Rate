@@ -138,7 +138,6 @@ const Tab = createBottomTabNavigator();
 
 function DashboardTabs() {
   const theme = useAppTheme();
-  const social = useFeature('social');
   const prismo = useFeature('prismo');
 
   return (
@@ -178,7 +177,21 @@ function DashboardTabs() {
           tabBarIcon: ({ focused, color, size }: TabBarIconProps) => (
             <Ionicons
               name={focused ? 'wallet' : 'wallet-outline'}
-              size={24}
+              size={22}
+              color={color}
+            />
+          ),
+        }}
+      />
+      <Tab.Screen
+        name="Contacts"
+        component={ContactsScreen}
+        options={{
+          tabBarLabel: 'Contacts',
+          tabBarIcon: ({ focused, color }: TabBarIconProps) => (
+            <Ionicons
+              name={focused ? 'people' : 'people-outline'}
+              size={22}
               color={color}
             />
           ),
@@ -194,27 +207,13 @@ function DashboardTabs() {
           ),
         }}
       />
-      {social && <Tab.Screen
-        name="Contacts"
-        component={ContactsScreen}
-        options={{
-          tabBarLabel: 'Contacts',
-          tabBarIcon: ({ focused, color, size }: TabBarIconProps) => (
-            <Ionicons
-              name={focused ? 'people' : 'people-outline'}
-              size={24}
-              color={color}
-            />
-          ),
-        }}
-      />}
       {prismo && <Tab.Screen
         name="Prismo"
         component={AIAssistantScreen}
         options={{
           tabBarLabel: 'Prismo',
           tabBarIcon: ({ focused, color }: TabBarIconProps) => (
-            <MindCharacterBadge size={24} color={color} focused={focused} />
+            <MindCharacterBadge size={22} color={color} focused={focused} />
           ),
         }}
       />}

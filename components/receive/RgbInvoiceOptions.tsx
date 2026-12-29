@@ -52,7 +52,7 @@ export function RgbInvoiceOptions({ support, options, onChange, requestExpirySec
   };
 
   return (
-    <View style={{ marginTop: t.spacing[3], borderRadius: t.borderRadius.lg,
+    <View style={{ marginTop: t.spacing[3], borderRadius: t.borderRadius['2xl'],
       borderWidth: 1, borderColor: t.colors.border.light, backgroundColor: t.colors.surface.primary }}>
       <TouchableOpacity
         accessible

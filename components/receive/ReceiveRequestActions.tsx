@@ -1,13 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Clipboard, Share, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { Clipboard, Share, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { PaymentNetworkLabel } from '../payments/PaymentNetworkLabel';
+import { PressableScale } from '../PressableScale';
+import { AddressChunks } from './AddressChunks';
 import { feedback } from '../../utils/feedback';
 
 /** Copy/share feedback belongs to the exact request, never to another method. */
-export function ReceiveRequestActions({ value, label = 'Payment request', showValue = false, showNetworkLabel = true, network, summary }: {
-  value: string; label?: string; showValue?: boolean; showNetworkLabel?: boolean; network?: string; summary?: string;
+export function ReceiveRequestActions({
+  value,
+  label = 'Payment request',
+  showValue = false,
+  showNetworkLabel = true,
+  network,
+  summary,
+}: {
+  value: string;
+  label?: string;
+  showValue?: boolean;
+  showNetworkLabel?: boolean;
+  network?: string;
+  summary?: string;
 }) {
   const t = useAppTheme();
   const { fontScale } = useWindowDimensions();
@@ -16,56 +30,184 @@ export function ReceiveRequestActions({ value, label = 'Payment request', showVa
   const [error, setError] = useState('');
   const generation = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
   useEffect(() => {
     generation.current++;
-    setCopied(false); setExpanded(false); setError('');
-    return () => { generation.current++; if (timer.current) clearTimeout(timer.current); };
+    setCopied(false);
+    setExpanded(false);
+    setError('');
+    return () => {
+      generation.current++;
+      if (timer.current) clearTimeout(timer.current);
+    };
   }, [value]);
+
   const copy = async () => {
     const current = generation.current;
     try {
       await Clipboard.setString(value);
       if (current !== generation.current) return;
-      feedback.select(); setError(''); setCopied(true);
+      feedback.select();
+      setError('');
+      setCopied(true);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 1600);
     } catch {
       if (current === generation.current) setError('Could not copy. Try again or share the request.');
     }
   };
+
   const share = async () => {
     const current = generation.current;
     try {
       await Share.share({ message: summary ? `${summary}\n${value}` : value, title: label });
       if (current === generation.current) setError('');
+    } catch {
+      if (current === generation.current) setError('Could not share. Try again or copy the request.');
     }
-    catch { if (current === generation.current) setError('Could not share. Try again or copy the request.'); }
   };
-  const ink = t.colors.background.primary;
-  const button = { minHeight: 48, borderRadius: t.borderRadius.lg, flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'center' as const, gap: t.spacing[2], paddingHorizontal: t.spacing[4], paddingVertical: t.spacing[3] };
-  return <View style={{ width: '100%', gap: t.spacing[3], paddingTop: t.spacing[3] }}>
-    {showNetworkLabel && <PaymentNetworkLabel request={value} network={network} />}
-    {showValue && <View>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${expanded ? 'Hide' : 'Show'} full ${label}`} accessibilityState={{ expanded }}
-        onPress={() => setExpanded(v => !v)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: t.spacing[2] }}>
-        <Text style={{ color: t.colors.text.secondary, flex: 1 }} numberOfLines={1}>{value.length > 38 ? `${value.slice(0, 18)}…${value.slice(-14)}` : value}</Text>
-        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={18} color={t.colors.text.secondary} />
-      </TouchableOpacity>
-      {expanded && <Text selectable style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm }}>{value}</Text>}
-    </View>}
-    <View style={{ flexDirection: fontScale > 1.3 ? 'column' : 'row', gap: t.spacing[3] }}>
-      {/* Share is the primary: the code is meant to be shown, not pasted. */}
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Share ${label}`} disabled={!value} onPress={() => void share()}
-        style={[button, { flex: 1, backgroundColor: t.colors.primary[500], opacity: value ? 1 : 0.5 }]}>
-        <Ionicons name="share-outline" size={18} color={ink} />
-        <Text style={{ color: ink, fontWeight: '600' }}>Share</Text>
-      </TouchableOpacity>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Copy ${label}`} disabled={!value} onPress={() => void copy()}
-        style={[button, { backgroundColor: t.colors.surface.secondary, opacity: value ? 1 : 0.5 }]}>
-        <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={18} color={t.colors.text.primary} />
-        <Text style={{ color: t.colors.text.primary, fontWeight: '600' }}>{copied ? 'Copied' : 'Copy'}</Text>
-      </TouchableOpacity>
+
+  const ink = t.colors.text.inverse;
+  const button = {
+    minHeight: 50,
+    borderRadius: t.borderRadius.full,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: t.spacing[2],
+    paddingHorizontal: t.spacing[5],
+    paddingVertical: t.spacing[3],
+  };
+
+  return (
+    <View style={{ width: '100%', gap: t.spacing[3], paddingTop: t.spacing[2] }}>
+      {showNetworkLabel && <PaymentNetworkLabel request={value} network={network} />}
+
+      {showValue && (
+        <View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`${expanded ? 'Hide' : 'Show'} full ${label}`}
+            accessibilityState={{ expanded }}
+            onPress={() => setExpanded(v => !v)}
+            style={{
+              minHeight: 44,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: t.spacing[2],
+              paddingHorizontal: t.spacing[3.5],
+              borderRadius: t.borderRadius.full,
+              backgroundColor: t.colors.surface.primary,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: t.colors.border.light,
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <AddressChunks value={value} head={18} tail={14} />
+            </View>
+            <Ionicons
+              name={expanded ? 'chevron-up' : 'chevron-down'}
+              size={16}
+              color={t.colors.text.secondary}
+            />
+          </TouchableOpacity>
+          {expanded && (
+            <Text
+              selectable
+              style={{
+                color: t.colors.text.primary,
+                fontSize: t.typography.fontSize.xs,
+                fontFamily: t.typography.fontFamily.mono,
+                marginTop: t.spacing[2],
+                paddingHorizontal: t.spacing[2],
+              }}
+            >
+              {value}
+            </Text>
+          )}
+        </View>
+      )}
+
+      {!showValue && !!value && (
+        <PressableScale
+          scaleTo={0.98}
+          onPress={() => void copy()}
+          accessibilityRole="button"
+          accessibilityLabel={`Tap to copy ${label}`}
+          style={{
+            alignSelf: 'center',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: t.spacing[2],
+            paddingHorizontal: t.spacing[3.5],
+            paddingVertical: t.spacing[2],
+            borderRadius: t.borderRadius.full,
+            backgroundColor: t.colors.surface.primary,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: copied ? t.colors.primary[500] : t.colors.border.light,
+            maxWidth: '100%',
+          }}
+        >
+          {copied ? (
+            <Text style={{ color: t.colors.primary[500], fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>
+              Copied to clipboard
+            </Text>
+          ) : (
+            <AddressChunks value={value} head={14} tail={10} />
+          )}
+          <Ionicons
+            name={copied ? 'checkmark' : 'copy-outline'}
+            size={14}
+            color={copied ? t.colors.primary[500] : t.colors.text.tertiary}
+          />
+        </PressableScale>
+      )}
+
+      <View style={{ flexDirection: fontScale > 1.3 ? 'column' : 'row', gap: t.spacing[2.5] }}>
+        {/* Share is the primary: the code is meant to be shown, not pasted. */}
+        <PressableScale
+          scaleTo={0.97}
+          accessibilityRole="button"
+          accessibilityLabel={`Share ${label}`}
+          disabled={!value}
+          onPress={() => void share()}
+          style={[
+            button,
+            { flex: 1, backgroundColor: t.colors.primary[500], opacity: value ? 1 : 0.5 },
+          ]}
+        >
+          <Ionicons name="share-outline" size={18} color={ink} />
+          <Text style={{ color: ink, fontWeight: '700' }}>Share</Text>
+        </PressableScale>
+        <PressableScale
+          scaleTo={0.97}
+          accessibilityRole="button"
+          accessibilityLabel={`Copy ${label}`}
+          disabled={!value}
+          onPress={() => void copy()}
+          style={[
+            button,
+            {
+              backgroundColor: t.colors.surface.elevated,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: t.colors.border.light,
+              opacity: value ? 1 : 0.5,
+            },
+          ]}
+        >
+          <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={18} color={t.colors.text.primary} />
+          <Text style={{ color: t.colors.text.primary, fontWeight: '600' }}>
+            {copied ? 'Copied' : 'Copy'}
+          </Text>
+        </PressableScale>
+      </View>
+
+      {!!error && (
+        <Text accessibilityRole="alert" style={{ color: t.colors.warning[500] }}>
+          {error}
+        </Text>
+      )}
     </View>
-    {!!error && <Text accessibilityRole="alert" style={{ color: t.colors.warning[500] }}>{error}</Text>}
-  </View>;
+  );
 }

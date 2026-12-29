@@ -426,26 +426,25 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
 
 const makeStyles = (theme: typeof import('../theme').theme) => StyleSheet.create({
     container: {
-        // Distinct rounded card surface, matching the extension's TOTAL BALANCE
-        // card (#0F1C33, 16px radius, hairline border on the navy background).
-        backgroundColor: theme.colors.surface.primary,
-        borderRadius: theme.borderRadius.xl,
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: theme.colors.border.light,
-        paddingHorizontal: theme.spacing[4],
-        paddingVertical: theme.spacing[3],
+        // Borderless hero balance breathing directly on the dark canvas.
+        backgroundColor: 'transparent',
+        paddingHorizontal: theme.spacing[1],
+        paddingTop: theme.spacing[1],
+        paddingBottom: theme.spacing[2],
     },
     cardHeader: {
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing[3],
     },
     cardTitle: {
         flex: 1,
-        color: theme.colors.text.secondary,
-        fontSize: theme.typography.fontSize.sm,
+        color: theme.colors.text.tertiary,
+        fontSize: theme.typography.fontSize.xs,
         fontWeight: theme.typography.fontWeight.semibold,
+        textTransform: 'uppercase',
+        letterSpacing: 1.1,
     },
     totalBalanceContainer: {
-        alignItems: 'center', paddingTop: theme.spacing[1], paddingBottom: theme.spacing[2],
+        alignItems: 'center', paddingTop: theme.spacing[2], paddingBottom: theme.spacing[3],
     },
     primaryBalance: { width: '100%', minHeight: 44, alignItems: 'center', justifyContent: 'center' },
     subLine: {
@@ -508,10 +507,12 @@ const makeStyles = (theme: typeof import('../theme').theme) => StyleSheet.create
     },
     controlSpinner: { transform: [{ scale: 0.75 }] },
     controlButton: {
-        width: 44,
-        height: 44,
+        width: 38,
+        height: 38,
         borderRadius: theme.borderRadius.full,
-        backgroundColor: theme.colors.surface.secondary,
+        backgroundColor: theme.colors.surface.elevated,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: theme.colors.border.light,
         justifyContent: 'center',
         alignItems: 'center',
     },
@@ -587,13 +588,8 @@ const makeStyles = (theme: typeof import('../theme').theme) => StyleSheet.create
         color: theme.colors.text.muted,
     },
     footerDivider: {
-        // Hairline separator between the balance block and the footer (action
-        // buttons). Lives inside the card's padding so it stops short of the
-        // card edges, leaving a little breathing room before the borders.
-        height: StyleSheet.hairlineWidth,
-        backgroundColor: theme.colors.border.medium,
-        marginTop: theme.spacing[1],
-        marginBottom: theme.spacing[3],
-        marginHorizontal: theme.spacing[1],
+        height: 0,
+        marginTop: theme.spacing[2],
+        marginBottom: theme.spacing[1],
     },
 });

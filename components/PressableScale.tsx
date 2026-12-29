@@ -2,12 +2,13 @@
 //
 // A Pressable that springs down slightly while held — the subtle tactile press
 // feel iOS uses on buttons/cards. Drop-in replacement for TouchableOpacity for
-// tiles, cards and list rows.
+// tiles, cards and list rows. Respects system Reduce Motion.
 
 import React from 'react';
 import { Pressable, PressableProps, StyleProp, ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
@@ -30,23 +31,30 @@ export const PressableScale: React.FC<PressableScaleProps> = ({
   scaleTo = 0.96,
   onPressIn,
   onPressOut,
+  disabled,
   ...rest
 }) => {
+  const reduceMotion = useReducedMotion();
   const scale = useSharedValue(1);
   const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
   return (
     <AnimatedPressable
       {...rest}
-      onPressIn={(e) => {
-        scale.value = withSpring(scaleTo, SPRING);
+      disabled={disabled}
+      onPressIn={e => {
+        if (!disabled && !reduceMotion) {
+          scale.value = withSpring(scaleTo, SPRING);
+        }
         onPressIn?.(e);
       }}
-      onPressOut={(e) => {
-        scale.value = withSpring(1, SPRING);
+      onPressOut={e => {
+        if (!reduceMotion) {
+          scale.value = withSpring(1, SPRING);
+        }
         onPressOut?.(e);
       }}
-      style={[style, animatedStyle]}
+      style={Array.isArray(style) ? [...style, animatedStyle] : [style, animatedStyle]}
     >
       {children}
     </AnimatedPressable>

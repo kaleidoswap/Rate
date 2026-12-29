@@ -588,8 +588,17 @@ export default function QRScannerScreen({ navigation, route }: Props) {
 }
 
 const styles = StyleSheet.create({
-  entryAction: { flex: 1, alignItems: 'center', gap: theme.spacing[2], padding: theme.spacing[4], borderRadius: theme.borderRadius.xl, backgroundColor: theme.colors.surface.primary },
-  entryLabel: { color: theme.colors.text.primary, fontSize: theme.typography.fontSize.base },
+  entryAction: {
+    flex: 1,
+    alignItems: 'center',
+    gap: theme.spacing[2],
+    padding: theme.spacing[4],
+    borderRadius: theme.borderRadius['2xl'],
+    backgroundColor: theme.colors.surface.elevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border.light,
+  },
+  entryLabel: { color: theme.colors.text.primary, fontSize: theme.typography.fontSize.sm, fontWeight: '600' },
   container: {
     flex: 1,
     // The camera view keeps its own black backdrop in every theme.
@@ -640,35 +649,38 @@ const styles = StyleSheet.create({
 
   corner: {
     position: 'absolute',
-    width: 40,
-    height: 40,
-    borderColor: theme.colors.primary[400],
-    borderWidth: 4,
-    borderRadius: theme.borderRadius.sm,
+    width: 36,
+    height: 36,
+    borderColor: theme.colors.primary[500],
+    borderWidth: 3.5,
   },
   topLeft: {
     top: 0,
     left: 0,
     borderBottomWidth: 0,
     borderRightWidth: 0,
+    borderTopLeftRadius: theme.borderRadius.xl,
   },
   topRight: {
     top: 0,
     right: 0,
     borderBottomWidth: 0,
     borderLeftWidth: 0,
+    borderTopRightRadius: theme.borderRadius.xl,
   },
   bottomLeft: {
     bottom: 0,
     left: 0,
     borderTopWidth: 0,
     borderRightWidth: 0,
+    borderBottomLeftRadius: theme.borderRadius.xl,
   },
   bottomRight: {
     bottom: 0,
     right: 0,
     borderTopWidth: 0,
     borderLeftWidth: 0,
+    borderBottomRightRadius: theme.borderRadius.xl,
   },
 
   scanLine: {

@@ -1,6 +1,5 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
-  TouchableOpacity,
   Text,
   StyleSheet,
   ViewStyle,
@@ -9,6 +8,8 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAppTheme } from '../theme/ThemeProvider';
+import { feedback } from '../utils/feedback';
+import { PressableScale } from './PressableScale';
 
 type ButtonVariant =
   'primary' | 'secondary' | 'ghost' | 'success' | 'warning' | 'error';
@@ -42,7 +43,8 @@ export const Button: React.FC<ButtonProps> = ({
   fullWidth = false,
 }) => {
   const theme = useAppTheme();
-  const styles = createStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
+
   const getButtonStyle = () => {
     const baseStyle = {
       ...styles.base,
@@ -92,15 +94,15 @@ export const Button: React.FC<ButtonProps> = ({
   const getGradientColors = (): [string, string] => {
     switch (variant) {
       case 'primary':
-        return theme.colors.primary.gradient || ['#667eea', '#764ba2'];
+        return theme.colors.primary.gradient || [theme.colors.primary[500], theme.colors.primary[500]];
       case 'success':
-        return theme.colors.success.gradient || ['#56ab2f', '#a8e6cf'];
+        return theme.colors.success.gradient || [theme.colors.success[500], theme.colors.success[500]];
       case 'warning':
-        return theme.colors.warning.gradient || ['#f093fb', '#f5576c'];
+        return theme.colors.warning.gradient || [theme.colors.warning[500], theme.colors.warning[500]];
       case 'error':
-        return theme.colors.error.gradient || ['#ff6b6b', '#ee5a24'];
+        return theme.colors.error.gradient || [theme.colors.error[500], theme.colors.error[500]];
       default:
-        return theme.colors.primary.gradient || ['#667eea', '#764ba2'];
+        return theme.colors.primary.gradient || [theme.colors.primary[500], theme.colors.primary[500]];
     }
   };
 
@@ -109,6 +111,13 @@ export const Button: React.FC<ButtonProps> = ({
     ...getTextStyle(),
     ...(disabled ? styles.disabledText : null),
     ...textStyle,
+  };
+  const isInactive = disabled || loading;
+
+  const handlePress = () => {
+    if (isInactive) return;
+    feedback.tap();
+    onPress();
   };
 
   const buttonContent = (
@@ -122,7 +131,6 @@ export const Button: React.FC<ButtonProps> = ({
               ? theme.colors.primary[500]
               : theme.colors.text.inverse
           }
-          style={styles.loadingIcon}
         />
       )}
       {icon && !loading && <>{icon}</>}
@@ -138,15 +146,15 @@ export const Button: React.FC<ButtonProps> = ({
       variant === 'error')
   ) {
     return (
-      <TouchableOpacity
+      <PressableScale
         testID="button-touchable"
+        scaleTo={0.97}
         accessibilityRole="button"
         accessibilityLabel={title}
-        accessibilityState={{ disabled: disabled || loading }}
+        accessibilityState={{ disabled: isInactive }}
         style={[disabled && styles.disabled, style]}
-        onPress={onPress}
-        disabled={disabled || loading}
-        activeOpacity={0.8}
+        onPress={handlePress}
+        disabled={isInactive}
       >
         <LinearGradient
           colors={getGradientColors()}
@@ -161,23 +169,23 @@ export const Button: React.FC<ButtonProps> = ({
         >
           {buttonContent}
         </LinearGradient>
-      </TouchableOpacity>
+      </PressableScale>
     );
   }
 
   return (
-    <TouchableOpacity
+    <PressableScale
       testID="button-touchable"
+      scaleTo={0.97}
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={{ disabled: disabled || loading }}
+      accessibilityState={{ disabled: isInactive }}
       style={[buttonStyle, disabled && styles.disabled, style]}
-      onPress={onPress}
-      disabled={disabled || loading}
-      activeOpacity={0.8}
+      onPress={handlePress}
+      disabled={isInactive}
     >
       {buttonContent}
-    </TouchableOpacity>
+    </PressableScale>
   );
 };
 
@@ -187,11 +195,11 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      borderRadius: theme.borderRadius.md,
+      gap: theme.spacing[2],
+      borderRadius: theme.borderRadius.full,
       ...theme.shadows.sm,
     },
 
-    // Size variants
     sm: {
       paddingVertical: theme.spacing[2],
       paddingHorizontal: theme.spacing[4],
@@ -199,21 +207,20 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) =>
     },
     md: {
       paddingVertical: theme.spacing[3],
-      paddingHorizontal: theme.spacing[4],
-      minHeight: 48,
+      paddingHorizontal: theme.spacing[5],
+      minHeight: 50,
     },
     lg: {
       paddingVertical: theme.spacing[4],
-      paddingHorizontal: theme.spacing[5],
+      paddingHorizontal: theme.spacing[6],
       minHeight: 56,
     },
 
-    // Style variants
     primary: {
       backgroundColor: theme.colors.primary[500],
     },
     secondary: {
-      backgroundColor: theme.colors.background.secondary,
+      backgroundColor: theme.colors.surface.elevated,
       borderWidth: 1,
       borderColor: theme.colors.border.light,
     },
@@ -235,10 +242,6 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) =>
     },
 
     disabled: {
-      // A disabled CTA used to be the primary green at 50% opacity, which on a dark
-      // background still reads as a solid, tappable brand button — the Swap screen's
-      // "Enter Amount" looked identical in weight to Send's live "Scan QR code".
-      // Drop the brand colour entirely instead: a muted surface says "not yet".
       backgroundColor: theme.colors.surface.secondary,
       borderColor: theme.colors.border.light,
       opacity: 1,
@@ -253,15 +256,12 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) =>
       textAlign: 'center',
     },
 
-    loadingIcon: {
-      marginRight: theme.spacing[2],
-    },
-
     gradientInner: {
       flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      borderRadius: theme.borderRadius.md,
+      gap: theme.spacing[2],
+      borderRadius: theme.borderRadius.full,
     },
   });

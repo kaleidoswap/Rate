@@ -58,7 +58,7 @@ describe('PaymentConfirmationModal', () => {
     const view = render(<PaymentConfirmationModal inline visible readback={readback} requireAuth onConfirm={onConfirm} onCancel={jest.fn()} />);
     await act(async () => { holdToConfirm(view); });
     expect(onConfirm).not.toHaveBeenCalled();
-    expect(view.getByText('Not approved. Hold again to retry.')).toBeTruthy();
+    expect(view.getByText('Not approved. Slide again to retry.')).toBeTruthy();
   });
 
   it('shows Processing while the approved action runs', () => {
