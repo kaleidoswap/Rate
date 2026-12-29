@@ -80,6 +80,7 @@ jobs:
 
       - name: Publish EAS Update (${{ matrix.platform }})
         env:
+          NODE_OPTIONS: --max-old-space-size=6144
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EXPO_UPDATES_CODE_SIGNING_KEY_PEM: ${{ secrets.EXPO_UPDATES_CODE_SIGNING_KEY }}
           CHANNEL: ${{ inputs.channel }}
