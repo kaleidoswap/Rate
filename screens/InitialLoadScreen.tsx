@@ -6,9 +6,11 @@ import DatabaseService from '../services/DatabaseService';
 import { setUnlocked, setInitialized, setActiveWallet } from '../store/slices/walletSlice';
 import { autoRestoreNostrConnection } from '../services/initializeServices';
 import { BrandLoading } from '../components/brand/BrandLoading';
+import { revealStartup } from '../components/brand/StartupCover';
 import { Button } from '../components/Button';
 import { prepareBalanceSnapshot } from '../services/balanceSnapshot';
 import { useAppTheme } from '../theme/ThemeProvider';
+import * as SplashScreen from 'expo-splash-screen';
 
 export default function InitialLoadScreen({ navigation }: { navigation: any }) {
   const dispatch = useDispatch();
@@ -61,6 +63,13 @@ export default function InitialLoadScreen({ navigation }: { navigation: any }) {
     void initializeApp();
     return () => { active = false; };
   }, [attempt, dispatch, navigation]);
+
+  useEffect(() => {
+    if (failed) {
+      void SplashScreen.hideAsync();
+      revealStartup();
+    }
+  }, [failed]);
 
   if (failed) {
     return (

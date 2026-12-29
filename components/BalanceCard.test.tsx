@@ -45,15 +45,15 @@ describe('balance disclosure', () => {
     expect(screen.getByText('700 sats')).toBeTruthy();
   });
 
-  it('no longer spells out the dollar-token share, and shows one updating indicator', () => {
+  it('no longer spells out the dollar-token share, and leaves the refresh button still during pull-to-refresh', () => {
     const screen = render(<BalanceCard {...props} updating refreshing />);
     expect(screen.getByText('Wallet balance')).toBeTruthy();
     expect(screen.queryByText('Balance so far')).toBeNull();
     expect(screen.queryByText('Total balance')).toBeNull();
     expect(screen.queryByText(/in dollar tokens/)).toBeNull();
-    expect(screen.getAllByLabelText('Updating balance')).toHaveLength(1);
+    expect(screen.queryByLabelText('Updating balance')).toBeNull();
     expect(screen.queryByText(/Updating…/)).toBeNull();
-    expect(screen.getByLabelText('Refresh balance').props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.getByLabelText('Refresh balance').props.accessibilityState).toMatchObject({ disabled: true, busy: false });
   });
 
   const assetRows = [

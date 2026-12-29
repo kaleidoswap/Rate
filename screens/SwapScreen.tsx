@@ -307,6 +307,7 @@ export default function SwapScreen({ navigation, route }: Props) {
     setPairsLoading(true);
     setPairsFailed(false);
     setMakerApiUnavailable(false);
+    const loadingStarted = Date.now();
     let failed = false;
     try {
       let makerPairs: SwapPair[] = [];
@@ -369,6 +370,8 @@ export default function SwapScreen({ navigation, route }: Props) {
       console.error('[SwapScreen] Failed to load trading pairs:', error);
       failed = true;
     } finally {
+      const remaining = 450 - (Date.now() - loadingStarted);
+      if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
       setPairsFailed(failed);
       setPairsLoading(false);
     }
@@ -965,7 +968,7 @@ export default function SwapScreen({ navigation, route }: Props) {
 
   // Why there is nothing to swap: still loading, no swap account, or prices failed.
   const renderPairsNotice = () => {
-    if (pairsLoading && tradingPairs.length === 0) {
+    if (pairsLoading) {
       return <View style={styles.makerInfoRow}>
         <ActivityIndicator size="small" color={theme.colors.primary[500]} />
         <Text style={styles.makerInfoLabel}>Loading swap prices…</Text>
@@ -1117,7 +1120,9 @@ export default function SwapScreen({ navigation, route }: Props) {
 
         <View style={styles.swapInputRow}>
           {awaitingQuote ? (
-            <ActivityIndicator color={theme.colors.text.secondary} style={{ alignSelf: 'flex-start', marginLeft: 4, height: 48 }} />
+            <View style={{ flex: 1, minWidth: 110, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+              <ActivityIndicator color={theme.colors.text.secondary} accessibilityLabel="Loading quote" />
+            </View>
           ) : (
             <View>
               <Text style={[

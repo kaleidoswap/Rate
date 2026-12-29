@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import * as SplashScreen from 'expo-splash-screen';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import Animated, {
@@ -85,7 +86,20 @@ export const BrandLoading: React.FC<BrandLoadingProps> = ({
   const dotStyles = [dot0, dot1, dot2];
 
   return (
-    <View style={styles.root} accessible accessibilityRole="progressbar" accessibilityLabel={accessibilityLabel} accessibilityState={{ busy: true }}>
+    <View
+      style={styles.root}
+      onLayout={() => {
+        // Keep the native splash up until this screen has painted. Hiding on
+        // layout alone can reveal one empty frame before the mark is drawn.
+        requestAnimationFrame(() => {
+          setTimeout(() => { void SplashScreen.hideAsync(); }, 80);
+        });
+      }}
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ busy: true }}
+    >
       <LinearGradient colors={BRAND_BG} start={{ x: 0.2, y: 0 }} end={{ x: 0.85, y: 1 }} style={StyleSheet.absoluteFill} />
       <View style={styles.center}>
         <View style={styles.markWrap}>

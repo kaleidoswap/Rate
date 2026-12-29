@@ -56,9 +56,8 @@ beforeEach(() => {
 });
 test('MAX does not offer the wallet balance when Lightning capacity is zero', async () => {
   const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
-  await act(async () => {});
-  expect(mockPairs).toHaveBeenCalled();
-  expect(view.queryByText('Loading swap prices…')).toBeNull();
+  await waitFor(() => expect(mockPairs).toHaveBeenCalled());
+  await waitFor(() => expect(view.queryByText('Loading swap prices…')).toBeNull());
   fireEvent.press(view.getByText('MAX'));
   expect(mockDispatch).toHaveBeenCalledWith({ type: 'swap/setFromAmount', payload: '0' });
   expect(view.getByLabelText('Amount to swap in sats')).toBeTruthy();

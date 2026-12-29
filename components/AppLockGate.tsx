@@ -22,6 +22,7 @@ import SecurityService from '../services/SecurityService';
 import { setAppUnlocked } from '../services/appLockState';
 import { useAppSelector } from '../store/hooks';
 import { BrandLoading } from './brand/BrandLoading';
+import { revealStartup } from './brand/StartupCover';
 import { markWalletStartup, markWalletUnlocked } from '../utils/walletPerformance';
 
 const PIN_LENGTH = 6;
@@ -195,7 +196,10 @@ export function AppLockGate() {
     <Modal visible animationType="none" transparent={false} onRequestClose={() => {}}>
       {mode === 'checking' ? <BrandLoading accessibilityLabel="Checking wallet security" /> : <SafeAreaView
         style={styles.container}
-        onLayout={mode === 'locked' && methods.pin ? () => markWalletStartup('pin-visible') : undefined}>
+        onLayout={() => {
+          if (mode === 'locked' && methods.pin) markWalletStartup('pin-visible');
+          requestAnimationFrame(() => revealStartup());
+        }}>
         {mode === 'error' && (
           <View style={styles.header}>
             <Text style={styles.title}>Wallet locked</Text>

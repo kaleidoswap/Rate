@@ -46,7 +46,7 @@ export const ReceiveQr = React.memo(function ReceiveQr({ value, size, label = 'p
       style={{ alignSelf: 'center', backgroundColor: '#FFFFFF', padding: theme.spacing[4], borderRadius: theme.borderRadius.xl }}>
       {ready ? <QRCode value={code} size={size} color="#000000" backgroundColor="#FFFFFF" ecl="M" />
         : <View accessibilityLabel={`Preparing ${label}`} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={theme.colors.primary[500]} />
+          <ActivityIndicator color={theme.colors.primary[500]} style={{ width: 28, height: 28 }} />
         </View>}
     </Pressable>
     {ready && <Text style={{ alignSelf: 'center', marginTop: theme.spacing[1.5], color: theme.colors.text.tertiary, fontSize: theme.typography.fontSize.xs }}>

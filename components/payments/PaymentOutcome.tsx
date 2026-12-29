@@ -16,7 +16,7 @@ function PulseRing({ color, active }: { color: string; active: boolean }) {
     <Animated.View
       entering={ZoomIn.springify().damping(motion.springSnappy.damping)}
       style={{
-        position: 'absolute', width: 80, height: 80, borderRadius: 40,
+        position: 'absolute', top: 0, left: 0, width: 80, height: 80, borderRadius: 40,
         borderWidth: 2, borderColor: color + '40',
         alignItems: 'center', justifyContent: 'center',
       }}
@@ -73,16 +73,18 @@ export function PaymentOutcome({ attempt: a, busy = false, statusChecking = fals
   return <View style={{ gap: t.spacing[5], paddingTop: t.spacing[4] }}>
     {/* Status hero: animated icon, pulse ring, title, amount, recipient. */}
     <View style={{ alignItems: 'center', gap: t.spacing[2] }}>
-      <Animated.View
-        key={`${a.status}-${a.onchainConfirmed ?? false}`}
-        entering={ZoomIn.springify().damping(motion.springSnappy.damping)}
-        style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: tone + '1A' }}
-      >
-        {checking
-          ? <ActivityIndicator accessibilityLabel="Checking payment" color={tone} size="large" />
-          : <Ionicons name={iconName as any} size={32} color={tone} />}
-      </Animated.View>
-      {pending && <PulseRing color={tone} active={checking} />}
+      <View style={{ width: 80, height: 80, alignItems: 'center', justifyContent: 'center' }}>
+        {pending && <PulseRing color={tone} active={checking} />}
+        <Animated.View
+          key={`${a.status}-${a.onchainConfirmed ?? false}`}
+          entering={ZoomIn.springify().damping(motion.springSnappy.damping)}
+          style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: tone + '1A' }}
+        >
+          {checking
+            ? <ActivityIndicator accessibilityLabel="Checking payment" color={tone} />
+            : <Ionicons name={iconName as any} size={32} color={tone} />}
+        </Animated.View>
+      </View>
       <Text
         accessibilityRole="header"
         style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.xl, fontWeight: '700', textAlign: 'center' }}>

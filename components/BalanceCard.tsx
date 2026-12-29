@@ -114,6 +114,9 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     const styles = useMemo(() => makeStyles(theme), [theme]);
     const [slow, setSlow] = useState(false);
     const syncing = !!(updating || loading || refreshing || pendingAccounts.length);
+    // Pull-to-refresh already shows the screen spinner. Keep the card button still
+    // so the balance card does not grow a second loader.
+    const buttonBusy = !refreshing && !!(updating || loading || pendingAccounts.length);
     useEffect(() => {
         setSlow(false);
         if (!syncing) return;
@@ -239,11 +242,11 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                         onPress={onRefresh}
                         disabled={syncing}
                         accessibilityLabel="Refresh balance"
-                        accessibilityState={{ disabled: syncing, busy: syncing }}
+                        accessibilityState={{ disabled: syncing, busy: buttonBusy }}
                         hitSlop={CONTROL_HIT_SLOP}
                     >
-                        {syncing
-                            ? <ActivityIndicator size="small" accessibilityLabel="Updating balance" color={theme.colors.text.secondary} style={styles.controlSpinner} />
+                        {buttonBusy
+                            ? <ActivityIndicator size="small" accessibilityLabel="Updating balance" color={theme.colors.text.secondary} />
                             : <Ionicons name="refresh" size={18} color={theme.colors.text.secondary} />}
                     </TouchableOpacity>
                 </View>
@@ -506,7 +509,6 @@ const makeStyles = (theme: typeof import('../theme').theme) => StyleSheet.create
         alignItems: 'center',
         gap: theme.spacing[2],
     },
-    controlSpinner: { transform: [{ scale: 0.75 }] },
     controlButton: {
         width: 44,
         height: 44,

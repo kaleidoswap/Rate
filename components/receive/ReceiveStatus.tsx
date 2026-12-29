@@ -26,7 +26,8 @@ export function ReceiveStatus({ visible, status, message, hint, amountLabel, req
   const color = problem ? t.colors.warning[500] : received ? t.colors.success[500] : t.colors.text.secondary;
   return <View accessibilityLiveRegion="polite" style={{ alignItems: 'center', gap: t.spacing[2], paddingVertical: t.spacing[3] }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[2] }}>
-      {busy ? <ActivityIndicator size="small" color={color} /> : <Ionicons name={received ? 'checkmark-circle' : problem ? 'alert-circle-outline' : 'time-outline'} size={18} color={color} />}
+      {/* The QR card already spins while the request is prepared. */}
+      {status === 'generating' ? null : busy ? <ActivityIndicator size="small" color={color} /> : <Ionicons name={received ? 'checkmark-circle' : problem ? 'alert-circle-outline' : 'time-outline'} size={18} color={color} />}
       <Text style={{ color, fontSize: t.typography.fontSize.sm }}>{title}</Text>
     </View>
     {!!hint && !received && !problem && <Text style={{ color: t.colors.warning[500], textAlign: 'center', fontSize: t.typography.fontSize.xs }}>{hint}</Text>}

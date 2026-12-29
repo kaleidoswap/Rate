@@ -17,7 +17,6 @@ import {
   Text,
   TouchableOpacity,
   ScrollView,
-  ActivityIndicator,
   AppState,
   Keyboard,
   KeyboardAvoidingView,
@@ -1608,7 +1607,6 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
 
         {unifiedLoading && (
           <View style={styles.qrStreamHint}>
-            <ActivityIndicator size="small" color={accent} />
             <Text style={styles.qrStreamHintText}>
               Updating your request…
             </Text>
