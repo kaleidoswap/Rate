@@ -18,6 +18,7 @@ import { MindCharacterBadge } from './components/mind/MindCharacter';
 import { defineBackgroundPaymentCheck, scheduleBackgroundPaymentCheck } from './services/paymentNotifications';
 import { ThemeProvider } from '@react-navigation/native';
 import { BrandLoading } from './components/brand/BrandLoading';
+import { StartupCover } from './components/brand/StartupCover';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/Toast';
 import { PersistenceLoading } from './components/PersistenceLoading';
@@ -41,9 +42,14 @@ import { theme, createNavigationTheme } from './theme';
 import { AppThemeProvider, useAppTheme } from './theme/ThemeProvider';
 import { KaleidoThemeProvider } from '@kaleidorg/kaleido-ui/native';
 import { useFonts } from 'expo-font';
+import * as SplashScreen from 'expo-splash-screen';
 import { kaleidoFonts } from '@kaleidorg/kaleido-ui/native/fonts';
 // Side effect: apply Satoshi to every <Text>/<TextInput> app-wide.
 import './theme/satoshiText';
+
+// Hold the native splash until BrandLoading has laid out, so startup never
+// drops to a blank frame between the launch image and the in-app loader.
+void SplashScreen.preventAutoHideAsync();
 import InitialLoadScreen from './screens/InitialLoadScreen';
 import WalletSetupScreen from './screens/WalletSetupScreen';
 import WalletRestoreScreen from './screens/WalletRestoreScreen';
@@ -397,7 +403,7 @@ export default function App() {
       <SafeAreaProvider>
         <ErrorBoundary>
           <Provider store={store}>
-            <PersistGate loading={<PersistenceLoading />} persistor={persistor}>
+            <PersistGate loading={null} persistor={persistor}>
               <QVACEnabledSync />
               <CrashReportingSync />
               <KaleidoPayRecovery />
@@ -417,6 +423,9 @@ export default function App() {
                 </KaleidoThemeProvider>
               </AppThemeProvider>
             </PersistGate>
+            {/* Outside PersistGate so hydration cannot drop the loader for a blank frame. */}
+            <PersistenceLoading />
+            <StartupCover />
           </Provider>
         </ErrorBoundary>
       </SafeAreaProvider>

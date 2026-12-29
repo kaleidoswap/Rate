@@ -34,6 +34,7 @@ import { SETUP_ACCOUNTS, DEFAULT_ACCOUNTS, hasAnyAccount, saveAccountPreferences
 // New wallets start on the default networks; on a test build those hold test bitcoin.
 const TEST_BUILD = PROTOCOL_DEFAULT_NETWORK.spark !== 'mainnet' || PROTOCOL_DEFAULT_NETWORK.arkade !== 'mainnet';
 import { Button, Card, Input, ScreenHeader } from '../components';
+import { revealStartup } from '../components/brand/StartupCover';
 import { NetworkIcon } from '../components/NetworkIcon';
 import { AlertBanner } from '@kaleidorg/kaleido-ui/native';
 import { NWCClient, parseNwcUri } from '../services/nwc/NWCExternalClient';
@@ -725,7 +726,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={() => { requestAnimationFrame(() => revealStartup()); }}>
       <StatusBar barStyle="light-content" />
       <ScreenHeader
         title="New Wallet"

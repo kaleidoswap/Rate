@@ -10,6 +10,7 @@ import {
     ScrollView,
     SectionList,
     TouchableOpacity,
+    Platform,
     RefreshControl,
     StatusBar,
     ActivityIndicator,
@@ -27,6 +28,7 @@ import { Sheet } from '../components/Sheet';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Skeleton } from '../components/Skeleton';
+import { RefreshSpinner } from '../components/RefreshSpinner';
 import { useAppTheme } from '../theme/ThemeProvider';
 import {
     ACTIVITY_NETWORK_LABEL,
@@ -137,6 +139,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
 
     const [pendingPayment, setPendingPayment] = useState<ActivityItem[]>([]);
     const [refreshing, setRefreshing] = useState(false);
+    const [pulling, setPulling] = useState(false);
     const [filtersVisible, setFiltersVisible] = useState(false);
     const [filter, setFilter] = useState<ActivityTab>('all');
     const [network, setNetwork] = useState<ActivityNetwork | 'all'>('all');
@@ -194,7 +197,9 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
     }), [demo, pendingPayment, feed.items, agentEntries, contactEvents]);
     const visibleItems = useMemo(() => items.filter(item => !isRgbPaymentInProgress(item)), [items]);
     const agentItems = useMemo(() => agentActivityItems(agentEntries), [agentEntries]);
-    const loadingFirst = !demo && feed.updating && visibleItems.length === 0;
+    // Skeletons only before the first result. Once the feed has answered, an
+    // empty wallet keeps its empty state instead of flashing placeholder rows.
+    const loadingFirst = !demo && feed.updating && visibleItems.length === 0 && result == null;
 
     const softError = useMemo(() => {
         if (demo || !result) return null;
@@ -409,6 +414,8 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                 </View>
             )}
 
+            <View style={{ flex: 1 }}>
+            <RefreshSpinner visible={pulling || refreshing} />
             <SectionList
                     keyboardShouldPersistTaps="handled"
                     keyboardDismissMode="on-drag"
@@ -420,8 +427,10 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                     )}
                     stickySectionHeadersEnabled={false}
                     contentContainerStyle={styles.listContent}
+                    scrollEventThrottle={16}
+                    onScroll={(event) => setPulling(event.nativeEvent.contentOffset.y < -8)}
                     refreshControl={
-                        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.primary[500]} />
+                        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Platform.OS === 'ios' ? 'transparent' : theme.colors.primary[500]} colors={[theme.colors.primary[500]]} />
                     }
                     ListEmptyComponent={loadingFirst ? (
                         <View style={{ gap: theme.spacing[2], paddingTop: theme.spacing[2] }}>
@@ -449,6 +458,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                         />
                     )}
                 />
+            </View>
 
             <ActivityDetailSheet onRefresh={demo ? undefined : refresh} item={items.find(item => item.id === selectedItem?.id) ?? selectedItem} onClose={() => setSelectedItem(null)} />
         </View>

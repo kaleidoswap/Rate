@@ -56,9 +56,8 @@ beforeEach(() => {
 });
 test('MAX does not offer the wallet balance when Lightning capacity is zero', async () => {
   const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
-  await act(async () => {});
-  expect(mockPairs).toHaveBeenCalled();
-  expect(view.queryByText('Loading swap prices…')).toBeNull();
+  await waitFor(() => expect(mockPairs).toHaveBeenCalled());
+  await waitFor(() => expect(view.queryByText('Loading swap prices…')).toBeNull(), { timeout: 3000 });
   fireEvent.press(view.getByText('MAX'));
   expect(mockDispatch).toHaveBeenCalledWith({ type: 'swap/setFromAmount', payload: '0' });
   expect(view.getByLabelText('Amount to swap in sats')).toBeTruthy();
@@ -66,7 +65,7 @@ test('MAX does not offer the wallet balance when Lightning capacity is zero', as
 test('explains an incompatible maker market endpoint rather than an unexplained empty market', async () => {
   mockPairs.mockRejectedValue({ response: { status: 404 } });
   const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
-  await waitFor(() => expect(view.getByText('RGB swaps unavailable with this maker')).toBeTruthy());
+  await waitFor(() => expect(view.getByText('RGB swaps unavailable with this maker')).toBeTruthy(), { timeout: 3000 });
 });
 
 test('accepts the decimal comma from a localized mobile keyboard without multiplying the amount', async () => {

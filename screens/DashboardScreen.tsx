@@ -16,7 +16,9 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  Animated,
   TouchableOpacity,
+  Platform,
   RefreshControl,
   Dimensions,
   StatusBar,
@@ -42,6 +44,8 @@ import { feedback } from '../utils/feedback';
 import { policyFor } from '@kaleidoswap/wallet-engine';
 
 import { useAppTheme } from '../theme/ThemeProvider';
+import { RefreshSpinner } from '../components/RefreshSpinner';
+import { revealStartup } from '../components/brand/StartupCover';
 import {
   BalanceCard,
   ActionButtons,
@@ -245,6 +249,9 @@ export default function DashboardScreen({ navigation }: Props) {
   const protocolsReadyRef = useRef(false);
   const [showChannels, setShowChannels] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [pulling, setPulling] = useState(false);
+  // Cancel the pull translation so the balance card stays put while the spinner shows.
+  const pullY = useRef(new Animated.Value(0)).current;
   // The same live BTC price the fiat figures use (redux's btcPriceUSD is rarely set).
   const { formatSatoshisToUSD, bitcoinPrice: liveBtcPrice } = useBitcoinConversion();
   // Denomination-aware formatter for the headline balance (tap to cycle sats/BTC/fiat).
@@ -989,7 +996,7 @@ export default function DashboardScreen({ navigation }: Props) {
     : 'all';
 
   return (
-    <View style={styles.container} onLayout={() => { if (!needsSetup) markWalletStartup('dashboard-visible'); }}>
+    <View style={styles.container} onLayout={() => { if (!needsSetup) markWalletStartup('dashboard-visible'); requestAnimationFrame(() => revealStartup()); }}>
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
 
       {/* Sticky header: lives outside the ScrollView so it stays fixed while
@@ -1016,15 +1023,28 @@ export default function DashboardScreen({ navigation }: Props) {
         elevated
       />
 
+      <View style={{ flex: 1, overflow: 'hidden', backgroundColor: theme.colors.background.primary }}>
+      <RefreshSpinner visible={pulling || refreshing} />
+      <Animated.View style={{ flex: 1, transform: [{ translateY: pullY }] }}>
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={(event) => {
+          const y = event.nativeEvent.contentOffset.y;
+          const pull = y < 0 ? -y : 0;
+          setPulling(pull > 8);
+          // Follow the finger only far enough to clear the spinner, then hold the card.
+          const slot = Math.min(pull, 44);
+          pullY.setValue(pull > 0 ? slot - pull : 0);
+        }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => onRefresh()}
-            tintColor={theme.colors.primary[500]}
+            tintColor={Platform.OS === 'ios' ? 'transparent' : theme.colors.primary[500]}
             colors={[theme.colors.primary[500]]}
           />
         }
@@ -1168,6 +1188,8 @@ export default function DashboardScreen({ navigation }: Props) {
         </View>
         )}
       </ScrollView>
+      </Animated.View>
+      </View>
 
       <AssetListSettingsSheet {...assetList.settingsProps} />
       {renderChannelModal()}

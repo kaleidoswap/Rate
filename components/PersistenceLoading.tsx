@@ -1,13 +1,21 @@
-import React, { useSyncExternalStore } from 'react';
+import React, { useEffect, useSyncExternalStore } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
+import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { theme } from '../theme';
 import { BrandLoading } from './brand/BrandLoading';
+import { revealStartup } from './brand/StartupCover';
 import { getPersistenceRecoveryState, subscribePersistenceRecovery, retryPersistence } from '../store/persistenceRecovery';
 
 export function PersistenceLoading() {
   const needsRetry = useSyncExternalStore(subscribePersistenceRecovery, getPersistenceRecoveryState);
-  if (!needsRetry) return <BrandLoading />;
+  useEffect(() => {
+    if (needsRetry) {
+      void SplashScreen.hideAsync();
+      revealStartup();
+    }
+  }, [needsRetry]);
+  if (!needsRetry) return null;
   return (
     <SafeAreaView style={{ flex: 1, justifyContent: 'center', backgroundColor: theme.colors.background.primary, padding: theme.spacing[6] }}>
       <View style={{ gap: theme.spacing[4] }}>
