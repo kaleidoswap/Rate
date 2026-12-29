@@ -29,12 +29,15 @@ jobs:
 
       - name: Read pinned kaleido-pay commit
         id: kaleido-pay
-        run: echo "ref=$(tr -d '[:space:]' < kaleido-pay.ref)" >> "$GITHUB_OUTPUT"
+        run: |
+          pin="$(tr -d '[:space:]' < kaleido-pay.ref)"
+          echo "$pin" | grep -Eq '^[0-9a-f]{40}$'
+          echo "kaleidoPayPin=$pin" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           repository: kaleidoswap/kaleido-pay
-          ref: ${{ steps.kaleido-pay.outputs.ref }}
+          ref: ${{ steps.kaleido-pay.outputs.kaleidoPayPin }}
           path: universal-bolt12
       - name: Place universal-bolt12 beside the app
         run: mv universal-bolt12 ../universal-bolt12 && (cd ../universal-bolt12 && npm ci --ignore-scripts)
@@ -65,13 +68,16 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
 
       - name: Build Release simulator app
-        run: |
-          SKIP_INSTALL=1 SIMULATOR_UDID="${{ steps.simulator.outputs.udid }}" bash scripts/ios-simulator.sh build
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: SKIP_INSTALL=1 bash scripts/ios-simulator.sh build
 
       - name: Install and launch
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
-          SIMULATOR_UDID="${{ steps.simulator.outputs.udid }}" bash scripts/ios-simulator.sh install
-          SIMULATOR_UDID="${{ steps.simulator.outputs.udid }}" bash scripts/ios-simulator.sh launch
+          bash scripts/ios-simulator.sh install
+          bash scripts/ios-simulator.sh launch
 
       - name: Install Maestro
         run: |
@@ -79,8 +85,16 @@ jobs:
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
       - name: Run Maestro
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+          MAESTRO_FLOW: ${{ inputs.flow }}
         run: |
-          maestro --device "${{ steps.simulator.outputs.udid }}" test "${{ inputs.flow }}" --debug-output "$RUNNER_TEMP/maestro"
+          case "$MAESTRO_FLOW" in
+            .maestro/*.yaml) ;;
+            *) echo "Flow must be a .maestro/*.yaml path" >&2; exit 1 ;;
+          esac
+          test -f "$MAESTRO_FLOW"
+          maestro --device "$SIMULATOR_UDID" test "$MAESTRO_FLOW" --debug-output "$RUNNER_TEMP/maestro"
 
       - name: Upload Maestro screenshots
         if: always()
