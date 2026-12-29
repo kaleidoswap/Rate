@@ -161,6 +161,9 @@ KaleidoPay imports `@universal-bolt12/*` from a sibling `../universal-bolt12` ch
 
 > ⚠️ **Do not symlink `node_modules`** (e.g. `ln -s` into another checkout). A self-referencing link causes `ELOOP: too many symbolic links`. If you hit it: `rm node_modules && pnpm install`.
 
+Tester installs without TestFlight, and JS-only OTA updates, are documented in
+[docs/ota-and-quick-build.md](docs/ota-and-quick-build.md).
+
 ### Native setup (Bark)
 
 Bark's prebuilt native artifacts are fetched and prepared by this repo's own

@@ -9,8 +9,13 @@
     <key>EXUpdatesLaunchWaitMs</key>
     <integer>0</integer>
     <key>EXUpdatesRuntimeVersion</key>
-    <string>1.0.0</string>
+    <string>file:fingerprint</string>
     <key>EXUpdatesURL</key>
-    <string>https://u.expo.dev/your-project-id-here</string>
+    <string>https://u.expo.dev/08866d02-27ca-4a1f-9c84-bebe240f7314</string>
+    <key>EXUpdatesRequestHeaders</key>
+    <dict>
+      <key>expo-channel-name</key>
+      <string>preview</string>
+    </dict>
   </dict>
 </plist>

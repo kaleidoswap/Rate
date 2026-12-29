@@ -4,6 +4,14 @@
 // Polyfill for React Native
 global.setImmediate = global.setImmediate || ((fn: (...args: unknown[]) => void, ...args: unknown[]) => global.setTimeout(() => fn(...args), 0));
 
+// Mock expo-updates so unit tests never hit the native updates runtime.
+jest.mock('expo-updates', () => ({
+  isEnabled: false,
+  checkForUpdateAsync: jest.fn(async () => ({ isAvailable: false })),
+  fetchUpdateAsync: jest.fn(async () => ({ isNew: false })),
+  reloadAsync: jest.fn(),
+}));
+
 // Mock Expo SecureStore
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(),

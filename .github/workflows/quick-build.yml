@@ -1,0 +1,381 @@
+name: Quick build
+
+# Ad hoc iOS IPA for physical devices, distributed with Firebase App Distribution.
+# No version tag, no GitHub Release, no TestFlight upload.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Branch to build'
+        type: string
+        required: true
+        default: main
+      include_android:
+        description: 'Also build a signed APK and upload it to Firebase'
+        type: boolean
+        default: false
+      tester_group:
+        description: 'Firebase App Distribution tester group'
+        type: string
+        required: true
+        default: internal
+
+concurrency:
+  group: quick-build-${{ inputs.branch }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  EXPO_PUBLIC_FLASHNET_ORCHESTRA_KEY: ${{ vars.FLASHNET_ORCHESTRA_KEY }}
+  EXPO_PUBLIC_CHANNEL: beta
+  EXPO_PUBLIC_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+  EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS: ${{ vars.RGB_L1_MUTINYNET_EVM_CHAINS }}
+  EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS: ${{ vars.RGB_L1_SIGNET_EVM_CHAINS }}
+  UPDATES_CHANNEL: preview
+
+jobs:
+  prepare:
+    name: Check secrets
+    runs-on: ubuntu-latest
+    outputs:
+      marketing_version: ${{ steps.v.outputs.marketing_version }}
+      version_code: ${{ steps.v.outputs.version_code }}
+      notes: ${{ steps.v.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+
+      - name: Require Quick build secrets
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          IOS_SIGNING_P12_BASE64: ${{ secrets.IOS_SIGNING_P12_BASE64 }}
+          IOS_SIGNING_P12_PASSWORD: ${{ secrets.IOS_SIGNING_P12_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_APP_ID_IOS: ${{ secrets.FIREBASE_APP_ID_IOS }}
+        run: |
+          bash scripts/require-env.sh \
+            APPLE_TEAM_ID ASC_ISSUER_ID ASC_KEY_ID ASC_KEY_P8_BASE64 \
+            IOS_SIGNING_P12_BASE64 IOS_SIGNING_P12_PASSWORD \
+            FIREBASE_SERVICE_ACCOUNT FIREBASE_APP_ID_IOS
+
+      - name: Require Android secrets when requested
+        if: inputs.include_android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/require-env.sh ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD
+
+      - name: Compute notes and a non-store build number
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --unshallow || true
+          COUNT="$(git rev-list --count HEAD)"
+          # Stay out of the Release/TestFlight range (commit count / app.json).
+          CODE="$((1000000 + COUNT))"
+          NAME="$(node -p "require('./app.json').expo.version")"
+          PR_TITLE="$(gh pr list --head "${{ inputs.branch }}" --json title --jq '.[0].title // empty' || true)"
+          NOTES="Quick build
+          Branch: ${{ inputs.branch }}
+          Commit: ${GITHUB_SHA}
+          PR: ${PR_TITLE:-none}"
+          echo "marketing_version=$NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "notes<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$NOTES" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+  ios:
+    name: iOS ad hoc IPA
+    runs-on: macos-15
+    needs: prepare
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.branch }}
+
+      - name: Read pinned kaleido-pay commit
+        id: kaleido-pay
+        run: echo "ref=$(tr -d '[:space:]' < kaleido-pay.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: kaleidoswap/kaleido-pay
+          ref: ${{ steps.kaleido-pay.outputs.ref }}
+          path: universal-bolt12
+      - name: Place universal-bolt12 beside the app
+        run: mv universal-bolt12 ../universal-bolt12 && (cd ../universal-bolt12 && npm ci --ignore-scripts)
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable }
+
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+
+      - name: Cache native build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cocoapods
+            ~/Library/Caches/CocoaPods
+            ios/Pods
+            ~/Library/Developer/Xcode/DerivedData
+            ${{ github.workspace }}/build/DerivedData
+            ~/.ccache
+            modules/kaleido-rgb/ios/rgb_libFFI.xcframework
+            node_modules/@secondts/bark-react-native
+          key: quick-ios-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'ios/Podfile.lock', 'kaleido-pay.ref') }}
+          restore-keys: |
+            quick-ios-${{ runner.os }}-
+
+      - name: Install ccache
+        run: brew install ccache
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure expo-updates preview channel
+        run: |
+          HASH="$(node scripts/configure-updates-native.mjs --platform ios --channel preview --resolve-only | awk -F= '/^ios=/{print $2}')"
+          echo "EXPO_UPDATES_FINGERPRINT_OVERRIDE=$HASH" >> "$GITHUB_ENV"
+          node scripts/configure-updates-native.mjs --platform ios --channel preview
+          echo "iOS preview runtime=$HASH" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write App Store Connect API key
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: echo "$ASC_KEY_P8_BASE64" | base64 -d > "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Import signing certificates
+        env:
+          IOS_SIGNING_P12_BASE64: ${{ secrets.IOS_SIGNING_P12_BASE64 }}
+          IOS_SIGNING_P12_PASSWORD: ${{ secrets.IOS_SIGNING_P12_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          P12="$RUNNER_TEMP/signing.p12"
+          echo "$IOS_SIGNING_P12_BASE64" | base64 -d > "$P12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$P12" -P "$IOS_SIGNING_P12_PASSWORD" -A -f pkcs12 -k "$KEYCHAIN"
+          rm -f "$P12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$KEYCHAIN" | grep -q "Apple Distribution" \
+            || { echo '::error::IOS_SIGNING_P12 must contain an Apple Distribution identity for ad hoc export'; exit 1; }
+
+      - name: Refresh ad hoc provisioning profile
+        env:
+          ASC_KEY_P8: ${{ runner.temp }}/AuthKey.p8
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          PROFILE_OUT: ${{ runner.temp }}/KaleidoSwap-AdHoc.mobileprovision
+        run: node scripts/refresh-adhoc-profile.mjs
+
+      - name: Archive and export ad hoc IPA
+        env:
+          USE_CCACHE: '1'
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          ASC_KEY_P8: ${{ runner.temp }}/AuthKey.p8
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          PROFILE_NAME: KaleidoSwap AdHoc
+          MARKETING_VERSION: ${{ needs.prepare.outputs.marketing_version }}
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+          DERIVED_DATA: ${{ github.workspace }}/build/DerivedData
+        run: bash scripts/quick-build-ios.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-quick-ipa
+          path: dist/KaleidoSwap-quick.ipa
+          if-no-files-found: error
+
+  android:
+    name: Android APK
+    if: inputs.include_android
+    runs-on: ubuntu-latest
+    needs: prepare
+    timeout-minutes: 40
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk || true
+          df -h / | tail -1
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.branch }}
+
+      - name: Read pinned kaleido-pay commit
+        id: kaleido-pay
+        run: echo "ref=$(tr -d '[:space:]' < kaleido-pay.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: kaleidoswap/kaleido-pay
+          ref: ${{ steps.kaleido-pay.outputs.ref }}
+          path: universal-bolt12
+      - name: Place universal-bolt12 beside the app
+        run: mv universal-bolt12 ../universal-bolt12 && (cd ../universal-bolt12 && npm ci --ignore-scripts)
+
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: quick-android-${{ hashFiles('pnpm-lock.yaml', 'android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Install NDK 29.0.14206865
+        run: yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" >/dev/null
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure expo-updates preview channel
+        run: |
+          HASH="$(node scripts/configure-updates-native.mjs --platform android --channel preview --resolve-only | awk -F= '/^android=/{print $2}')"
+          echo "EXPO_UPDATES_FINGERPRINT_OVERRIDE=$HASH" >> "$GITHUB_ENV"
+          node scripts/configure-updates-native.mjs --platform android --channel preview
+
+      - name: Write google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::warning::GOOGLE_SERVICES_JSON_BASE64 is not set: the APK has no push notifications."
+            exit 0
+          fi
+          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > android/app/google-services.json
+
+      - name: Decode release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+
+      - name: Build release APK
+        working-directory: android
+        env:
+          ORG_GRADLE_PROJECT_RELEASE_STORE_FILE: ${{ runner.temp }}/release.p12
+          ORG_GRADLE_PROJECT_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_VERSION_NAME: ${{ needs.prepare.outputs.marketing_version }}
+          ORG_GRADLE_PROJECT_VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Stage APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/kaleidoswap-quick.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-quick-apk
+          path: dist/kaleidoswap-quick.apk
+          if-no-files-found: error
+
+  distribute:
+    name: Firebase App Distribution
+    runs-on: ubuntu-latest
+    needs: [prepare, ios, android]
+    if: always() && needs.ios.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-quick-ipa
+          path: dist
+
+      - name: Upload IPA
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_APP_ID_IOS: ${{ secrets.FIREBASE_APP_ID_IOS }}
+          GROUP: ${{ inputs.tester_group }}
+          NOTES: ${{ needs.prepare.outputs.notes }}
+        run: |
+          bash scripts/require-env.sh FIREBASE_SERVICE_ACCOUNT FIREBASE_APP_ID_IOS
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase.json"
+          npx --yes firebase-tools@13.29.1 appdistribution:distribute dist/KaleidoSwap-quick.ipa \
+            --app "$FIREBASE_APP_ID_IOS" \
+            --groups "$GROUP" \
+            --release-notes "$NOTES" | tee "$RUNNER_TEMP/firebase-ios.log"
+          LINK="$(grep -Eo 'https://appdistribution.firebase.google.com/[^[:space:]]+' "$RUNNER_TEMP/firebase-ios.log" | tail -1 || true)"
+          {
+            echo "### iOS Quick build"
+            echo "$NOTES"
+            echo
+            if [ -n "$LINK" ]; then
+              echo "Install: $LINK"
+            else
+              echo "Open Firebase Console → App Distribution for the install link."
+            fi
+            echo
+            echo "This binary listens on the **preview** EAS Update channel."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/download-artifact@v4
+        if: inputs.include_android
+        with:
+          name: android-quick-apk
+          path: dist
+
+      - name: Upload APK
+        if: inputs.include_android
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_APP_ID_ANDROID: ${{ secrets.FIREBASE_APP_ID_ANDROID }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GROUP: ${{ inputs.tester_group }}
+          NOTES: ${{ needs.prepare.outputs.notes }}
+        run: |
+          APP_ID="$FIREBASE_APP_ID_ANDROID"
+          if [ -z "$APP_ID" ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            APP_ID="$(echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d | node -e "let s='';process.stdin.on('data',d=>s+=d);process.stdin.on('end',()=>{const j=JSON.parse(s); const c=(j.client||[]).find(x=>x.client_info?.android_client_info?.package_name==='com.kaleidoswap.wallet'); if(!c) process.exit(1); process.stdout.write(c.client_info.mobilesdk_app_id)})")"
+          fi
+          if [ -z "$APP_ID" ]; then
+            echo '::error::Set FIREBASE_APP_ID_ANDROID or GOOGLE_SERVICES_JSON_BASE64 to distribute the APK'
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase.json"
+          npx --yes firebase-tools@13.29.1 appdistribution:distribute dist/kaleidoswap-quick.apk \
+            --app "$APP_ID" \
+            --groups "$GROUP" \
+            --release-notes "$NOTES" | tee "$RUNNER_TEMP/firebase-android.log"
+          LINK="$(grep -Eo 'https://appdistribution.firebase.google.com/[^[:space:]]+' "$RUNNER_TEMP/firebase-android.log" | tail -1 || true)"
+          {
+            echo "### Android Quick build"
+            if [ -n "$LINK" ]; then echo "Install: $LINK"; fi
+          } >> "$GITHUB_STEP_SUMMARY"

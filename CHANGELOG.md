@@ -11,6 +11,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 ## [Unreleased]
 
 ### Added
+- **OTA updates and iOS Quick builds.** JS/asset fixes can ship over EAS
+  Update (`preview` for testers, `production` for store). An ad hoc Quick
+  build workflow installs on a registered iPhone through Firebase App
+  Distribution without TestFlight.
 - **Settings → Labs.** Experimental features have a switch each: Arkade,
   Prismo, contacts and chat, places to pay, wallet connections, the RGB
   Lightning node and Lightning channels. Beta and store builds start them
