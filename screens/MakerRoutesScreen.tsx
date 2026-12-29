@@ -31,6 +31,13 @@ import { protocolManager, rgbAccountAdapter } from '../services/protocols';
 import DatabaseService from '../services/DatabaseService';
 import { Button } from '../components/Button';
 
+function makerSwapError(error: unknown, fallback = 'Could not create Maker v2 swap.'): string {
+  const message = error instanceof Error ? error.message : '';
+  if (/invalid_invoice/i.test(message)) return 'The maker rejected this Lightning invoice. Create a new invoice and try again.';
+  if (/abort/i.test(message)) return 'The maker did not answer in time. Try again.';
+  return message || fallback;
+}
+
 const PRESET_MAKERS = [
   { label: 'Signet / Mutinynet', url: 'https://maker.signet.kaleidoswap.com' },
   { label: 'Mutinynet Next', url: 'https://maker-next.mutinynet.kaleidoswap.com' },
@@ -79,7 +86,7 @@ function MakerRoutesSession({ walletId, network, url, navigation }: { walletId?:
     if (!target) { setError('Configure a maker for this wallet network in Settings.'); return; }
     setBusy(true); setError(''); setCatalog(undefined);
     try { const next = await loadMakerCatalog(target, network); if (alive.current) setCatalog(next); }
-    catch (e) { if (alive.current) setError(e instanceof Error ? e.message : 'Could not load maker routes.'); }
+    catch (e) { if (alive.current) setError(makerSwapError(e, 'Could not load maker routes.')); }
     finally { if (alive.current) setBusy(false); }
   };
   useEffect(() => { if (focused) void refresh(); }, [focused, activeUrl, network]);
@@ -166,7 +173,7 @@ function MakerRoutesSession({ walletId, network, url, navigation }: { walletId?:
         if (alive.current) setMakerSwap(created);
       }
     } catch (e) {
-      if (alive.current) setError(e instanceof Error ? e.message : 'Could not create Maker v2 swap.');
+      if (alive.current) setError(makerSwapError(e));
     } finally {
       flight.current = false;
       if (alive.current) setBusy(false);
@@ -302,7 +309,7 @@ function MakerRoutesSession({ walletId, network, url, navigation }: { walletId?:
         <TextInput accessibilityLabel={selection.action === 'receive-arkade' ? 'Amount to receive in Arkade sats' : 'Swap amount'} keyboardType="number-pad" value={amount} onChangeText={setAmount} placeholder={String(selection.min)} placeholderTextColor={t.colors.text.tertiary} style={{ ...text, minHeight: 48, padding: t.spacing[3], backgroundColor: t.colors.background.primary, borderRadius: t.borderRadius.lg }} />
         {/^\d+$/.test(amount.trim()) && Number(amount.trim()) > 0 && (() => {
           const est = estimateMakerRouteOutput(Number(amount.trim()), selection.rate, selection.feePercent);
-          return <Text style={{ color: t.colors.text.secondary }}>Estimated receive: {est.receive.toFixed(selection.rawTo === 'USDT-RGB' ? 2 : 0)} {selection.rawTo} · Maker fee {selection.feePercent}%</Text>;
+          return <Text style={{ color: t.colors.text.secondary }}>Estimated receive: {est.receive.toFixed(selection.rawTo === 'USDT-RGB' ? 2 : 0)} {selection.rawTo === 'BTC' || selection.rawTo === 'ARKD' || selection.rawTo === 'L-BTC' ? 'sats' : selection.rawTo} · Maker fee {selection.feePercent}%</Text>;
         })()}
         <Button
           title={selection.action === 'receive-arkade' ? 'Generate Lightning request' : 'Create Maker v2 swap'}

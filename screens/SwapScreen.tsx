@@ -35,7 +35,11 @@ import {
   SwapQuote,
   SwapExecution
 } from '../store/slices/swapSlice';
-import { protocolManager } from '../services/protocols';
+import { protocolManager, rgbAccountIsOnDevice } from '../services/protocols';
+import { kaleidoswapMakerUrl, receiveAccountChain } from '../services/kaleidoPay/connect';
+import { getPayOptions } from '../services/kaleidoPay/payOptions';
+import { loadMakerCatalog } from '../services/makerRoutes';
+import { resolveDefaultMakerV2Url } from '../services/makerV2';
 import { kaleidoClientManager, flashnetClientManager } from '../services/protocols';
 import { syncAssets } from '../store/slices/assetsSlice';
 import { getAssetDisplayBalance, resolvePrecision } from '../utils/assetAmount';
@@ -157,6 +161,8 @@ export default function SwapScreen({ navigation, route }: Props) {
   // A venue whose prices failed to load, so an empty list says why.
   const [pairsFailed, setPairsFailed] = useState(false);
   const [makerApiUnavailable, setMakerApiUnavailable] = useState(false);
+  // v1 /api/v1/market/pairs is gone on the live maker; v2 routes can still exist.
+  const [makerV2Routes, setMakerV2Routes] = useState(false);
   // The RGB node's channels: what a maker swap can carry (channels unknown = no guard).
   const [liquidity, setLiquidity] = useState<ChannelLiquidity>({ htlcMinMsat: RLN_HTLC_MIN_MSAT });
   const liquidityRef = React.useRef(liquidity);
@@ -363,6 +369,20 @@ export default function SwapScreen({ navigation, route }: Props) {
         console.warn('[SwapScreen] Failed to load Flashnet pools:', err);
         failed = true;
       }
+
+      if (makerSwapsOn) {
+        try {
+          const network = receiveAccountChain('ARKADE') ?? receiveAccountChain('RGB') ?? 'mutinynet';
+          const makerUrl = kaleidoswapMakerUrl(network, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(network);
+          if (makerUrl) {
+            const catalog = await loadMakerCatalog(makerUrl, network === 'signet' ? 'mutinynet' : network);
+            setMakerV2Routes(catalog.routes.some(route => !!route.action));
+          } else setMakerV2Routes(false);
+        } catch (err) {
+          console.warn('[SwapScreen] Maker v2 routes unavailable:', err);
+          setMakerV2Routes(false);
+        }
+      } else setMakerV2Routes(false);
 
       setTradingPairs([...makerPairs, ...flashnetPairs]);
     } catch (error) {
@@ -974,6 +994,7 @@ export default function SwapScreen({ navigation, route }: Props) {
     if (tradingPairs.length > 0) return null;
     const noAccount = !rgbConnected && !sparkConnected;
     const message = noAccount ? (makerSwapsOn ? 'Swaps need Spark or your RGB Lightning node. Connect one to see prices.' : 'Swaps need a Spark account. Turn it on in Settings to see prices.')
+      : makerV2Routes ? 'Maker routes are available. Open maker routes to swap.'
       : pairsFailed ? 'Swap prices could not be loaded.'
       : 'No swaps are available for your accounts right now.';
     return <View style={[styles.makerInfoRow, { flexWrap: 'wrap' }]}>
@@ -1175,7 +1196,10 @@ export default function SwapScreen({ navigation, route }: Props) {
 
   const networkLabelFor = (ticker: string, quote = currentQuote) => {
     const selected = quote && quotePairs.current.get(quote);
-    return ({ Spark: 'Spark', LN: 'Lightning', 'RGB-LN': 'RGB Lightning' } as const)[getAssetNetwork(selected ? [selected] : filteredPairs, ticker)];
+    const network = getAssetNetwork(selected ? [selected] : filteredPairs, ticker);
+    // Maker BTC on this phone is the RGB on-chain wallet, not a Lightning channel.
+    if (network === 'LN' && typeof rgbAccountIsOnDevice === 'function' && rgbAccountIsOnDevice()) return 'On-chain';
+    return ({ Spark: 'Spark', LN: 'Lightning', 'RGB-LN': 'RGB Lightning' } as const)[network];
   };
 
   const renderTokenButton = (side: 'from' | 'to') => {

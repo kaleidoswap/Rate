@@ -194,16 +194,20 @@ export function onchainBtcItems(txs: any[], network: string | undefined, listed:
     const net = Number(tx.amount) || 0;
     // A send's net change includes its fee; show what was sent, the fee apart.
     const sats = tx.type === 'send' && fee != null && fee < net ? net - fee : net;
+    // A payment back to this wallet nets to the fee. Show the amount that moved,
+    // and keep the fee on the row, so the receive is not missing from Activity.
+    const selfPay = tx.type === 'send' && fee != null && sats === fee && Number(raw.received) > 0;
+    const shown = selfPay ? Number(raw.received) : sats;
     out.push({
       id: `onchain-${tx.id}`,
-      type: tx.type === 'send' ? 'send' : 'receive',
+      type: selfPay ? 'receive' : tx.type === 'send' ? 'send' : 'receive',
       source: 'onchain',
       asset: 'BTC',
       assetName: 'Bitcoin',
       assetTicker: 'sats',
       assetPrecision: 0,
-      amount: formatSats(sats),
-      rawSats: sats,
+      amount: formatSats(shown),
+      rawSats: shown,
       status: tx.status === 'confirmed' ? 'confirmed' : 'pending',
       timestamp: tx.timestamp || undefined,
       txid: tx.id,

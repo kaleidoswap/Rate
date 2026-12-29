@@ -41,6 +41,8 @@ interface Props {
   rates: Record<string, number>;
   bitcoinUnit?: 'BTC' | 'sats';
   requestOptions?: ReceiveRequestOptions;
+  /** Some receive routes cannot make a request until an amount is set. */
+  amountRequired?: boolean;
   /** Receive uses the 30-minute minimum while the native RGB wallet uses proxy v1. */
   rgbProxyV1?: boolean;
   onConfirm: (sats: number, options?: ReceiveRequestOptions) => void;
@@ -54,7 +56,7 @@ interface Props {
  * it asks for the amount to send (required). The same one amount editor
  * serves bitcoin (sats/USD toggle) and Spark/RGB assets (Max, no fiat).
  */
-export function AmountEditorModal({ visible, onClose, initialSats, initialAssetValue, asset, maxSats, rates, bitcoinUnit = 'sats', requestOptions, rgbProxyV1 = false, onConfirm, onConfirmAssetUnits }: Props) {
+export function AmountEditorModal({ visible, onClose, initialSats, initialAssetValue, asset, maxSats, rates, bitcoinUnit = 'sats', requestOptions, amountRequired = false, rgbProxyV1 = false, onConfirm, onConfirmAssetUnits }: Props) {
   const t = useAppTheme();
   const [value, setValue] = useState('');
   const [fiat, setFiat] = useState(false);
@@ -87,7 +89,7 @@ export function AmountEditorModal({ visible, onClose, initialSats, initialAssetV
   const overMax = asset?.maxUnits !== undefined && units > asset.maxUnits + 1e-9;
   const valid = asset
     ? !empty && Number.isFinite(units) && units > 0 && !overMax
-    : (empty && !sending) || !empty && Number.isFinite(numeric) && numeric > 0 && Number.isSafeInteger(sats) && sats > 0;
+    : (empty && !sending && !amountRequired) || !empty && Number.isFinite(numeric) && numeric > 0 && Number.isSafeInteger(sats) && sats > 0;
   const close = () => { Keyboard.dismiss(); onClose(); };
   const save = () => {
     if (!valid) return;
@@ -105,14 +107,14 @@ export function AmountEditorModal({ visible, onClose, initialSats, initialAssetV
       : !Number.isFinite(units) || units <= 0 ? 'Enter a valid amount.'
       : overMax ? `Not enough ${asset.unit}${asset.availableLabel ? ` · ${asset.availableLabel}` : ''}.`
       : asset.availableLabel ?? ''
-    : empty ? (sending ? (maxSats !== undefined && maxSats > 0 ? `Available: ${maxSats.toLocaleString('en-US')} ${bitcoinUnit}.` : 'This request has no amount: you choose how much to send.') : 'The sender chooses the amount.')
+    : empty ? (sending ? (maxSats !== undefined && maxSats > 0 ? `Available: ${maxSats.toLocaleString('en-US')} ${bitcoinUnit}.` : 'This request has no amount: you choose how much to send.') : amountRequired ? 'Enter the amount to receive.' : 'The sender chooses the amount.')
       : !valid ? 'Enter a valid amount of at least 1 sat.'
       : fiat ? `${tokenValue(sats)} ${bitcoinUnit}`
       : rate ? `≈ ${fiatSymbol}${((sats / 1e8) * rate).toFixed(2)} ${fiatCode}`
       : `${sats.toLocaleString('en-US')} sats`;
   return <Sheet visible={visible} onClose={close} title={requestOptions ? 'Edit request' : 'Enter amount'}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: t.spacing[4] }}>
-      <Text style={label}>{asset ? `Amount in ${asset.unit}` : sending ? 'Amount to send' : 'Amount · optional'}</Text>
+      <Text style={label}>{asset ? `Amount in ${asset.unit}` : sending ? 'Amount to send' : amountRequired ? 'Amount' : 'Amount · optional'}</Text>
       <View style={{ alignItems: 'center', gap: t.spacing[2], paddingVertical: t.spacing[2] }}>
         <Text accessibilityLabel="Requested amount" accessibilityLiveRegion="polite"
           style={{ fontSize: t.typography.fontSize['4xl'], fontWeight: '700', color: value ? t.colors.text.primary : t.colors.text.muted, fontVariant: ['tabular-nums'] }}>

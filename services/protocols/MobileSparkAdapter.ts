@@ -27,7 +27,14 @@ export class MobileSparkAdapter extends SparkWdkAdapter {
    * invisible. `confirmed` stays what can be spent now.
    */
   async getBtcBalance() {
-    const base = await super.getBtcBalance();
+    let base;
+    try {
+      base = await super.getBtcBalance();
+    } catch (error) {
+      // The engine gives Spark 8s. A single slow gateway read should not fail the quote.
+      if (!(error instanceof Error) || !/timed out/i.test(error.message)) throw error;
+      base = await super.getBtcBalance();
+    }
     let incoming = 0;
     try {
       const wallet: any = (this as any).rawWallet;

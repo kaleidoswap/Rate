@@ -132,7 +132,11 @@ export function createDirectAccount<T>(cfg: DirectAccountConfig<T>): PayAccount 
         const q = await quote(preview, route);
         return [{ id: cfg.id, name: cfg.optionName, quote: q, ...(approved.get(q)?.detail ? { detail: approved.get(q)!.detail } : {}) }];
       } catch (e) {
-        return [{ id: cfg.id, name: cfg.optionName, unavailable: e instanceof Error ? e.message : 'Quote unavailable' }];
+        const raw = e instanceof Error ? e.message : 'Quote unavailable';
+        const unavailable = /spark\.getBalance timed out/i.test(raw)
+          ? 'Spark did not return its balance in time. Refresh the price and try again.'
+          : raw;
+        return [{ id: cfg.id, name: cfg.optionName, unavailable }];
       }
     },
     async execute(preview, route, accepted, attemptId) {

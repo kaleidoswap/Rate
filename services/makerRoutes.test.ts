@@ -34,6 +34,10 @@ test('normalizes /v2 and refuses embedded credentials or query parameters', () =
   expect(makerRoot(url + '/v2/')).toBe(url);
   for (const x of ['http://maker.test', 'https://user:secret@maker.test', url + '?token=x']) expect(() => makerRoot(x)).toThrow();
 });
+test('a timed-out catalogue fetch is reported in plain language', async () => {
+  const fetcher = jest.fn(async () => { const error = new Error('The operation was aborted'); error.name = 'AbortError'; throw error; });
+  await expect(loadMakerCatalog(url, 'mutinynet', fetcher as any)).rejects.toThrow('The maker did not answer in time');
+});
 test('fetches v2 catalogue without creating swaps and treats a missing card as unavailable', async () => {
   const calls: string[] = [];
   const fetcher = jest.fn(async (u: string) => {

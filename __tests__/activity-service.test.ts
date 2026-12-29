@@ -263,6 +263,13 @@ describe('on-chain BTC of the RGB account', () => {
     ]);
   });
 
+  it('shows a payment back to this wallet as the amount received, not only the fee', () => {
+    const items = onchainBtcItems([
+      tx('self', { type: 'send', amount: 155, protocolData: { fee: 155, received: 49845, sent: 50000 } }),
+    ], 'mutinynet', new Set());
+    expect(items[0]).toMatchObject({ type: 'receive', rawSats: 49845, fee: 155 });
+  });
+
   it('skips Lightning rows and txids another source lists', () => {
     const items = onchainBtcItems([
       tx('dup'),

@@ -41,6 +41,23 @@ export function summarizeBitcoinBalances(
   return { total, available, unavailable: Math.max(0, total - available), test };
 }
 
+/**
+ * What Home shows as the balance. Mainnet sats stay the headline whenever any
+ * are held. When every connected account is on a test network, the headline is
+ * those test sats: they have no fiat value, but hiding them as 0 makes a funded
+ * test wallet look empty.
+ */
+export function headlineBitcoin(summary: { total: number; available: number; test: number }): {
+  sats: number;
+  available: number;
+  testOnly: boolean;
+} {
+  if (summary.total === 0 && summary.test > 0) {
+    return { sats: summary.test, available: summary.test, testOnly: true };
+  }
+  return { sats: summary.total, available: summary.available, testOnly: false };
+}
+
 export interface BtcBalanceState {
   vanilla: { settled: number; future: number; spendable: number };
   colored: { settled: number; future: number; spendable: number };
@@ -90,9 +107,11 @@ export function bitcoinByNetwork(
   }
   // A plain Lightning wallet beside RGB on this phone.
   if (balances.LN) out.lightning = (out.lightning ?? 0) + nonNegative(balances.LN.total);
-  if (balances.SPARK) out.spark = nonNegative(balances.SPARK.total);
-  if (balances.ARKADE) out.arkade = nonNegative(balances.ARKADE.total);
-  if (balances.BARK) out.bark = nonNegative(balances.BARK.total);
+  // Confirmed is what can be spent. Total includes incoming and boarding funds
+  // that Home already lists apart, so the asset detail must not add them twice.
+  if (balances.SPARK) out.spark = nonNegative(balances.SPARK.confirmed);
+  if (balances.ARKADE) out.arkade = nonNegative(balances.ARKADE.confirmed);
+  if (balances.BARK) out.bark = nonNegative(balances.BARK.confirmed);
   return out;
 }
 

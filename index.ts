@@ -10,6 +10,26 @@ import { EventSourcePolyfill } from 'event-source-polyfill';
   }
 };
 
+// Arkade's indexer uses FetchEventSource, which constructs EventTarget. Hermes
+// does not provide it, and the missing constructor is logged on every subscribe.
+if (typeof (global as any).EventTarget === 'undefined') {
+  (global as any).EventTarget = class EventTarget {
+    private listeners = new Map<string, Set<(event: any) => void>>();
+    addEventListener(type: string, listener: (event: any) => void) {
+      const set = this.listeners.get(type) ?? new Set();
+      set.add(listener);
+      this.listeners.set(type, set);
+    }
+    removeEventListener(type: string, listener: (event: any) => void) {
+      this.listeners.get(type)?.delete(listener);
+    }
+    dispatchEvent(event: { type: string }) {
+      this.listeners.get(event.type)?.forEach(listener => listener(event));
+      return true;
+    }
+  };
+}
+
 // Make Buffer available globally
 if (typeof global !== 'undefined') {
   global.Buffer = Buffer;

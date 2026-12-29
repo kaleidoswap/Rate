@@ -31,7 +31,7 @@ import * as SecureStore from 'expo-secure-store'
 import { NwcRgbAdapter, NWC_CONNECTION_KEY } from '../nwc/NwcRgbAdapter'
 import type { ProtocolType } from '@kaleidoswap/wallet-engine'
 import { buildArkadeStorage } from './arkadeStorage'
-import { getDefaultArkadeServerUrl, resolveSparkNetwork } from './networkConfig'
+import { getDefaultArkadeEsploraUrl, getDefaultArkadeServerUrl, resolveSparkNetwork } from './networkConfig'
 import { BARK_ENABLED, buildBarkConfig, isBarkNativeAvailable } from './bark'
 import { connectBarkToKaleidoPay, disconnectBarkFromKaleidoPay } from '../kaleidoPay/bark'
 import { setPayOptions, type PayOptions } from '../kaleidoPay/payOptions'
@@ -185,7 +185,7 @@ export async function initializeWdkProtocols(
               // signet.arkade.sh is deprecated and silently fails to board/receive
               // (matches rate-extension's ARKADE_SERVER_URLS.signet).
               arkServerUrl: parsed.arkServerUrl || getDefaultArkadeServerUrl(arkadeNetwork),
-              esploraUrl: parsed.esploraUrl,
+              esploraUrl: parsed.esploraUrl || getDefaultArkadeEsploraUrl(arkadeNetwork),
               ...arkadeLifecycleConfig(arkadeNetwork, parsed.arkServerUrl || getDefaultArkadeServerUrl(arkadeNetwork), parsed),
               ...(arkadeStorage ? { storage: arkadeStorage } : {}),
             },

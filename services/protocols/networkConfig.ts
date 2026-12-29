@@ -47,6 +47,16 @@ export function getDefaultArkadeServerUrl(network: ProtocolNetwork): string {
   return network === 'mainnet' ? 'https://arkade.computer' : 'https://mutinynet.arkade.sh';
 }
 
+/**
+ * Esplora base URL Arkade uses for boarding UTXOs. The SDK default
+ * mempool.mutinynet.arkade.sh failed from the app while the payment was already
+ * confirmed on Mutinynet, so boarding never settled. mutinynet.com is the
+ * explorer this wallet already uses for the same chain.
+ */
+export function getDefaultArkadeEsploraUrl(network: ProtocolNetwork): string {
+  return network === 'mainnet' ? 'https://mempool.arkade.sh/api' : 'https://mutinynet.com/api';
+}
+
 export function isSupportedSparkNetwork(network?: string | null): network is SparkProtocolNetwork {
   return network === 'mainnet' || network === SPARK_TEST_NETWORK;
 }
