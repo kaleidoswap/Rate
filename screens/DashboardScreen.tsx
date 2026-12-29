@@ -1189,9 +1189,6 @@ export default function DashboardScreen({ navigation }: Props) {
             setSelectedChannel(channel as unknown as Channel);
             setChannelModalVisible(true);
           }}
-          onOpenChannel={() => lspOn
-            ? navigation.getParent()?.navigate('LSP')
-            : Alert.alert('Lightning channels', 'Turn on Lightning channels in Settings → Labs to open one.')}
         />}
         </View>
         )}

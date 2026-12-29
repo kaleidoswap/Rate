@@ -11,6 +11,7 @@ import { toEngineProtocol } from '../utils/protocol-bridge'
 // screens/SettingsScreen.tsx
 import React, { useCallback, useState, useEffect, useMemo } from 'react';
 import { View, ScrollView, StyleSheet, Switch, Alert, Text, TouchableOpacity, BackHandler, Keyboard, Platform, Clipboard } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { useFocusEffect } from '@react-navigation/native';
@@ -42,6 +43,7 @@ import { OptionSheet, type SheetOption } from '../components/OptionSheet';
 import { readAppUpdateInfo } from '../services/updateInfo';
 import { formatDenominatedAmount, useBitcoinPriceIn } from '../utils/bitcoinUnits';
 import { loadBtcBalance, setActiveWallet } from '../store/slices/walletSlice';
+import { resetSwap } from '../store/slices/swapSlice';
 import { Button, Input, MainHeader } from '../components';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { protocolColor } from '../theme';
@@ -77,9 +79,9 @@ const RGB_VIA_NWC = process.env.EXPO_PUBLIC_RGB_VIA_NWC !== '0';
 const LABS_TERMS = 'labs experimental features beta arkade prismo assistant contacts chat places map nwc wallet connections rgb node lightning channels';
 const BACKUP_TERMS = 'security backup rgb data restore view recovery phrase seed words mnemonic';
 const ACCOUNT_TERMS = 'accounts wallet protocols network spark arkade rgb bark servers mutinynet signet regtest testnet mainnet';
-const WALLET_TOOL_TERMS = 'advanced wallet tools open lightning channel liquidity';
 const ABOUT_TERMS = 'about informazioni version build update ota channel runtime bundle embedded';
 const APP_LOCK_TERMS = 'app lock biometric face id touch fingerprint pin passcode auto-lock autolock timeout';
+const SEED_BACKUP_KEY = (walletId: number) => `rate:seed-backed-up:${walletId}`;
 const AUTO_LOCK_MINUTES = [0, 1, 5, 15, 30, 60];
 const autoLockLabel = (m: number) => m === 0 ? 'Immediately' : m === 60 ? 'After 1 hour' : `After ${m} minute${m === 1 ? '' : 's'}`;
 
@@ -191,14 +193,13 @@ export default function SettingsScreen({ navigation }: Props) {
   );
   const [settingsQuery, setSettingsQuery] = useState('');
   const [accountsExpanded, setAccountsExpanded] = useState(false);
-  type SettingsPage = 'preferences' | 'security' | 'connections' | 'advanced' | 'labs';
+  type SettingsPage = 'preferences' | 'security' | 'connections' | 'labs';
   const [accountView, setAccount] = useState<SettingsAccount | 'rgb-backup' | null>(null);
   const account = accountView === 'rgb-backup' ? 'RGB' : accountView;
   const [page, setPage] = useState<SettingsPage | null>(null);
-  const titles: Record<SettingsPage, string> = { preferences: 'Preferences', security: 'Security & backup', connections: 'Connections', advanced: 'Advanced', labs: 'Labs' };
+  const titles: Record<SettingsPage, string> = { preferences: 'Preferences', security: 'Security & backup', connections: 'Connections', labs: 'Labs' };
   const sections = [
     { page: 'connections', terms: 'nostr profile relays keys identity' },
-    ...(!RGB_VIA_NWC ? [{ page: 'advanced', terms: 'direct node connectivity url' }] : []),
     { page: 'connections', terms: 'prismo kaleidomind ai assistant mind personalize voice memory budget model' },
     { page: 'connections', terms: 'wallet connection lightning nwc rgb node' },
     { page: 'connections', terms: 'connected apps webrgb nostr nwc qr' },
@@ -206,10 +207,8 @@ export default function SettingsScreen({ navigation }: Props) {
     { page: 'security', terms: APP_LOCK_TERMS },
     { page: 'security', terms: BACKUP_TERMS },
     { page: 'preferences', terms: 'preferences bitcoin balance unit sats satoshis btc denomination sound sounds payment currency fiat notifications language lingua italiano english espanol francais deutsch portugues crash reports bugs privacy' },
-    { page: 'preferences', terms: 'display detail mode lite advanced simple view interface' },
     { page: null, terms: ACCOUNT_TERMS },
-    ...(feature.lsp ? [{ page: 'advanced', terms: WALLET_TOOL_TERMS }] : []),
-    { page: 'security', terms: 'danger remove delete wallet' },
+    { page: 'security', terms: 'danger remove delete disconnect wallet' },
     { page: 'labs', terms: LABS_TERMS },
     { page: null, terms: ABOUT_TERMS },
   ];
@@ -254,6 +253,18 @@ export default function SettingsScreen({ navigation }: Props) {
   const [revealedMnemonic, setRevealedMnemonic] = useState<string | null>(null);
   const [showRevealModal, setShowRevealModal] = useState(false);
 
+  const [seedBackedUp, setSeedBackedUp] = useState(false);
+
+  useEffect(() => {
+    const walletId = (activeWallet as any)?.id;
+    if (walletId == null) { setSeedBackedUp(false); return; }
+    let active = true;
+    AsyncStorage.getItem(SEED_BACKUP_KEY(walletId))
+      .then((val) => { if (active) setSeedBackedUp(val === '1'); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [activeWallet]);
+
   const handleRecoverMnemonic = async () => {
     const walletId = (activeWallet as any)?.id;
     if (!walletId) {
@@ -274,6 +285,8 @@ export default function SettingsScreen({ navigation }: Props) {
       }
       setRevealedMnemonic(mnemonic);
       setShowRevealModal(true);
+      setSeedBackedUp(true);
+      void AsyncStorage.setItem(SEED_BACKUP_KEY(walletId), '1').catch(() => {});
     } catch (e: any) {
       Alert.alert('Security required', e?.message || 'Could not authenticate this device.');
     }
@@ -628,10 +641,6 @@ export default function SettingsScreen({ navigation }: Props) {
   const currencyOptions: SheetOption[] = ['USD', 'EUR', 'GBP', 'CHF', 'CAD', 'JPY'].map((c) => ({ id: c, label: c }));
   const autoLockMinutes = settings.autoLockTimeout ?? 5;
   const autoLockOptions: SheetOption[] = AUTO_LOCK_MINUTES.map((m) => ({ id: String(m), label: autoLockLabel(m), badge: m === 5 ? 'Default' : undefined }));
-  const displayModeOptions: SheetOption[] = [
-    { id: 'lite', label: 'Simple', description: 'Balances and payments, without networks and technical options' },
-    { id: 'advanced', label: 'Advanced', description: 'Shows networks, routes, channels and wallet tools' },
-  ];
 
   // soundEnabled may be undefined in state persisted before this setting existed.
   const soundOn = settings.soundEnabled ?? true;
@@ -641,42 +650,76 @@ export default function SettingsScreen({ navigation }: Props) {
     if (value) feedback.success();
   };
 
-  const handleRemoveWallet = () => {
+  const confirmAndDeleteWallet = () => {
     Alert.alert(
-      'Remove wallet from this device?',
-      'Your wallet and its settings are deleted from this device. Your funds can only be recovered with your recovery phrase, so make sure it is written down.\n\nThis cannot be undone.',
+      'Disconnect and delete wallet?',
+      'Your wallet, keys and settings will be permanently erased from this device and you will return to onboarding. Your funds can only be recovered with your recovery phrase.\n\nThis cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Remove Wallet',
+          text: 'Delete Wallet',
           style: 'destructive',
           onPress: async () => {
             try {
               // The device owner confirms it (biometrics or passcode) where the device can ask.
               const security = SecurityService.getInstance();
               if (await security.isDeviceAuthAvailable()
-                && !(await security.authenticateForReveal('Authenticate to remove this wallet'))) return;
+                && !(await security.authenticateForReveal('Authenticate to delete this wallet'))) return;
               await require('../services/agentWallet/lifecycle').closeAgentWallet().catch(() => {});
               const { protocolManager } = require('../services/protocols');
               await protocolManager.disconnectAll();
               const DBService = require('../services/DatabaseService').default;
               const db = DBService.getInstance();
+              const allWallets = typeof db.getAllWallets === 'function' ? await db.getAllWallets() : [];
               const aw = await db.getActiveWallet();
-              if (aw?.id) await db.deleteWallet(aw.id);
+              const idsToDelete = new Set<number>([
+                ...allWallets.map((w: any) => w?.id).filter((id: any): id is number => typeof id === 'number'),
+                ...(typeof aw?.id === 'number' ? [aw.id] : []),
+              ]);
+              for (const id of idsToDelete) {
+                await db.deleteWallet(id);
+                await AsyncStorage.removeItem(SEED_BACKUP_KEY(id)).catch(() => {});
+              }
               await Promise.all([
                 ...(nostrState.nwcConnections ?? []).map((connection) => removeNwcCredential(connection.id)),
                 SecureStore.deleteItemAsync(WALLET_SERVICE_NWC_URI_KEY),
               ]);
               dispatch(clearNwcConnections());
+              dispatch(resetSwap());
               dispatch(setActiveWallet(null as any));
-              navigation.reset({ index: 0, routes: [{ name: 'InitialLoad' as any }] });
+              navigation.reset({ index: 0, routes: [{ name: 'WalletSetup' as any }] });
             } catch (err: any) {
-              Alert.alert('Error', err.message || 'Failed to remove wallet');
+              Alert.alert('Error', err.message || 'Failed to delete wallet');
             }
           },
         },
       ]
     );
+  };
+
+  const handleRemoveWallet = async () => {
+    const walletId = (activeWallet as any)?.id;
+    let backedUp = seedBackedUp;
+    if (!backedUp && walletId != null) {
+      try {
+        backedUp = (await AsyncStorage.getItem(SEED_BACKUP_KEY(walletId))) === '1';
+      } catch {
+        backedUp = false;
+      }
+    }
+    if (!backedUp) {
+      Alert.alert(
+        'Back up your wallet first',
+        'You have not backed up your recovery phrase yet. If you delete this wallet without backing it up, you will permanently lose access to your funds.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Back up now', onPress: () => { void handleRecoverMnemonic(); } },
+          { text: 'Delete without backup', style: 'destructive', onPress: confirmAndDeleteWallet },
+        ]
+      );
+      return;
+    }
+    confirmAndDeleteWallet();
   };
 
   const openRgbNode = () => {
@@ -700,7 +743,6 @@ export default function SettingsScreen({ navigation }: Props) {
     ? <RgbNodeIcon size={size} /> : <NetworkIcon network={proto} size={size} color={accountColors[proto]} />;
 
   const canGoBack = !!(account || page || (typeof navigation.canGoBack === 'function' ? navigation.canGoBack() : true));
-  const isAdvancedMode = disclosureLevel !== 'lite';
 
   return (
     <View style={styles.container}>
@@ -719,55 +761,6 @@ export default function SettingsScreen({ navigation }: Props) {
           rightIcon={settingsQuery ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSettingsQuery('')} style={styles.clearSearch}><Ionicons name="close-circle" size={20} color={theme.colors.text.tertiary} /></TouchableOpacity> : undefined}
         />}
 
-        {atHome && isAdvancedMode && visibleAccounts.length > 0 && (
-          <>
-            <SectionLabel>Accounts</SectionLabel>
-            <View style={styles.quickAccountGrid}>
-              {visibleAccounts.map(proto => {
-                const connected = protocolStatus[proto];
-                const connecting = protocolConnecting[proto] ?? false;
-                const error = protocolErrors[proto];
-                const network = proto === 'BARK' ? protoNetworks.bark ?? currentBarkHost()?.network : protoNetworks[PROTOCOL_TO_NETWORK_TYPE[proto]] ?? PROTOCOL_DEFAULT_NETWORK[PROTOCOL_TO_NETWORK_TYPE[proto]];
-                const networkLabel = proto === 'RGB' ? rgbNetwork()
-                  : network ? (proto === 'BARK' && network === 'signet' ? 'Signet' : NETWORK_LABEL[network as ProtocolNetwork] ?? network) : null;
-                const failed = !!error && !error.startsWith('skipped');
-                const status = connecting ? 'Connecting...' : connected ? 'Connected'
-                  : proto === 'RGB' ? (failed ? 'Error' : RGB_STATUS.notConnected)
-                  : accountEnabled[proto] === false ? 'Off' : failed ? 'Error' : 'Offline';
-                const name = ACCOUNT_NAMES[proto];
-                const dotColor = failed ? theme.colors.error[500] : connected ? theme.colors.success[500] : theme.colors.gray[400];
-                return (
-                  <TouchableOpacity
-                    key={proto}
-                    activeOpacity={0.75}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('{account} account settings').replace('{account}', name)}
-                    accessibilityHint={`${t(status)}${networkLabel ? ` · ${networkLabel}` : ''}`}
-                    onPress={() => { Keyboard.dismiss(); setAccount(proto); }}
-                    style={styles.quickAccountPill}
-                  >
-                    <View style={styles.quickAccountHeader}>
-                      <View style={[styles.accountIcon, { backgroundColor: accountColors[proto] + '1A' }]}>
-                        {accountIcon(proto, 15)}
-                      </View>
-                      <Text style={styles.quickAccountName} numberOfLines={1}>{name}</Text>
-                      <View style={[styles.quickAccountDot, { backgroundColor: dotColor }]} />
-                    </View>
-                    <View style={styles.quickAccountFooter}>
-                      <View style={[styles.quickAccountNetBadge, { backgroundColor: accountColors[proto] + '18' }]}>
-                        <Text style={[styles.quickAccountNetText, { color: accountColors[proto] }]} numberOfLines={1}>
-                          {networkLabel ?? t(status)}
-                        </Text>
-                      </View>
-                      <Ionicons name="chevron-forward" size={14} color={theme.colors.text.tertiary} />
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </>
-        )}
-
         {atHome && <>
           <Group>
             <Row first icon="flash-outline" iconColor={theme.colors.networks.lightning} label="Lightning address"
@@ -776,31 +769,10 @@ export default function SettingsScreen({ navigation }: Props) {
             <Row icon="options-outline" label="Preferences" onPress={() => openPage('preferences')} />
             <Row icon="shield-checkmark-outline" label="Security & backup" onPress={() => openPage('security')} />
             <Row icon="link-outline" label="Connections" onPress={() => openPage('connections')} />
-            <Row
-              icon="layers-outline"
-              iconColor={theme.colors.primary[500]}
-              label="Advanced mode"
-              description={
-                isAdvancedMode
-                  ? 'Layer filters, network badges and manual route controls are on'
-                  : 'Show layer filters, network badges and manual route controls'
-              }
-              right={
-                <Switch
-                  accessibilityLabel="Advanced mode"
-                  value={isAdvancedMode}
-                  onValueChange={(on) => {
-                    feedback.select();
-                    dispatch(setDisclosureLevel(on ? 'advanced' : 'lite'));
-                  }}
-                  trackColor={{ true: theme.colors.primary[500], false: theme.colors.gray[300] }}
-                />
-              }
-            />
           </Group>
         </>}
 
-        {(!atHome || !isAdvancedMode) && showSection(ACCOUNT_TERMS) && <View style={styles.accountsPanel}>
+        {showSection(ACCOUNT_TERMS) && <View style={styles.accountsPanel}>
           {query ? <Text accessibilityRole="header" style={styles.accountSearchHeading}>{t('Accounts & networks')}</Text> : (
             <TouchableOpacity accessible accessibilityRole="button" accessibilityLabel={t('Accounts & networks')}
               accessibilityHint={visibleAccounts.map(proto => ACCOUNT_NAMES[proto]).join(', ')}
@@ -851,7 +823,6 @@ export default function SettingsScreen({ navigation }: Props) {
           <Group>
             {feature.map && <Row icon="map-outline" label="Places to pay" description="Nearby businesses accepting bitcoin" onPress={() => navigation.navigate('Map')} />}
             <Row icon="flask-outline" label="Labs" description="Experimental features you can turn on" onPress={() => openPage('labs')} />
-            {(__DEV__ || !RGB_VIA_NWC || feature.lsp) && <Row icon="construct-outline" label="Advanced" onPress={() => openPage('advanced')} />}
             <Row icon="information-circle-outline" label="About" description={updateSummary} value={`v${expoVersion ?? '—'}`}
               accessibilityHint="Long-press to copy update details" onLongPress={copyUpdateDetails} onPress={showAbout} />
 
@@ -1127,21 +1098,6 @@ export default function SettingsScreen({ navigation }: Props) {
           onSave={patch => { if (account === 'ARKADE') changeProtocolNetwork(account, (protoNetworks.arkade ?? 'signet') as ProtocolNetwork, patch); }}
         />}
 
-        {feature.lsp && showSection(WALLET_TOOL_TERMS) && <>
-          <SectionLabel>Wallet tools</SectionLabel>
-          <Group><Row first icon="git-branch-outline" label="Open a Lightning channel" description="Add inbound or outbound liquidity" onPress={() => navigation.navigate('LSP')} /></Group>
-        </>}
-
-        {/* Remove from this device */}
-        {page === 'advanced' && !account && __DEV__ && <>
-          <SectionLabel>Developer previews</SectionLabel>
-          <Group>
-            {__DEV__ && <Row icon="receipt-outline" label="Activity & Receive review" description="Search, periods and incoming payment states" onPress={() => navigation.navigate('WalletFlowsReview')} />}
-            {__DEV__ && <Row icon="flask-outline" label="Wallet review" description="Backup, balance and payment examples" onPress={() => navigation.navigate('WalletReview')} />}
-            {__DEV__ && <Row icon="color-palette-outline" label="Component preview" description="Review shared mobile components" onPress={() => navigation.navigate('DesignSystem')} />}
-          </Group>
-        </>}
-
         {showSection(LABS_TERMS) && <>
         <SectionLabel>Labs</SectionLabel>
         <Group>
@@ -1166,17 +1122,17 @@ export default function SettingsScreen({ navigation }: Props) {
         {CHANNEL === 'dev' && <Text style={styles.pageDescription}>{t('Development build: every feature starts on.')}</Text>}
         </>}
 
-        {showSection('danger remove delete wallet') && <>
-        <SectionLabel tone="danger">Remove from this device</SectionLabel>
+        {showSection('danger remove delete disconnect wallet') && <>
+        <SectionLabel tone="danger">Disconnect wallet</SectionLabel>
         <Group>
-          <TouchableOpacity activeOpacity={0.7} onPress={handleRemoveWallet}>
+          <TouchableOpacity activeOpacity={0.7} onPress={() => { void handleRemoveWallet(); }}>
             <View style={styles.row}>
               <View style={[styles.rowIcon, { backgroundColor: theme.colors.error[500] + '1A' }]}>
                 <Ionicons name="trash-outline" size={18} color={theme.colors.error[500]} />
               </View>
               <View style={styles.rowText}>
                 <Text style={[styles.rowLabel, { color: theme.colors.error[500] }]}>Remove Wallet</Text>
-                <Text style={styles.rowDescription}>Requires your backup to restore later</Text>
+                <Text style={styles.rowDescription}>Erases this wallet from your device and returns to onboarding</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={theme.colors.error[500]} />
             </View>
@@ -1213,14 +1169,6 @@ export default function SettingsScreen({ navigation }: Props) {
         options={autoLockOptions}
         selectedId={String(autoLockMinutes)}
         onSelect={(id) => dispatch(setAutoLockTimeout(Number(id)))}
-        onClose={() => setActiveSheet(null)}
-      />
-      <OptionSheet
-        visible={activeSheet === 'display'}
-        title="Display detail"
-        options={displayModeOptions}
-        selectedId={disclosureLevel}
-        onSelect={(id) => dispatch(setDisclosureLevel(id as any))}
         onClose={() => setActiveSheet(null)}
       />
       <OptionSheet

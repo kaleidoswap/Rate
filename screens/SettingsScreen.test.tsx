@@ -266,10 +266,10 @@ test('security explains both recovery requirements and opens RGB backup manageme
   expect(screen.getByLabelText('RGB data backup')).toBeTruthy();
 });
 
-test('exposes a single Advanced mode toggle on Settings home without duplicating it in Preferences', async () => {
+test('removes Advanced mode and Display detail from Settings home and Preferences', async () => {
   const screen = render(<SettingsScreen navigation={navigation} />);
   await act(async () => {});
-  expect(screen.getByLabelText('Advanced mode')).toBeTruthy();
+  expect(screen.queryByLabelText('Advanced mode')).toBeNull();
   expect(screen.queryByLabelText('Display detail')).toBeNull();
   expect(screen.queryByLabelText('Component preview')).toBeNull();
   fireEvent.press(screen.getByLabelText('Preferences'));
@@ -287,7 +287,7 @@ test('offers one persisted language preference for the app and Prismo', async ()
   expect(screen.queryByText('Language: Italiano')).toBeNull();
 });
 
-test('advanced tools and the map remain accessible without crowding everyday connections', async () => {
+test('the map remains accessible while Advanced and Open a Lightning channel are removed', async () => {
   const screen = render(<SettingsScreen navigation={navigation} />);
   await act(async () => {});
   fireEvent.press(screen.getByLabelText('Places to pay'));
@@ -296,9 +296,25 @@ test('advanced tools and the map remain accessible without crowding everyday con
   expect(screen.queryByLabelText('Spark account settings')).toBeNull();
   fireEvent.press(screen.getByLabelText('Back'));
   expect(screen.getByLabelText('Accounts & networks').props.accessibilityState?.expanded).toBe(false);
-  fireEvent.press(screen.getByLabelText('Advanced'));
-  fireEvent.press(screen.getByLabelText('Open a Lightning channel'));
-  expect(navigation.navigate).toHaveBeenCalledWith('LSP');
+  expect(screen.queryByLabelText('Advanced')).toBeNull();
+  expect(screen.queryByLabelText('Advanced mode')).toBeNull();
+  expect(screen.queryByLabelText('Open a Lightning channel')).toBeNull();
+});
+
+test('Remove Wallet prompts to back up first when no backup is recorded yet', async () => {
+  const { Alert } = require('react-native');
+  const screen = render(<SettingsScreen navigation={navigation} />);
+  await act(async () => {});
+  fireEvent.press(screen.getByLabelText('Security & backup'));
+  await act(async () => { fireEvent.press(screen.getByText('Remove Wallet')); });
+  expect(Alert.alert).toHaveBeenCalledWith(
+    'Back up your wallet first',
+    expect.stringContaining('not backed up your recovery phrase'),
+    expect.arrayContaining([
+      expect.objectContaining({ text: 'Back up now' }),
+      expect.objectContaining({ text: 'Delete without backup' }),
+    ]),
+  );
 });
 
 test('About shows the running bundle and copies the full update details', async () => {

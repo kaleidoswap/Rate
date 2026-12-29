@@ -1,5 +1,6 @@
 // screens/WalletSetupScreen.tsx
 import React, { useState, useRef, useCallback, useEffect } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View,
   Text,
@@ -336,6 +337,9 @@ export default function WalletSetupScreen({ navigation }: Props) {
         const wallet = resultAction.payload;
         if (wallet) {
           setCreatedWalletId(wallet.id || null);
+          if (wallet.id != null && backupConfirmed) {
+            void AsyncStorage.setItem(`rate:seed-backed-up:${wallet.id}`, '1').catch(() => {});
+          }
           dispatch(setInitialized(true));
           dispatch(setUnlocked(true));
 
