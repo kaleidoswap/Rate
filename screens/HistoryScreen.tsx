@@ -7,12 +7,15 @@ import {
     View,
     Text,
     StyleSheet,
+    ScrollView,
     SectionList,
     TouchableOpacity,
     RefreshControl,
     StatusBar,
     ActivityIndicator,
 } from 'react-native';
+import { PressableScale } from '../components/PressableScale';
+import { feedback } from '../utils/feedback';
 import { useAppSelector } from '../store/hooks';
 import { usePolicy } from '../hooks/usePolicy';
 import { Ionicons } from '@expo/vector-icons';
@@ -52,6 +55,13 @@ import { formatSatoshisToUSD } from '../utils/bitcoinUnits';
 import { ActivityDetailSheet } from '../components/ActivityDetailSheet';
 import { AgentWalletStore, type AgentLedgerEntry } from '../services/agentWallet/store';
 import { agentActivityItems } from '../services/agentWallet/activity';
+
+const QUICK_FILTERS: { key: ActivityTab; label: string }[] = [
+    { key: 'all', label: 'All' },
+    { key: 'receive', label: 'Received' },
+    { key: 'send', label: 'Sent' },
+    { key: 'swap', label: 'Swaps' },
+];
 
 const FILTERS: { key: ActivityTab; label: string }[] = [
     { key: 'all', label: 'All' },
@@ -341,6 +351,35 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                     <FilterButton activeCount={activeFilters.length} onPress={() => setFiltersVisible(true)} />
                 </View>
             )}
+            {!demo && !filtersVisible && (
+                <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.quickFilterRow}
+                    style={styles.quickFilterWrap}
+                >
+                    {QUICK_FILTERS.map(opt => {
+                        const active = filter === opt.key;
+                        return (
+                            <PressableScale
+                                key={opt.key}
+                                scaleTo={0.95}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: active }}
+                                onPress={() => {
+                                    feedback.select();
+                                    setFilter(opt.key);
+                                }}
+                                style={[styles.quickPill, active && styles.quickPillActive]}
+                            >
+                                <Text style={[styles.quickPillText, active && styles.quickPillTextActive]}>
+                                    {opt.label}
+                                </Text>
+                            </PressableScale>
+                        );
+                    })}
+                </ScrollView>
+            )}
             <ActiveFilterBar filters={activeFilters} onClearAll={resetFilters} />
             <Sheet visible={filtersVisible} onClose={() => setFiltersVisible(false)} title="Filter activity"
                 footer={<View style={styles.sheetFooter}>
@@ -494,11 +533,40 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: theme.colors.surface.primary,
-        borderRadius: theme.borderRadius.lg,
-        padding: theme.spacing[3],
+        borderRadius: theme.borderRadius['2xl'],
+        padding: theme.spacing[3.5],
         marginBottom: theme.spacing[2],
-        borderWidth: 1,
+        borderWidth: StyleSheet.hairlineWidth,
         borderColor: theme.colors.border.light,
+    },
+    quickFilterWrap: {
+        flexGrow: 0,
+    },
+    quickFilterRow: {
+        paddingHorizontal: theme.spacing[4],
+        paddingTop: theme.spacing[2],
+        paddingBottom: theme.spacing[1.5],
+        gap: theme.spacing[2],
+    },
+    quickPill: {
+        paddingHorizontal: theme.spacing[3.5],
+        paddingVertical: theme.spacing[1.5],
+        borderRadius: theme.borderRadius.full,
+        backgroundColor: theme.colors.surface.primary,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: theme.colors.border.light,
+    },
+    quickPillActive: {
+        backgroundColor: theme.colors.text.primary,
+        borderColor: theme.colors.text.primary,
+    },
+    quickPillText: {
+        fontSize: theme.typography.fontSize.xs,
+        fontWeight: '600',
+        color: theme.colors.text.secondary,
+    },
+    quickPillTextActive: {
+        color: theme.colors.text.inverse,
     },
     iconWrap: {
         width: 44,

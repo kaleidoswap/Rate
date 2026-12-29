@@ -1,13 +1,75 @@
 import React from 'react';
-import { Alert, Animated } from 'react-native';
+import { Alert } from 'react-native';
 import { act, fireEvent, render, type RenderResult } from '@testing-library/react-native';
 import * as Reanimated from 'react-native-reanimated';
-import { HoldToConfirm } from './HoldToConfirm';
+import { Gesture } from 'react-native-gesture-handler';
+import { HoldToConfirm, SlideToConfirm } from './HoldToConfirm';
 
 jest.mock('../utils/feedback', () => ({ feedback: { tap: jest.fn() } }));
+jest.mock('../utils/haptics', () => ({
+  haptic: { light: jest.fn(() => Promise.resolve()), medium: jest.fn(() => Promise.resolve()) },
+}));
 
 const label = 'Pay 1,010 sats';
-const alternative = 'Confirm without holding';
+
+type PanHandlers = {
+  enabled: boolean;
+  onStart?: () => void;
+  onUpdate?: (e: { translationX: number }) => void;
+  onEnd?: () => void;
+  onFinalize?: () => void;
+};
+
+let latestPan: PanHandlers = { enabled: true };
+
+function installPanSpy() {
+  jest.spyOn(Gesture, 'Pan').mockImplementation(() => {
+    const handlers: PanHandlers = { enabled: true };
+    latestPan = handlers;
+    const chain = {
+      enabled(v: boolean) {
+        handlers.enabled = v;
+        return chain;
+      },
+      activeOffsetX() {
+        return chain;
+      },
+      failOffsetY() {
+        return chain;
+      },
+      onStart(cb: () => void) {
+        handlers.onStart = cb;
+        return chain;
+      },
+      onUpdate(cb: (e: { translationX: number }) => void) {
+        handlers.onUpdate = cb;
+        return chain;
+      },
+      onEnd(cb: () => void) {
+        handlers.onEnd = cb;
+        return chain;
+      },
+      onFinalize(cb: () => void) {
+        handlers.onFinalize = cb;
+        return chain;
+      },
+    };
+    return chain as unknown as ReturnType<typeof Gesture.Pan>;
+  });
+}
+
+function measureTrack(ui: RenderResult, width = 300) {
+  fireEvent(ui.getByLabelText(label), 'layout', { nativeEvent: { layout: { width, height: 58 } } });
+}
+
+function swipe(distance: number) {
+  if (!latestPan.enabled) return;
+  latestPan.onStart?.();
+  latestPan.onUpdate?.({ translationX: distance });
+  latestPan.onEnd?.();
+  latestPan.onFinalize?.();
+}
+
 const activate = (element: ReturnType<RenderResult['getByLabelText']>) => {
   fireEvent(element, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
 };
@@ -16,112 +78,153 @@ function alertAction(text: string) {
   return jest.mocked(Alert.alert).mock.lastCall?.[2]?.find(button => button.text === text)?.onPress;
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  installPanSpy();
+});
 afterEach(() => jest.restoreAllMocks());
 
-test('a tap or early release cannot confirm a payment', () => {
+test('a tap or short swipe cannot confirm a payment', () => {
   const onConfirm = jest.fn();
-  const ui = render(<HoldToConfirm label={label} onConfirm={onConfirm} />);
+  const ui = render(<SlideToConfirm label={label} onConfirm={onConfirm} />);
+  measureTrack(ui, 300);
   const control = ui.getByLabelText(label);
-  expect(ui.getByText('Hold to pay 1,010 sats')).toBeTruthy();
+  expect(ui.getByText('Slide to pay 1,010 sats')).toBeTruthy();
   fireEvent.press(control);
-  fireEvent(control, 'pressIn');
-  fireEvent(control, 'pressOut');
-  fireEvent(control, 'longPress');
+  // maxTravel = 300 - 8 - 50 = 242; 50% < 78% threshold
+  act(() => {
+    swipe(120);
+  });
   expect(Alert.alert).not.toHaveBeenCalled();
   expect(onConfirm).not.toHaveBeenCalled();
 });
 
-test('holding confirms once and blocks both paths while the payment is running', async () => {
+test('sliding past the threshold confirms once and blocks re-entry while running', async () => {
   let resolvePayment: () => void = () => {};
   const onConfirm = jest.fn(() => new Promise<void>(resolve => { resolvePayment = resolve; }));
   const ui = render(<HoldToConfirm label={label} onConfirm={onConfirm} />);
+  measureTrack(ui, 300);
   const control = ui.getByLabelText(label);
-  fireEvent(control, 'pressIn');
-  expect(Animated.timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 1200, useNativeDriver: true }));
-  fireEvent(control, 'longPress');
-  fireEvent(control, 'longPress');
-  fireEvent(control, 'pressOut');
+
+  act(() => {
+    swipe(242);
+  });
+  act(() => {
+    swipe(242);
+  });
   activate(control);
-  fireEvent.press(ui.getByText(alternative));
+
   expect(onConfirm).toHaveBeenCalledTimes(1);
   expect(Alert.alert).not.toHaveBeenCalled();
   expect(ui.getByText('Processing…')).toBeTruthy();
+
   await act(async () => resolvePayment());
   expect(ui.queryByText('Processing…')).toBeNull();
 });
 
-test('the alternate path asks explicitly for confirmation and handles cancellation', async () => {
+test('assistive activation asks explicitly for confirmation and handles cancellation', async () => {
   const onConfirm = jest.fn();
-  const ui = render(<HoldToConfirm label={label} onConfirm={onConfirm} />);
+  const ui = render(<SlideToConfirm label={label} onConfirm={onConfirm} />);
   fireEvent(ui.getByLabelText(label), 'accessibilityTap');
   activate(ui.getByLabelText(label));
-  expect(Alert.alert).toHaveBeenCalledWith('Confirm transaction', label, expect.any(Array), expect.any(Object));
+  expect(Alert.alert).toHaveBeenCalledWith(
+    'Confirm transaction',
+    label,
+    expect.any(Array),
+    expect.any(Object),
+  );
   expect(Alert.alert).toHaveBeenCalledTimes(1);
   expect(onConfirm).not.toHaveBeenCalled();
+
   const cancelledConfirm = alertAction('Confirm');
   alertAction('Cancel')?.();
   cancelledConfirm?.();
   expect(onConfirm).not.toHaveBeenCalled();
-  fireEvent.press(ui.getByText(alternative));
+
+  activate(ui.getByLabelText(label));
   const confirm = alertAction('Confirm');
-  await act(async () => { confirm?.(); confirm?.(); });
+  await act(async () => {
+    confirm?.();
+    confirm?.();
+  });
   expect(onConfirm).toHaveBeenCalledTimes(1);
 });
 
-test('a new quote invalidates an in-progress hold and an old dialog', async () => {
+test('a new quote invalidates an in-progress slide and an old dialog', async () => {
   const onConfirm = jest.fn();
-  const ui = render(<HoldToConfirm label={label} confirmationKey="quote-1" onConfirm={onConfirm} />);
+  const ui = render(<SlideToConfirm label={label} confirmationKey="quote-1" onConfirm={onConfirm} />);
+  measureTrack(ui, 300);
   const control = ui.getByLabelText(label);
-  fireEvent(control, 'pressIn');
-  ui.rerender(<HoldToConfirm label={label} confirmationKey="quote-2" onConfirm={onConfirm} />);
-  fireEvent(control, 'longPress');
+
+  // Start dragging on quote-1, then quote updates before release.
+  act(() => {
+    latestPan.onStart?.();
+    latestPan.onUpdate?.({ translationX: 242 });
+  });
+  const stalePanEnd = latestPan.onEnd;
+  ui.rerender(<SlideToConfirm label={label} confirmationKey="quote-2" onConfirm={onConfirm} />);
+  act(() => {
+    stalePanEnd?.();
+  });
   expect(onConfirm).not.toHaveBeenCalled();
+
+  // Stale alert dialog from quote-2 is invalidated on quote-3.
   activate(control);
   const staleConfirm = alertAction('Confirm');
   expect(staleConfirm).toBeDefined();
-  ui.rerender(<HoldToConfirm label={label} confirmationKey="quote-3" onConfirm={onConfirm} />);
+  ui.rerender(<SlideToConfirm label={label} confirmationKey="quote-3" onConfirm={onConfirm} />);
   staleConfirm?.();
   expect(onConfirm).not.toHaveBeenCalled();
-  await act(async () => { fireEvent(control, 'pressIn'); fireEvent(control, 'longPress'); });
+
+  // Fresh slide on quote-3 succeeds.
+  measureTrack(ui, 300);
+  await act(async () => {
+    swipe(242);
+  });
   expect(onConfirm).toHaveBeenCalledTimes(1);
 });
 
 test('loading disables confirmation and invalidates a previously opened dialog', () => {
   const onConfirm = jest.fn();
-  const ui = render(<HoldToConfirm label={label} onConfirm={onConfirm} />);
+  const ui = render(<SlideToConfirm label={label} onConfirm={onConfirm} />);
+  measureTrack(ui, 300);
   activate(ui.getByLabelText(label));
   const staleConfirm = alertAction('Confirm');
-  ui.rerender(<HoldToConfirm label={label} onConfirm={onConfirm} loading />);
+  ui.rerender(<SlideToConfirm label={label} onConfirm={onConfirm} loading />);
   staleConfirm?.();
   const control = ui.getByLabelText(label);
   activate(control);
-  fireEvent(control, 'pressIn');
-  fireEvent(control, 'longPress');
+  act(() => {
+    swipe(242);
+  });
   expect(Alert.alert).toHaveBeenCalledTimes(1);
   expect(onConfirm).not.toHaveBeenCalled();
   expect(control.props.accessibilityState).toMatchObject({ disabled: true, busy: true });
 });
 
-test('Reduce Motion keeps the hold safeguard without animating progress', async () => {
+test('Reduce Motion keeps the slide safeguard functional without spring animations', async () => {
   jest.spyOn(Reanimated, 'useReducedMotion').mockReturnValue(true);
   const onConfirm = jest.fn();
-  const ui = render(<HoldToConfirm label={label} onConfirm={onConfirm} />);
-  const control = ui.getByLabelText(label);
-  fireEvent(control, 'pressIn');
-  expect(Animated.timing).not.toHaveBeenCalled();
-  expect(onConfirm).not.toHaveBeenCalled();
-  await act(async () => fireEvent(control, 'longPress'));
+  const ui = render(<SlideToConfirm label={label} onConfirm={onConfirm} />);
+  measureTrack(ui, 300);
+  await act(async () => {
+    swipe(242);
+  });
   expect(onConfirm).toHaveBeenCalledTimes(1);
 });
 
 test('an unexpected payment rejection requires a status check and prevents a repeat', async () => {
-  const onConfirm = jest.fn(async () => { throw new Error('Connection dropped'); });
-  const ui = render(<HoldToConfirm label={label} onConfirm={onConfirm} />);
-  const control = ui.getByLabelText(label);
-  await act(async () => { fireEvent(control, 'pressIn'); fireEvent(control, 'longPress'); });
-  expect(ui.getByLabelText('Check Activity before trying again.').props.accessibilityState.disabled).toBe(true);
-  fireEvent.press(ui.getByText(alternative));
+  const onConfirm = jest.fn(async () => {
+    throw new Error('Connection dropped');
+  });
+  const ui = render(<SlideToConfirm label={label} onConfirm={onConfirm} />);
+  measureTrack(ui, 300);
+  await act(async () => {
+    swipe(242);
+  });
+  const locked = ui.getByLabelText('Check Activity before trying again.');
+  expect(locked.props.accessibilityState.disabled).toBe(true);
+  activate(locked);
   expect(Alert.alert).not.toHaveBeenCalled();
   expect(onConfirm).toHaveBeenCalledTimes(1);
 });

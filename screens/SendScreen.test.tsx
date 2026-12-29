@@ -68,8 +68,9 @@ async function reviewed(navigation = nav()) {
 }
 const pay = (screen: any, label: string) => {
   const control = screen.getByLabelText(label);
-  fireEvent(control, 'pressIn');
-  fireEvent(control, 'longPress');
+  fireEvent(control, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+  const confirmButton = jest.mocked(require('react-native').Alert.alert).mock.lastCall?.[2]?.find((b: any) => b.text === 'Confirm');
+  confirmButton?.onPress?.();
 };
 beforeEach(() => { mockState = baseState(); (require('react-native') as any).KeyboardAvoidingView = 'KeyboardAvoidingView'; jest.clearAllMocks(); (require('../services/kaleidoPay').checkPaymentStatus as jest.Mock).mockReset(); });
 
@@ -79,7 +80,7 @@ test('one flow: decode, compare ways to pay, and pay only the reviewed total', a
   const screen = await reviewed();
   expect(previewInput).toHaveBeenCalledWith('lnbc1', 1000, 'test-uuid', { asset: undefined });
   expect(executePaymentOffer).not.toHaveBeenCalled();
-  expect(screen.getByText('Hold to pay 1010 sats')).toBeTruthy();
+  expect(screen.getByText('Slide to pay 1010 sats')).toBeTruthy();
   // Pay from: all accounts visible inline, the cheapest picked.
   expect(screen.getByLabelText(/^Pay from Spark\. Total 1010 sats/).props.accessibilityState.checked).toBe(true);
   expect(screen.getByLabelText(/^Pay from Bark/).props.accessibilityState.checked).toBe(false);
@@ -388,7 +389,7 @@ test('Lite leaves Bark out unless it holds funds', async () => {
   mockState = { ...baseState(), settings: { bitcoinUnit: 'sats', disclosureLevel: 'lite' } };
   let screen = await reviewed();
   expect(screen.queryByLabelText(/^Pay from Bark/)).toBeNull();
-  expect(screen.getByText('Hold to pay 1010 sats')).toBeTruthy();
+  expect(screen.getByText('Slide to pay 1010 sats')).toBeTruthy();
   screen.unmount();
   mockState = { ...mockState, wallet: { activeWallet: { id: 1 }, btcBalance: { byProtocol: { BARK: { confirmed: 5000, unconfirmed: 2000, total: 7000 } } } } };
   screen = await reviewed();

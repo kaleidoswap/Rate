@@ -121,6 +121,7 @@ jest.mock('react-native-reanimated', () => {
     withSequence: (...animations: unknown[]) => animations[animations.length - 1],
     withRepeat: (animation: unknown) => animation,
     interpolate: (_value: number, _input: unknown[], output: unknown[]) => output[0],
+    Extrapolation: { CLAMP: 'clamp', EXTEND: 'extend', IDENTITY: 'identity' },
     cancelAnimation: () => {},
     runOnJS: <T,>(fn: T): T => fn,
     useReducedMotion: () => false,

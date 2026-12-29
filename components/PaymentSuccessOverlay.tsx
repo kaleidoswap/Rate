@@ -1,6 +1,15 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, ScrollView, Share, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
+import { motion } from '../theme';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { useAppLanguage } from '../localization/useAppLanguage';
 import { translate } from '../localization/language';
@@ -29,33 +38,58 @@ interface Props {
 }
 
 /**
- * The one celebratory overlay: a payment or deposit lands, the check marks
- * the moment, the amount stands big in the middle, the details follow. Used
- * by both Receive (a deposit arrives) and Send (the payment completes).
+ * Celebratory receipt overlay: animates in with a calm spring settle, animates
+ * out cleanly before unmounting, and arranges secondary actions side-by-side
+ * above the primary Done CTA.
  */
-export default function PaymentSuccessOverlay({ visible, title, amountLabel, subtitle, rows = [], onDone, doneLabel, secondary, visual }: Props) {
+export default function PaymentSuccessOverlay({
+  visible,
+  title,
+  amountLabel,
+  subtitle,
+  rows = [],
+  onDone,
+  doneLabel,
+  secondary,
+  visual,
+}: Props) {
   const theme = useAppTheme();
+  const reduceMotion = useReducedMotion();
   const { language, t: translateFn } = useAppLanguage();
   const t = translateFn ?? ((text: string) => translate(language, text));
-  const fade = useRef(new Animated.Value(0)).current;
-  const checkScale = useRef(new Animated.Value(0.6)).current;
+
+  const [mounted, setMounted] = useState(visible);
+  const fade = useSharedValue(visible ? 1 : 0);
+  const cardScale = useSharedValue(visible ? 1 : 0.94);
+  const checkScale = useSharedValue(visible ? 1 : 0.6);
 
   useEffect(() => {
     if (visible) {
-      checkScale.setValue(0.6);
-      const animation = Animated.parallel([
-        Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: true }),
-        Animated.spring(checkScale, { toValue: 1, friction: 6, tension: 120, useNativeDriver: true }),
-      ]);
-      animation?.start?.();
-      return () => animation?.stop?.();
+      setMounted(true);
+      fade.value = reduceMotion ? 1 : withTiming(1, { duration: motion.duration.base });
+      cardScale.value = reduceMotion ? 1 : withSpring(1, motion.spring);
+      checkScale.value = 0.6;
+      checkScale.value = reduceMotion ? 1 : withSpring(1, motion.springSnappy);
+    } else if (mounted) {
+      fade.value = withTiming(0, { duration: motion.duration.fast }, finished => {
+        if (finished) runOnJS(setMounted)(false);
+      });
+      if (!reduceMotion) {
+        cardScale.value = withTiming(0.95, { duration: motion.duration.fast });
+      }
     }
-    const animation = Animated.timing(fade, { toValue: 0, duration: 180, useNativeDriver: true });
-    animation?.start?.();
-    return () => animation?.stop?.();
-  }, [visible, fade, checkScale]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
 
-  if (!visible) return null;
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: fade.value }));
+  const cardAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: cardScale.value }],
+  }));
+  const checkAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: checkScale.value }],
+  }));
+
+  if (!mounted) return null;
 
   const canShareReceipt = Boolean(amountLabel || rows.length > 0);
   const handleShareReceipt = () => {
@@ -64,38 +98,176 @@ export default function PaymentSuccessOverlay({ visible, title, amountLabel, sub
       title,
       amountLabel,
       subtitle,
-      ...rows.map((r) => `${r.label}: ${r.value}`),
+      ...rows.map(r => `${r.label}: ${r.value}`),
     ].filter(Boolean);
     void Share.share({ message: lines.join('\n') }).catch(() => {});
   };
 
-  const row = (label: string, value: string) => <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing[4] }}>
-    <Text style={{ flex: 1, color: theme.colors.text.secondary }}>{label}</Text>
-    <Text selectable style={{ flex: 2, textAlign: 'right', color: theme.colors.text.primary, fontWeight: '600' }}>{value}</Text>
-  </View>;
+  const row = (label: string, value: string) => (
+    <View key={label} style={styles.row}>
+      <Text style={[styles.rowLabel, { color: theme.colors.text.secondary }]}>{label}</Text>
+      <Text selectable style={[styles.rowValue, { color: theme.colors.text.primary }]}>
+        {value}
+      </Text>
+    </View>
+  );
 
-  return <Animated.View accessibilityViewIsModal style={{ position: 'absolute', inset: 0, zIndex: 2000, backgroundColor: theme.colors.background.backdrop, justifyContent: 'center', padding: theme.spacing[5], opacity: fade }}>
-    <ScrollView bounces={false} style={{ flexGrow: 0, maxHeight: '95%', borderRadius: theme.borderRadius.xl, backgroundColor: theme.colors.surface.primary }} contentContainerStyle={{ padding: theme.spacing[6], gap: theme.spacing[5] }}>
-      <View style={{ alignItems: 'center', gap: theme.spacing[3] }}>
-        {visual ? (
-          <FlowVisual kind={visual} state="done" size={120} />
-        ) : (
-          <Animated.View style={{ width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.success[500], transform: [{ scale: checkScale }] }}>
-            <Ionicons name="checkmark" size={32} color={theme.colors.text.inverse} />
-          </Animated.View>
-        )}
-        <Text accessibilityRole="header" style={{ color: theme.colors.text.primary, fontSize: theme.typography.fontSize.xl, fontWeight: '600' }}>{title}</Text>
-        {!!amountLabel && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.text.primary, fontSize: theme.typography.fontSize['3xl'], fontWeight: '700', textAlign: 'center' }}>{amountLabel}</Text>}
-        {!!subtitle && <Text style={{ color: theme.colors.text.secondary, textAlign: 'center' }}>{subtitle}</Text>}
-      </View>
-      {rows.length > 0 && <View style={{ padding: theme.spacing[4], gap: theme.spacing[3], borderRadius: theme.borderRadius.lg, backgroundColor: theme.colors.background.primary }}>
-        {rows.map(r => row(r.label, r.value))}
-      </View>}
-      <View style={{ gap: theme.spacing[2] }}>
-        <Button title={doneLabel ?? t('Done')} fullWidth onPress={onDone} />
-        {!!secondary && <Button title={secondary.label} variant="ghost" fullWidth onPress={secondary.onPress} />}
-        {canShareReceipt && <Button title={t('Share receipt')} variant="ghost" fullWidth onPress={handleShareReceipt} />}
-      </View>
-    </ScrollView>
-  </Animated.View>;
+  return (
+    <Animated.View
+      accessibilityViewIsModal
+      style={[
+        styles.backdrop,
+        { backgroundColor: theme.colors.background.backdrop, padding: theme.spacing[5] },
+        backdropStyle,
+      ]}
+    >
+      <Animated.View
+        style={[
+          styles.cardWrap,
+          {
+            borderRadius: theme.borderRadius['2xl'],
+            backgroundColor: theme.colors.surface.primary,
+            borderColor: theme.colors.border.light,
+          },
+          cardAnimStyle,
+        ]}
+      >
+        <ScrollView
+          bounces={false}
+          style={styles.scroll}
+          contentContainerStyle={{ padding: theme.spacing[6], gap: theme.spacing[5] }}
+        >
+          <View style={{ alignItems: 'center', gap: theme.spacing[3] }}>
+            {visual ? (
+              <FlowVisual kind={visual} state="done" size={116} />
+            ) : (
+              <Animated.View
+                style={[
+                  styles.checkBadge,
+                  { backgroundColor: theme.colors.success[500] },
+                  checkAnimStyle,
+                ]}
+              >
+                <Ionicons name="checkmark" size={32} color={theme.colors.text.inverse} />
+              </Animated.View>
+            )}
+            <Text
+              accessibilityRole="header"
+              style={{
+                color: theme.colors.text.primary,
+                fontSize: theme.typography.fontSize.xl,
+                fontWeight: '700',
+              }}
+            >
+              {title}
+            </Text>
+            {!!amountLabel && (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={{
+                  color: theme.colors.text.primary,
+                  fontSize: theme.typography.fontSize['3xl'],
+                  fontWeight: '700',
+                  textAlign: 'center',
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {amountLabel}
+              </Text>
+            )}
+            {!!subtitle && (
+              <Text style={{ color: theme.colors.text.secondary, textAlign: 'center' }}>
+                {subtitle}
+              </Text>
+            )}
+          </View>
+
+          {rows.length > 0 && (
+            <View
+              style={{
+                padding: theme.spacing[4],
+                gap: theme.spacing[3],
+                borderRadius: theme.borderRadius.xl,
+                backgroundColor: theme.colors.surface.secondary,
+                borderWidth: 1,
+                borderColor: theme.colors.border.light,
+              }}
+            >
+              {rows.map(r => row(r.label, r.value))}
+            </View>
+          )}
+
+          <View style={{ gap: theme.spacing[2.5] }}>
+            {(secondary || canShareReceipt) && (
+              <View style={styles.secondaryRow}>
+                {canShareReceipt && (
+                  <Button
+                    title={t('Share receipt')}
+                    variant="secondary"
+                    size="sm"
+                    style={styles.flex}
+                    onPress={handleShareReceipt}
+                  />
+                )}
+                {!!secondary && (
+                  <Button
+                    title={secondary.label}
+                    variant="secondary"
+                    size="sm"
+                    style={styles.flex}
+                    onPress={secondary.onPress}
+                  />
+                )}
+              </View>
+            )}
+            <Button title={doneLabel ?? t('Done')} fullWidth onPress={onDone} />
+          </View>
+        </ScrollView>
+      </Animated.View>
+    </Animated.View>
+  );
 }
+
+const styles = StyleSheet.create({
+  backdrop: {
+    position: 'absolute',
+    inset: 0,
+    zIndex: 2000,
+    justifyContent: 'center',
+  },
+  cardWrap: {
+    maxHeight: '92%',
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  scroll: {
+    flexGrow: 0,
+  },
+  checkBadge: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  rowLabel: {
+    flex: 1,
+  },
+  rowValue: {
+    flex: 2,
+    textAlign: 'right',
+    fontWeight: '600',
+  },
+  secondaryRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  flex: {
+    flex: 1,
+  },
+});

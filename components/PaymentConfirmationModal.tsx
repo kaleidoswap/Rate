@@ -3,7 +3,7 @@ import { prismoText } from '../localization/prismo';
 //
 // The one confirm sheet for money-moving actions, used by the assistant chat,
 // the voice overlay (inline, inside its own modal) and the Nostr chat.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -11,14 +11,14 @@ import {
   TouchableOpacity,
   Pressable,
   Modal,
-  Animated,
-  ActivityIndicator,
   TextInput,
   ScrollView,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '../theme';
+import { useAppTheme } from '../theme/ThemeProvider';
 import { CopyButton } from './CopyButton';
+import { SlideToConfirm } from './HoldToConfirm';
 import { PaymentSummary, isPaymentCostRow } from './payments/PaymentSummary';
 import { haptic } from '../utils/haptics';
 import SecurityService from '../services/SecurityService';
@@ -47,9 +47,9 @@ interface Props {
   onCancel: () => void;
   /** The approved action is running. */
   loading?: boolean;
-  /** Shown instead of the hold button while the sheet checks something (e.g. a re-quote). */
+  /** Shown instead of the slide button while the sheet checks something (e.g. a re-quote). */
   busyLabel?: string | null;
-  /** Ask for biometrics/PIN after the hold. */
+  /** Ask for biometrics/PIN after the slide. */
   requireAuth?: boolean;
   priceUsd?: number;
   /** Render without a native Modal (when already inside one). */
@@ -60,7 +60,16 @@ export const HOLD_TO_CONFIRM_MS = 1200;
 
 export function readbackFromPaymentDetails(d: PaymentDetails): ConfirmReadback {
   const rows = [
-    { label: d.type === 'lightning_address' ? 'Lightning address' : d.type === 'nostr_contact' ? 'Nostr contact' : 'Lightning invoice', value: d.lightningAddress || d.recipient, copyable: true },
+    {
+      label:
+        d.type === 'lightning_address'
+          ? 'Lightning address'
+          : d.type === 'nostr_contact'
+            ? 'Nostr contact'
+            : 'Lightning invoice',
+      value: d.lightningAddress || d.recipient,
+      copyable: true,
+    },
     ...(d.description ? [{ label: 'Note', value: d.description }] : []),
   ];
   return {
@@ -75,9 +84,18 @@ export function readbackFromPaymentDetails(d: PaymentDetails): ConfirmReadback {
   };
 }
 
-const middleTruncate = (s: string, keep = 14) => (s.length > keep * 2 + 3 ? `${s.slice(0, keep)}…${s.slice(-keep)}` : s);
+const middleTruncate = (s: string, keep = 14) =>
+  s.length > keep * 2 + 3 ? `${s.slice(0, keep)}…${s.slice(-keep)}` : s;
 
-function Countdown({ expiresAt }: { expiresAt: number }) {
+function Countdown({
+  expiresAt,
+  styles,
+  theme,
+}: {
+  expiresAt: number;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof useAppTheme>;
+}) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -86,50 +104,17 @@ function Countdown({ expiresAt }: { expiresAt: number }) {
   const left = secondsLeft(expiresAt, now) ?? 0;
   return (
     <View style={styles.countdown} accessibilityLiveRegion="polite">
-      <Ionicons name="time-outline" size={14} color={left > 10 ? theme.colors.text.secondary : theme.colors.warning[500]} />
+      <Ionicons
+        name="time-outline"
+        size={14}
+        color={left > 10 ? theme.colors.text.secondary : theme.colors.warning[500]}
+      />
       <Text style={[styles.countdownText, left <= 10 && { color: theme.colors.warning[500] }]}>
-        {left > 0 ? `Quote expires in ${left} s` : 'Quote expired: approving fetches a fresh price first'}
+        {left > 0
+          ? `Quote expires in ${left} s`
+          : 'Quote expired: approving fetches a fresh price first'}
       </Text>
     </View>
-  );
-}
-
-function HoldButton({ label, onComplete, disabled }: { label: string; onComplete: () => void; disabled?: boolean }) {
-  const progress = useRef(new Animated.Value(0)).current;
-  const anim = useRef<Animated.CompositeAnimation | null>(null);
-  const start = () => {
-    if (disabled) return;
-    void haptic.light().catch(() => {});
-    anim.current = Animated.timing(progress, { toValue: 1, duration: HOLD_TO_CONFIRM_MS, useNativeDriver: false });
-    anim.current.start(({ finished }) => {
-      if (finished) {
-        void haptic.heavy().catch(() => {});
-        progress.setValue(0);
-        onComplete();
-      }
-    });
-  };
-  const cancel = () => {
-    anim.current?.stop();
-    Animated.timing(progress, { toValue: 0, duration: 150, useNativeDriver: false }).start();
-  };
-  const width = progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
-  return (
-    <Pressable
-      onPressIn={start}
-      onPressOut={cancel}
-      disabled={disabled}
-      style={[styles.holdButton, disabled && styles.buttonDisabled]}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}. Hold to confirm`}
-      accessibilityActions={[{ name: 'activate' }]}
-      onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate' && !disabled) onComplete(); }}
-      testID="hold-to-confirm"
-    >
-      <Animated.View style={[styles.holdFill, { width }]} />
-      <Ionicons name="finger-print" size={18} color="white" />
-      <Text style={styles.confirmText}>{prismoText('Hold to')} {prismoText(label).toLowerCase()}</Text>
-    </Pressable>
   );
 }
 
@@ -148,6 +133,8 @@ function SheetBody({
   requireAuth?: boolean;
   priceUsd?: number;
 }) {
+  const theme = useAppTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [askPin, setAskPin] = useState(false);
   const [pin, setPin] = useState('');
@@ -168,7 +155,7 @@ function SheetBody({
       const res = await authorizeSpend(`Approve: ${readback.title.toLowerCase()}`);
       if (res === 'approved') onConfirm();
       else if (res === 'pin') setAskPin(true);
-      else setAuthError('Not approved. Hold again to retry.');
+      else setAuthError('Not approved. Slide again to retry.');
     } finally {
       setAuthorizing(false);
     }
@@ -195,26 +182,46 @@ function SheetBody({
       : undefined;
   const busy = loading || !!busyLabel || authorizing;
   const isPayment = readback.kind === 'payment';
-  const detailRows = isPayment ? readback.rows.filter(r => !isPaymentCostRow(r) && !(r.label === 'Contact' && r.value === readback.recipientName)) : readback.rows;
+  const detailRows = isPayment
+    ? readback.rows.filter(
+        r => !isPaymentCostRow(r) && !(r.label === 'Contact' && r.value === readback.recipientName),
+      )
+    : readback.rows;
+
+  const confirmationKey = `${readback.kind}:${readback.title}:${readback.amount ?? ''}:${readback.expiresAt ?? ''}`;
 
   return (
     <View style={styles.modal}>
       <View style={styles.handleBar} />
       <View style={styles.headerContent}>
         <View style={styles.titleRow}>
-          <Ionicons name={readback.kind === 'swap' ? 'swap-horizontal' : 'shield-checkmark'} size={20} color={theme.colors.primary[500]} />
+          <Ionicons
+            name={readback.kind === 'swap' ? 'swap-horizontal' : 'shield-checkmark'}
+            size={20}
+            color={theme.colors.primary[500]}
+          />
           <Text style={styles.title}>{prismoText(readback.title)}</Text>
         </View>
-        {!isPayment && <>
-          {!!readback.amount && <Text style={styles.amount} testID="confirm-amount">{readback.amount}</Text>}
-          {!!fiat && <Text style={styles.amountUsd}>{fiat}</Text>}
-          {!!readback.recipientName && <Text style={styles.recipient}>{prismoText('to')} {readback.recipientName}</Text>}
-        </>}
+        {!isPayment && (
+          <>
+            {!!readback.amount && (
+              <Text style={styles.amount} testID="confirm-amount">
+                {readback.amount}
+              </Text>
+            )}
+            {!!fiat && <Text style={styles.amountUsd}>{fiat}</Text>}
+            {!!readback.recipientName && (
+              <Text style={styles.recipient}>
+                {prismoText('to')} {readback.recipientName}
+              </Text>
+            )}
+          </>
+        )}
       </View>
       {isPayment && <PaymentSummary readback={readback} fiat={fiat} />}
 
       <ScrollView style={styles.rows} contentContainerStyle={{ gap: theme.spacing[2] }}>
-        {detailRows.map((r) => {
+        {detailRows.map(r => {
           const open = !!expanded[r.label];
           return (
             <View key={r.label} style={styles.detailRow}>
@@ -222,8 +229,15 @@ function SheetBody({
               <View style={styles.detailValueWrap}>
                 {r.copyable ? (
                   <>
-                    <Pressable onPress={() => setExpanded((e) => ({ ...e, [r.label]: !open }))} accessibilityRole="button" accessibilityLabel={open ? `Collapse ${r.label}` : `Show full ${r.label}`} style={{ flex: 1 }}>
-                      <Text style={[styles.detailValue, styles.mono]} selectable>{open ? r.value : middleTruncate(r.value)}</Text>
+                    <Pressable
+                      onPress={() => setExpanded(e => ({ ...e, [r.label]: !open }))}
+                      accessibilityRole="button"
+                      accessibilityLabel={open ? `Collapse ${r.label}` : `Show full ${r.label}`}
+                      style={{ flex: 1 }}
+                    >
+                      <Text style={[styles.detailValue, styles.mono]} selectable>
+                        {open ? r.value : middleTruncate(r.value)}
+                      </Text>
                     </Pressable>
                     <CopyButton value={r.value} size={16} />
                   </>
@@ -236,19 +250,24 @@ function SheetBody({
         })}
       </ScrollView>
 
-      {readback.expiresAt != null && <Countdown expiresAt={readback.expiresAt} />}
+      {readback.expiresAt != null && (
+        <Countdown expiresAt={readback.expiresAt} styles={styles} theme={theme} />
+      )}
 
       {!!readback.warning && (
         <View style={[styles.notice, styles.warning]}>
           <Ionicons name="warning-outline" size={16} color={theme.colors.warning[500]} />
-          <Text style={[styles.noticeText, { color: theme.colors.warning[500] }]}>{readback.warning}</Text>
+          <Text style={[styles.noticeText, { color: theme.colors.warning[500] }]}>
+            {readback.warning}
+          </Text>
         </View>
       )}
 
       <View style={styles.footnote}>
         <Ionicons name="information-circle" size={16} color={theme.colors.primary[500]} />
         <Text style={styles.noticeText}>
-          {prismoText('This cannot be undone. Check the details.')} {requireAuth ? prismoText('You will also confirm with biometrics or your PIN.') : ''}
+          {prismoText('This cannot be undone. Check the details.')}{' '}
+          {requireAuth ? prismoText('You will also confirm with biometrics or your PIN.') : ''}
         </Text>
       </View>
 
@@ -266,7 +285,11 @@ function SheetBody({
             onSubmitEditing={submitPin}
             accessibilityLabel="Wallet PIN"
           />
-          <TouchableOpacity style={styles.pinSubmit} onPress={submitPin} disabled={!pin || authorizing}>
+          <TouchableOpacity
+            style={styles.pinSubmit}
+            onPress={submitPin}
+            disabled={!pin || authorizing}
+          >
             <Text style={styles.confirmText}>OK</Text>
           </TouchableOpacity>
         </View>
@@ -274,17 +297,24 @@ function SheetBody({
       {!!authError && <Text style={styles.authError}>{prismoText(authError)}</Text>}
 
       <View style={styles.actions}>
-        <TouchableOpacity style={styles.cancelButton} onPress={onCancel} disabled={loading} accessibilityRole="button">
+        <SlideToConfirm
+          testID={busy ? undefined : 'hold-to-confirm'}
+          label={prismoText(readback.cta)}
+          loading={busy}
+          busyLabel={loading ? prismoText('Processing…') : prismoText(busyLabel || 'Checking…')}
+          disabled={askPin}
+          confirmationKey={confirmationKey}
+          directAccessibilityConfirm
+          onConfirm={approve}
+        />
+        <TouchableOpacity
+          style={styles.cancelButton}
+          onPress={onCancel}
+          disabled={loading}
+          accessibilityRole="button"
+        >
           <Text style={styles.cancelText}>{prismoText('Cancel')}</Text>
         </TouchableOpacity>
-        {busy ? (
-          <View style={[styles.holdButton, styles.buttonDisabled]} accessibilityLiveRegion="polite">
-            <ActivityIndicator size="small" color="white" />
-            <Text style={styles.confirmText}>{loading ? prismoText('Processing…') : prismoText(busyLabel || 'Checking…')}</Text>
-          </View>
-        ) : (
-          <HoldButton label={readback.cta} onComplete={approve} disabled={askPin} />
-        )}
       </View>
     </View>
   );
@@ -302,6 +332,8 @@ export default function PaymentConfirmationModal({
   priceUsd,
   inline,
 }: Props) {
+  const theme = useAppTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const r = readback ?? (paymentDetails ? readbackFromPaymentDetails(paymentDetails) : null);
   useEffect(() => {
     if (visible) void haptic.warning().catch(() => {});
@@ -322,125 +354,159 @@ export default function PaymentConfirmationModal({
   if (inline) {
     return (
       <View style={[StyleSheet.absoluteFill, styles.overlay]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={loading ? undefined : onCancel} accessibilityLabel="Dismiss" />
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={loading ? undefined : onCancel}
+          accessibilityLabel="Dismiss"
+        />
         {body}
       </View>
     );
   }
   return (
     <Modal visible transparent animationType="slide" onRequestClose={loading ? () => {} : onCancel}>
-      <View style={styles.overlay}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={loading ? undefined : onCancel} accessibilityLabel="Dismiss" />
-        {body}
-      </View>
+      <GestureHandlerRootView style={styles.fill}>
+        <View style={styles.overlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={loading ? undefined : onCancel}
+            accessibilityLabel="Dismiss"
+          />
+          {body}
+        </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: theme.colors.background.backdrop,
-  },
-  modal: {
-    backgroundColor: theme.colors.surface.primary,
-    borderTopLeftRadius: theme.borderRadius.xl,
-    borderTopRightRadius: theme.borderRadius.xl,
-    paddingHorizontal: theme.spacing[4],
-    paddingTop: theme.spacing[3],
-    paddingBottom: 36,
-    maxHeight: '90%',
-  },
-  handleBar: {
-    width: 40,
-    height: 4,
-    backgroundColor: theme.colors.gray[300],
-    borderRadius: 2,
-    alignSelf: 'center',
-    marginBottom: theme.spacing[3],
-  },
-  headerContent: { alignItems: 'center', marginBottom: theme.spacing[3] },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  footnote: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
-  iconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.surface.secondary,
-    marginBottom: theme.spacing[2],
-  },
-  title: { fontSize: theme.typography.fontSize.lg, fontWeight: '700', color: theme.colors.text.primary },
-  amount: {
-    fontSize: theme.typography.fontSize['3xl'],
-    fontWeight: theme.typography.fontWeight.bold,
-    color: theme.colors.text.primary,
-    marginTop: theme.spacing[2],
-    fontVariant: ['tabular-nums'],
-  },
-  amountUsd: { fontSize: theme.typography.fontSize.sm, color: theme.colors.text.secondary, marginTop: theme.spacing[1] },
-  recipient: { fontSize: theme.typography.fontSize.base, color: theme.colors.text.primary, marginTop: theme.spacing[1], fontWeight: '600' },
-  rows: { flexGrow: 0, marginBottom: theme.spacing[3] },
-  detailRow: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing[3] },
-  detailLabel: { fontSize: theme.typography.fontSize.sm, color: theme.colors.text.secondary, width: 110 },
-  detailValueWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: theme.spacing[1] },
-  detailValue: { flex: 1, fontSize: theme.typography.fontSize.sm, color: theme.colors.text.primary, textAlign: 'right' },
-  mono: { fontFamily: 'Courier' },
-  countdown: { flexDirection: 'row', alignItems: 'center', gap: 6, justifyContent: 'center', marginBottom: theme.spacing[3] },
-  countdownText: { fontSize: theme.typography.fontSize.sm, color: theme.colors.text.secondary },
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing[2],
-    marginBottom: theme.spacing[3],
-    padding: theme.spacing[3],
-    backgroundColor: theme.colors.surface.secondary,
-    borderRadius: theme.borderRadius.md,
-  },
-  warning: { borderWidth: 1, borderColor: theme.colors.warning[500] },
-  noticeText: { fontSize: theme.typography.fontSize.xs, color: theme.colors.text.secondary, flex: 1 },
-  pinRow: { flexDirection: 'row', gap: theme.spacing[2], marginBottom: theme.spacing[3] },
-  pinInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: theme.colors.border.light,
-    borderRadius: theme.borderRadius.md,
-    paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[2],
-    color: theme.colors.text.primary,
-  },
-  pinSubmit: {
-    paddingHorizontal: theme.spacing[4],
-    justifyContent: 'center',
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.primary[500],
-  },
-  authError: { color: theme.colors.error[500], fontSize: theme.typography.fontSize.sm, textAlign: 'center', marginBottom: theme.spacing[2] },
-  actions: { flexDirection: 'row', gap: theme.spacing[3] },
-  cancelButton: {
-    flex: 1,
-    paddingVertical: theme.spacing[3],
-    minHeight: 48,
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.surface.secondary,
-    alignItems: 'center',
-  },
-  cancelText: { fontSize: theme.typography.fontSize.base, fontWeight: theme.typography.fontWeight.semibold, color: theme.colors.text.secondary },
-  holdButton: {
-    flex: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: theme.spacing[2],
-    paddingVertical: theme.spacing[3],
-    minHeight: 48,
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.primary[600],
-    overflow: 'hidden',
-  },
-  holdFill: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: theme.colors.primary[400] },
-  confirmText: { fontSize: theme.typography.fontSize.base, fontWeight: theme.typography.fontWeight.semibold, color: 'white' },
-  buttonDisabled: { opacity: 0.7 },
-});
+const createStyles = (theme: ReturnType<typeof useAppTheme>) =>
+  StyleSheet.create({
+    fill: { flex: 1 },
+    overlay: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: theme.colors.background.backdrop,
+    },
+    modal: {
+      backgroundColor: theme.colors.surface.primary,
+      borderTopLeftRadius: theme.borderRadius.xl,
+      borderTopRightRadius: theme.borderRadius.xl,
+      paddingHorizontal: theme.spacing[4],
+      paddingTop: theme.spacing[3],
+      paddingBottom: 36,
+      maxHeight: '90%',
+    },
+    handleBar: {
+      width: 40,
+      height: 4,
+      backgroundColor: theme.colors.border.medium,
+      borderRadius: 2,
+      alignSelf: 'center',
+      marginBottom: theme.spacing[3],
+    },
+    headerContent: { alignItems: 'center', marginBottom: theme.spacing[3] },
+    titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    footnote: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+    title: {
+      fontSize: theme.typography.fontSize.lg,
+      fontWeight: '700',
+      color: theme.colors.text.primary,
+    },
+    amount: {
+      fontSize: theme.typography.fontSize['3xl'],
+      fontWeight: theme.typography.fontWeight.bold,
+      color: theme.colors.text.primary,
+      marginTop: theme.spacing[2],
+      fontVariant: ['tabular-nums'],
+    },
+    amountUsd: {
+      fontSize: theme.typography.fontSize.sm,
+      color: theme.colors.text.secondary,
+      marginTop: theme.spacing[1],
+    },
+    recipient: {
+      fontSize: theme.typography.fontSize.base,
+      color: theme.colors.text.primary,
+      marginTop: theme.spacing[1],
+      fontWeight: '600',
+    },
+    rows: { flexGrow: 0, marginBottom: theme.spacing[3] },
+    detailRow: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing[3] },
+    detailLabel: {
+      fontSize: theme.typography.fontSize.sm,
+      color: theme.colors.text.secondary,
+      width: 110,
+    },
+    detailValueWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: theme.spacing[1] },
+    detailValue: {
+      flex: 1,
+      fontSize: theme.typography.fontSize.sm,
+      color: theme.colors.text.primary,
+      textAlign: 'right',
+    },
+    mono: { fontFamily: 'Courier' },
+    countdown: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      justifyContent: 'center',
+      marginBottom: theme.spacing[3],
+    },
+    countdownText: { fontSize: theme.typography.fontSize.sm, color: theme.colors.text.secondary },
+    notice: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.spacing[2],
+      marginBottom: theme.spacing[3],
+      padding: theme.spacing[3],
+      backgroundColor: theme.colors.surface.secondary,
+      borderRadius: theme.borderRadius.md,
+    },
+    warning: { borderWidth: 1, borderColor: theme.colors.warning[500] },
+    noticeText: {
+      fontSize: theme.typography.fontSize.xs,
+      color: theme.colors.text.secondary,
+      flex: 1,
+    },
+    pinRow: { flexDirection: 'row', gap: theme.spacing[2], marginBottom: theme.spacing[3] },
+    pinInput: {
+      flex: 1,
+      borderWidth: 1,
+      borderColor: theme.colors.border.light,
+      borderRadius: theme.borderRadius.md,
+      paddingHorizontal: theme.spacing[3],
+      paddingVertical: theme.spacing[2],
+      color: theme.colors.text.primary,
+    },
+    pinSubmit: {
+      paddingHorizontal: theme.spacing[4],
+      justifyContent: 'center',
+      borderRadius: theme.borderRadius.md,
+      backgroundColor: theme.colors.primary[500],
+    },
+    authError: {
+      color: theme.colors.error[500],
+      fontSize: theme.typography.fontSize.sm,
+      textAlign: 'center',
+      marginBottom: theme.spacing[2],
+    },
+    actions: { gap: theme.spacing[2] },
+    cancelButton: {
+      paddingVertical: theme.spacing[3],
+      minHeight: 46,
+      borderRadius: theme.borderRadius.full,
+      backgroundColor: theme.colors.surface.secondary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cancelText: {
+      fontSize: theme.typography.fontSize.base,
+      fontWeight: theme.typography.fontWeight.semibold,
+      color: theme.colors.text.secondary,
+    },
+    confirmText: {
+      fontSize: theme.typography.fontSize.base,
+      fontWeight: theme.typography.fontWeight.semibold,
+      color: theme.colors.text.inverse,
+    },
+  });

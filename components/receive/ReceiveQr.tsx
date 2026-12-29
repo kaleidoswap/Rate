@@ -43,7 +43,7 @@ export const ReceiveQr = React.memo(function ReceiveQr({ value, size, label = 'p
   return <>
     <Pressable disabled={!ready} onPress={() => { feedback.select(); setEnlarged(true); }}
       accessibilityRole="button" accessibilityLabel={`Enlarge ${label}`} accessibilityHint="Shows the code full screen for easier scanning"
-      style={{ alignSelf: 'center', backgroundColor: '#FFFFFF', padding: theme.spacing[4], borderRadius: theme.borderRadius.xl }}>
+      style={{ alignSelf: 'center', backgroundColor: '#FFFFFF', padding: theme.spacing[4], borderRadius: theme.borderRadius['2xl'], ...theme.shadows.md }}>
       {ready ? <QRCode value={code} size={size} color="#000000" backgroundColor="#FFFFFF" ecl="M" />
         : <View accessibilityLabel={`Preparing ${label}`} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator color={theme.colors.primary[500]} />

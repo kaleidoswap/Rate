@@ -66,22 +66,28 @@ export const FlowVisual: React.FC<FlowVisualProps> = ({
     }
 
     if (isDone) {
-      checkScale.value = 0.5;
-      checkScale.value = withSpring(1, { damping: 10, stiffness: 180 });
-      rotA.value = withRepeat(withTiming(360, { duration: 18000, easing: Easing.linear }), -1, false);
-      rotB.value = withRepeat(withTiming(0, { duration: 22000, easing: Easing.linear }), -1, false);
-      floatY.value = withRepeat(withTiming(-4, { duration: 2200, easing: Easing.inOut(Easing.ease) }), -1, true);
+      // Settle cleanly in the done state: no infinite spinning or floating loops.
+      cancelAnimation(rotA);
+      cancelAnimation(rotB);
+      cancelAnimation(rotC);
+      cancelAnimation(pulse);
+      cancelAnimation(floatY);
+      cancelAnimation(orbit);
+      cancelAnimation(travel);
+      floatY.value = withSpring(0, { damping: 18, stiffness: 240 });
       pulse.value = 0;
       travel.value = 0;
+      checkScale.value = 0.5;
+      checkScale.value = withSpring(1, { damping: 14, stiffness: 220 });
     } else {
       checkScale.value = 0;
-      rotA.value = withRepeat(withTiming(360, { duration: 4200, easing: Easing.linear }), -1, false);
-      rotB.value = withRepeat(withTiming(0, { duration: 5800, easing: Easing.linear }), -1, false);
-      rotC.value = withRepeat(withTiming(360, { duration: 9000, easing: Easing.linear }), -1, false);
-      pulse.value = withRepeat(withTiming(1, { duration: 2000, easing: Easing.out(Easing.cubic) }), -1, false);
-      floatY.value = withRepeat(withTiming(-5, { duration: 1500, easing: Easing.inOut(Easing.ease) }), -1, true);
-      orbit.value = withRepeat(withTiming(Math.PI * 2, { duration: 3000, easing: Easing.linear }), -1, false);
-      travel.value = withRepeat(withTiming(1, { duration: 1700, easing: Easing.inOut(Easing.ease) }), -1, false);
+      rotA.value = withRepeat(withTiming(360, { duration: 5400, easing: Easing.linear }), -1, false);
+      rotB.value = withRepeat(withTiming(0, { duration: 7200, easing: Easing.linear }), -1, false);
+      rotC.value = withRepeat(withTiming(360, { duration: 10500, easing: Easing.linear }), -1, false);
+      pulse.value = withRepeat(withTiming(1, { duration: 2200, easing: Easing.out(Easing.cubic) }), -1, false);
+      floatY.value = withRepeat(withTiming(-4, { duration: 1800, easing: Easing.inOut(Easing.ease) }), -1, true);
+      orbit.value = withRepeat(withTiming(Math.PI * 2, { duration: 3200, easing: Easing.linear }), -1, false);
+      travel.value = withRepeat(withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.ease) }), -1, false);
     }
 
     return () => {

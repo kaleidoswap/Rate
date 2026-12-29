@@ -24,17 +24,12 @@ export const createReceiveStyles = (theme: ThemeType) => StyleSheet.create({
 
   errorContainer: {
     backgroundColor: theme.colors.surface.primary,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing[8],
+    borderRadius: theme.borderRadius['2xl'],
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border.light,
+    padding: theme.spacing[6],
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-    shadowOpacity: 0.15,
-    shadowRadius: 6.27,
-    elevation: 10,
+    gap: theme.spacing[3],
   },
 
   errorText: {
@@ -74,12 +69,12 @@ export const createReceiveStyles = (theme: ThemeType) => StyleSheet.create({
     backgroundColor: theme.colors.primary[500],
     paddingHorizontal: theme.spacing[6],
     paddingVertical: theme.spacing[3],
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: theme.borderRadius.full,
   },
 
   retryButtonText: {
     fontSize: theme.typography.fontSize.sm,
-    fontWeight: '600',
+    fontWeight: '700',
     color: theme.colors.text.inverse,
   },
 
@@ -87,12 +82,12 @@ export const createReceiveStyles = (theme: ThemeType) => StyleSheet.create({
     backgroundColor: theme.colors.primary[500],
     paddingHorizontal: theme.spacing[8],
     paddingVertical: theme.spacing[3],
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: theme.borderRadius.full,
   },
 
   generateButtonText: {
     fontSize: theme.typography.fontSize.base,
-    fontWeight: '600',
+    fontWeight: '700',
     color: theme.colors.text.inverse,
   },
 
@@ -100,7 +95,7 @@ export const createReceiveStyles = (theme: ThemeType) => StyleSheet.create({
   assetTabs: {
     flexDirection: 'row',
     gap: theme.spacing[2],
-    marginBottom: theme.spacing[3],
+    marginBottom: theme.spacing[2.5],
     zIndex: 20,
     elevation: 20,
   },
@@ -110,10 +105,10 @@ export const createReceiveStyles = (theme: ThemeType) => StyleSheet.create({
     gap: theme.spacing[2],
     minHeight: 44,
     paddingVertical: theme.spacing[2],
-    paddingHorizontal: theme.spacing[2],
-    borderRadius: theme.borderRadius.lg,
+    paddingHorizontal: theme.spacing[3],
+    borderRadius: theme.borderRadius.full,
     borderWidth: 1,
-    borderColor: theme.colors.border.medium,
+    borderColor: theme.colors.border.light,
     backgroundColor: theme.colors.surface.primary,
     alignItems: 'center',
     justifyContent: 'center',

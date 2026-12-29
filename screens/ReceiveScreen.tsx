@@ -1680,6 +1680,37 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     }
 
     if (error) {
+      const missingRgbSlots =
+        assetFamily === 'RGB' &&
+        rgbSupport.createUtxos &&
+        /slot|utxo|allocation/i.test(error);
+      if (missingRgbSlots) {
+        return (
+          <View style={styles.errorContainer}>
+            <RgbIcon size={40} />
+            <Text style={{ color: theme.colors.text.primary, fontSize: theme.typography.fontSize.lg, fontWeight: '700', textAlign: 'center' }}>
+              Prepare receive slots for RGB
+            </Text>
+            <Text style={{ color: theme.colors.text.secondary, fontSize: theme.typography.fontSize.sm, textAlign: 'center', lineHeight: 20 }}>
+              RGB assets need a free colorable Bitcoin slot (1,000 sats each, they stay in your wallet). Create slots in one tap to generate your invoice.
+            </Text>
+            <View style={{ width: '100%', gap: theme.spacing[2], marginTop: theme.spacing[2] }}>
+              <Button
+                title="Prepare receive slots"
+                fullWidth
+                onPress={() => setShowCreateUtxos(true)}
+              />
+              <Button
+                title="Try Again"
+                variant="secondary"
+                size="sm"
+                fullWidth
+                onPress={generateAddress}
+              />
+            </View>
+          </View>
+        );
+      }
       return (
         <View style={styles.errorContainer}>
           <Ionicons name="alert-circle" size={48} color={theme.colors.error[500]} />
