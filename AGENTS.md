@@ -28,7 +28,7 @@ Use Node 24 (CI and release run Node 24). Coverage floor: `jest.config.js` (62% 
 
 ### Entry flow
 
-`index.ts` (polyfills: Buffer, crypto, EventSource; background payment check) → `App.tsx` (Redux Provider, PersistGate, theme providers, navigation). Navigation lives in `App.tsx`: pre-auth screens (setup, restore) and the main app with bottom tabs (Wallet, Activity, and Contacts / Prismo when enabled in Labs) plus modal screens.
+`index.ts` (polyfills: Buffer, crypto, EventSource; background payment check) → `App.tsx` (Redux Provider, PersistGate, theme providers, navigation). Navigation lives in `App.tsx`: pre-auth screens (setup, restore) and the main app with bottom tabs (Wallet, Contacts, Activity, Settings; Scan sits in the bar as an action) plus stack and modal screens. Prismo opens from Settings as the `PrismoChat` stack screen and becomes a tab only with `settings.prismoInTabBar` (Preferences).
 
 ### State (Redux Toolkit + redux-persist)
 

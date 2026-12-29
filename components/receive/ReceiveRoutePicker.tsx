@@ -133,14 +133,15 @@ export function ReceiveRoutePicker({
           <Text style={footnote}>One code can only ask for payment on one network. Accounts on other networks are left out.</Text>
         </>}
 
-        {method === 'universal' && !!lightningDestinations?.length && onLightningDestination && <>
+        {/* Where the money lands is a choice only with more than one account to land in. */}
+        {method === 'universal' && (lightningDestinations?.length ?? 0) > 1 && onLightningDestination && <>
           <Text style={caption}>Lightning lands in</Text>
-          {destinationChoices(lightningDestinations, amountSats, showChain, iconOf(true)).map(c =>
+          {destinationChoices(lightningDestinations ?? [], amountSats, showChain, iconOf(true)).map(c =>
             <OptionRow<AccountId> key={c.key} active={c.key === lightningDestination} choice={c}
               onSelect={() => { onLightningDestination(c.key); setOpen(false); }} />)}
         </>}
 
-        {method !== 'universal' && destinations.length > 0 && <>
+        {method !== 'universal' && destinations.length > 1 && <>
           <Text style={caption}>{METHOD_LABELS[method]} lands in</Text>
           {destinationChoices(destinations, amountSats, showChain, iconOf(method === 'lightning')).map(c =>
             <OptionRow<AccountId> key={c.key} active={c.key === destination} choice={c}

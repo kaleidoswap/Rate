@@ -45,7 +45,7 @@ test('home shows categories and keeps sensitive and technical actions in their s
   expect(screen.queryByText('Daily wallet')).toBeNull();
   expect(screen.queryByText('Your wallet')).toBeNull();
   expect(screen.queryByText('Sats')).toBeNull();
-  // The assistant's settings live under Connections, one name: Prismo.
+  // The assistant's settings are on the home list, one name: Prismo.
   expect(screen.queryByLabelText('Mind')).toBeNull();
   expect(screen.getByLabelText('Connections')).toBeTruthy();
   expect(screen.getByLabelText('Preferences')).toBeTruthy();
@@ -59,10 +59,10 @@ test('home shows categories and keeps sensitive and technical actions in their s
   fireEvent.press(accounts);
   expect(screen.queryByLabelText('Spark account settings')).toBeNull();
   expect(screen.queryByText('View recovery phrase')).toBeNull();
-  expect(screen.queryByText('Remove Wallet')).toBeNull();
+  expect(screen.queryByText('Remove wallet')).toBeNull();
   fireEvent.press(screen.getByLabelText('Security & backup'));
   expect(screen.getByText('View recovery phrase')).toBeTruthy();
-  expect(screen.getByText('Remove Wallet')).toBeTruthy();
+  expect(screen.getByText('Remove wallet')).toBeTruthy();
   expect(screen.queryByText('Passkey unlock')).toBeNull();
   fireEvent.press(screen.getByLabelText('Back'));
   expect(screen.getByLabelText('Preferences')).toBeTruthy();
@@ -301,12 +301,12 @@ test('the map remains accessible while Advanced and Open a Lightning channel are
   expect(screen.queryByLabelText('Open a Lightning channel')).toBeNull();
 });
 
-test('Remove Wallet prompts to back up first when no backup is recorded yet', async () => {
+test('Remove wallet prompts to back up first when no backup is recorded yet', async () => {
   const { Alert } = require('react-native');
   const screen = render(<SettingsScreen navigation={navigation} />);
   await act(async () => {});
   fireEvent.press(screen.getByLabelText('Security & backup'));
-  await act(async () => { fireEvent.press(screen.getByText('Remove Wallet')); });
+  await act(async () => { fireEvent.press(screen.getByText('Remove wallet')); });
   expect(Alert.alert).toHaveBeenCalledWith(
     'Back up your wallet first',
     expect.stringContaining('not backed up your recovery phrase'),
@@ -366,4 +366,33 @@ test('a Labs feature turned off updates its switch while core accounts remain vi
   } finally {
     delete settings.labs;
   }
+});
+
+test('Connections is one list in plain words, and Settings as a tab has no back arrow at its root', async () => {
+  const screen = render(<SettingsScreen navigation={navigation} route={{ name: 'SettingsTab' }} />);
+  await act(async () => {});
+  navigation.goBack.mockClear();
+  fireEvent.press(screen.getByLabelText('Back')); // the mocked header always draws it; at a tab's root it does nothing
+  expect(navigation.goBack).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Prismo')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Connections'));
+  expect(screen.getByLabelText('Social profile')).toBeTruthy();
+  expect(screen.getByLabelText('Connected apps')).toBeTruthy();
+  expect(screen.getByLabelText('Pair a browser')).toBeTruthy();
+  expect(screen.queryByText('WebRGB')).toBeNull();
+  expect(screen.queryByLabelText('Prismo settings')).toBeNull();
+  fireEvent.press(screen.getByLabelText('Back'));
+  expect(screen.getByLabelText('Connections')).toBeTruthy();
+  expect(navigation.goBack).not.toHaveBeenCalled();
+});
+
+test('Prismo opens from Settings and can be added to the navigation bar', async () => {
+  const screen = render(<SettingsScreen navigation={navigation} route={{ name: 'SettingsTab' }} />);
+  await act(async () => {});
+  fireEvent.press(screen.getByLabelText('Prismo'));
+  expect(navigation.navigate).toHaveBeenCalledWith('PrismoChat');
+  fireEvent.press(screen.getByLabelText('Preferences'));
+  mockDispatch.mockClear();
+  fireEvent(screen.getAllByLabelText('Prismo in the navigation bar').find(node => node.props.onValueChange)!, 'valueChange', true);
+  expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'settings/setPrismoInTabBar', payload: true }));
 });

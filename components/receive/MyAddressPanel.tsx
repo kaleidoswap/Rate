@@ -49,14 +49,14 @@ export function MyAddressPanel({ walletId, qrSize, showLightningAddress, showOff
           <ReceiveRequestActions value={address} label="Lightning address" />
           <Button title="Manage address" variant="ghost" size="sm" onPress={onManageAddress} />
         </>
-        : <TouchableOpacity accessibilityRole="button" accessibilityLabel="Get a Lightning address" onPress={onManageAddress} activeOpacity={0.7}
-          style={[card, { padding: t.spacing[5], alignItems: 'center', gap: t.spacing[2] }]}>
+        : <View style={[card, { padding: t.spacing[5], alignItems: 'center', gap: t.spacing[2] }]}>
           <View style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.networks.lightning + '26' }}>
             <NetworkIcon network="lightning" size={28} />
           </View>
           <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.lg, fontWeight: '700' }}>Get name@kaleidoswap.me</Text>
           <Text style={muted}>One address that never expires. Share it once, get paid any amount, any time.</Text>
-        </TouchableOpacity>)}
+          <Button title="Get a Lightning address" size="sm" onPress={onManageAddress} style={{ marginTop: t.spacing[2] }} />
+        </View>)}
 
     {showOffer && (
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Create a reusable payment QR" onPress={onOpenOffer} activeOpacity={0.7}

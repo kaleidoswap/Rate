@@ -26,6 +26,39 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   has labeled copy and share actions.
 
 ### Changed
+- **Arkade on the latest SDK.** `@arkade-os/sdk` 0.5.26 and `@arkade-os/swap`
+  0.1.28. Arkade connects and keeps its addresses. Lightning through Arkade
+  still needs the swap venue moved to the new swap client: the calls it used
+  were removed upstream (they were already missing in 0.1.26).
+- **A simpler Home.** The wallet's name replaces the greeting and the profile
+  prompt, the balance refreshes by pulling down (the button is gone), and recent
+  activity sits under the three actions. The asset list shows from the second
+  asset on; the separate Assets page is no longer linked for everyday use.
+- **A fixed navigation bar.** Wallet, Contacts, Scan, Activity, Settings. Scan
+  is a plain action in the middle. Prismo opens from Settings and joins the
+  bar only when turned on in Preferences. Settings as a tab no longer shows a
+  back arrow.
+- **Wallet setup in three steps.** Name, recovery phrase, check. Connecting a
+  Lightning node and choosing accounts moved out of setup: wallets start with
+  the default accounts and Settings changes them.
+- **Receive, fewer controls.** The asset tab and the "lands in" section show
+  only when there is a choice to make. Under the code the address is one quiet
+  line (start and end) that opens to the whole address in groups of four
+  characters, in aligned rows; there is one Copy button. Amount, note and expiry
+  open as a full-screen step with Save always on screen; quick amounts use the
+  selected currency's symbol.
+- **Arkade settings no longer repeat the balance.** The funds card shows only
+  what needs attention: funds to recover, renewals due, deposits in progress.
+- **Send says when the wallet is empty** instead of asking for an amount it
+  cannot pay, and offers Receive.
+- **Swap.** The Mutinynet switch shows only for wallets with a test account.
+  The "no swaps" notice no longer asks to connect an account that is connected.
+- **Settings › Connections** is one list in plain words. Prismo has its own
+  row on the Settings home.
+- **Readable secondary text.** Captions and descriptions were 2.3:1 against
+  cards; they now clear 4.5:1. Tab labels are 11px.
+- **One look for Receive, Swap and Send** on Home and on an asset's page.
+  Screen titles and buttons use sentence case.
 - **Account selection** is part of setup and restore. Spark is preselected
   in all builds, along with RGB on this phone where available. The optional
   RGB node setup follows its Labs setting.
@@ -61,6 +94,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Fixed
+- **Receive keeps Share and Copy on screen.** The two buttons sit in a bar
+  under the request instead of at the end of the scroll, where most phones cut
+  them off.
+- **Wallet setup fits small phones.** The backup step shows all 12 words
+  without scrolling (the warning moved under them), and the first step no
+  longer hides the Restore link under the Continue button.
 - **Arkade offline delegation works again.** Since 0.21.0 the wallet connected
   without the delegator, so the balance at the delegated address could be
   missing and payments were not renewed while the app was closed. The funds

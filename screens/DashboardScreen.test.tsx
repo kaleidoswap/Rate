@@ -32,7 +32,7 @@ jest.mock('../store/slices/assetsSlice', () => ({
 }));
 jest.mock('../store/slices/nostrSlice', () => ({ loadNostrProfile: jest.fn() }));
 jest.mock('../store/slices/settingsSlice', () => ({ selectDisclosureLevel: () => mockLevel, setAssetHiddenPreference: jest.fn() }));
-jest.mock('@kaleidoswap/wallet-engine', () => ({ policyFor: (level: string) => ({ showNetworks: level === 'advanced' }), liteBucketOf: () => 'OTHER' }));
+jest.mock('@kaleidoswap/wallet-engine', () => ({ policyFor: (level: string) => ({ showNetworks: level === 'advanced', showExperimental: level === 'advanced' }), liteBucketOf: () => 'OTHER' }));
 jest.mock('../utils/bitcoinUnits', () => ({
   formatBitcoinAmount: String,
   useBitcoinConversion: () => ({ formatSatoshisToUSD: String }),
@@ -69,14 +69,15 @@ describe('dashboard connection recovery', () => {
     fireEvent.press(screen.getByText('Create wallet'));
     expect(navigate).toHaveBeenCalledWith('WalletSetup');
   });
-  it('greets the user above their profile name', () => {
+  it('shows the profile name without a greeting, and the wallet name until there is a profile', () => {
     mockState.nostr = { publicKey: 'pk', profile: { display_name: 'Alice' } };
     const screen = render(<DashboardScreen navigation={{ navigate: jest.fn() }} />);
     const texts = screen.UNSAFE_getAllByType(require('react-native').Text).map((t: any) => String(t.props.children));
-    const nameAt = texts.indexOf('Alice');
-    expect(nameAt).toBeGreaterThan(0);
-    expect(texts[nameAt - 1]).toMatch(/^(Still up|Good|Hi|Morning|Rise|Hey|Evening|Welcome|Winding)/);
+    expect(texts).toContain('Alice');
+    expect(texts.some(text => /^(Still up|Good |Hi$|Morning|Rise|Hey|Evening|Welcome|Winding)/.test(text))).toBe(false);
+    screen.unmount();
     mockState.nostr = {};
+    expect(render(<DashboardScreen navigation={{ navigate: jest.fn() }} />).queryByText('Set up profile')).toBeNull();
   });
   it('offers restore when a wallet record has no accessible seed', () => {
     mockState.wallet.activeWallet = { id: 1 };
@@ -101,7 +102,8 @@ describe('dashboard connection recovery', () => {
     await waitFor(() => expect(screen.getByText('Balance ready')).toBeTruthy());
     expect(initializeProtocolServices).toHaveBeenCalledTimes(2);
     expect(adapter.getBtcBalance).toHaveBeenCalled();
-    expect(screen.getByText('Assets')).toBeTruthy();
+    // Bitcoin alone is the headline: the asset list appears from the second asset on.
+    expect(screen.queryByText('Assets')).toBeNull();
     expect(screen.queryByText('Balance unavailable')).toBeNull();
   });
   it('drops RGB on this phone from the offline banner once it connects after startup', async () => {
@@ -226,8 +228,9 @@ test('shows the cached portfolio inline and opens details on the selected accoun
   expect(navigate).toHaveBeenCalledWith('AssetDetail', {
     asset: expect.objectContaining({ asset_id: 'second-usdt', protocol: 'SPARK', isRGB: false }),
   });
-  fireEvent.press(screen.getByLabelText('Open Assets'));
-  expect(navigate).toHaveBeenCalledWith('Assets');
+  expect(screen.queryByLabelText('Open Assets')).toBeNull(); // the list on Home is the whole list
+  fireEvent.press(screen.getByLabelText('Issue asset')); // advanced wallets keep the way to issuing
+  expect(navigate).toHaveBeenCalledWith('Assets', { issue: true });
   screen.unmount();
   mockLevel = 'lite';
 });

@@ -38,7 +38,7 @@ export default function WalletReviewScreen({ navigation }: { navigation: any }) 
       {page === 'balance' && <>
         <BalanceCard totalBalance={250000} availableBtc={235000} pendingBtc={15000} stale={stale} lastUpdatedAt={1791649800000}
           hideAmounts={hidden} primaryText={hidden ? '••••' : '250,000'} primaryUnitLabel="sats" secondaryText={hidden ? '••••' : '≈ $250.00'}
-          bitcoinUnit="sats" onRefresh={() => setStale(false)} refreshing={false}
+          bitcoinUnit="sats" refreshing={false}
           formatSatoshis={n => n.toLocaleString('en-US')} formatUSD={n => (n / 1000).toFixed(2)}
           onChainBalance={0} lightningBalance={0} byProtocol={{ SPARK: { confirmed: 200000, unconfirmed: 0, total: 200000 }, ARKADE: { confirmed: 35000, unconfirmed: 15000, total: 50000 } }} />
         {stale && <Text style={{ ...text, color: t.colors.warning[500] }}>Could not refresh Arkade. Your total may be incomplete.</Text>}

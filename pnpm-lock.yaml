@@ -75,11 +75,11 @@ importers:
   .:
     dependencies:
       '@arkade-os/sdk':
-        specifier: 0.5.24
-        version: 0.5.24(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)
+        specifier: 0.5.26
+        version: 0.5.26(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)
       '@arkade-os/swap':
-        specifier: 0.1.26
-        version: 0.1.26(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)(typescript@5.9.3)
+        specifier: 0.1.28
+        version: 0.1.28(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)(typescript@5.9.3)
       '@buildonspark/spark-sdk':
         specifier: ^0.15.0
         version: 0.15.0(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(react-native-get-random-values@1.11.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(ws@8.23.1)
@@ -94,7 +94,7 @@ importers:
         version: 0.11.1(@qvac/sdk@0.21.0(870e029b05c8e740abd72cfad143dbc2))
       '@kaleidoswap/wallet-engine':
         specifier: 1.0.0-beta.118
-        version: 1.0.0-beta.118(f68eef014dd7b899425d50f0bb085999)
+        version: 1.0.0-beta.118(4c8de8627fcc2d5addc0972983f2d9b8)
       '@levischuck/tiny-cbor':
         specifier: ^0.3.6
         version: 0.3.6
@@ -259,7 +259,7 @@ importers:
         version: 0.1.23(typescript@5.9.3)
       kaleidoswap:
         specifier: ^0.19.0
-        version: 0.19.0(ca5448135c30072d7a1a6dd25a78a0ca)
+        version: 0.19.0(d360aef24968d216783615444fc9f439)
       light-bolt11-decoder:
         specifier: ^3.2.0
         version: 3.2.0
@@ -410,11 +410,11 @@ packages:
       graphql:
         optional: true
 
-  '@arkade-os/sdk@0.5.24':
-    resolution: {integrity: sha512-4PwpBZI70B8gZwforVAKIe+ExdAveAUae76RorkEgLi1f1IFZlxy6AarFGh9+vah52eiP2LwZS6jhThyjlV6rg==}
+  '@arkade-os/sdk@0.5.26':
+    resolution: {integrity: sha512-meEAfViCYOwhFXMkqO1NX4ks3WL54QJa2MxXSOcXmGHddaV/6mKu/nVugXB3ZNfC1jdKcCOKVSbtt893RpWd5g==}
     engines: {node: '>=22.13.0 <27'}
     peerDependencies:
-      '@arkade-os/compiler': ^0.1.0 || ^0.2.0
+      '@arkade-os/compiler': ^0.1.0 || ^0.2.0 || ^0.3.0
       '@react-native-async-storage/async-storage': '>=1.0.0'
       expo: '>=54.0.0'
       expo-background-task: ~1.0.10 || >=55.0.0
@@ -438,8 +438,8 @@ packages:
     resolution: {integrity: sha512-yeLbevIUMXsCYI61EeFrjN39I4HPUPe9MdEml1FPw6qn2phm8unQewcyg50U75E8SJsyP0b/XTBeH0KdvT1qEA==}
     engines: {node: '>=20.19'}
 
-  '@arkade-os/swap@0.1.26':
-    resolution: {integrity: sha512-Y1VVmoDCf4JGmpZrOliNlBjq/PcgVXVu6fR1nP2sfIb0UnUxfYfzoVjD3jOldoCmbUKbdRNXllZOLFBe85nrQw==}
+  '@arkade-os/swap@0.1.28':
+    resolution: {integrity: sha512-cmjb9QtcWIFWedyKCDSlwsu65QeV1bf4/rEJ4fm/HQfs4zFFysrrO2km4c4UwrM4dvH+ZRkH23izDFtlE0xk4Q==}
     engines: {node: '>=22.13.0'}
 
   '@babel/code-frame@7.10.4':
@@ -1643,14 +1643,12 @@ packages:
     engines: {bare: '>=1.20.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@qvac/asr-ggml-linux-x64@0.7.0':
     resolution: {integrity: sha512-qF45QUDYoudIHkajoZ+YomwhukH2K3yggVPlgflwqo+dJ10KKK+9UMoox5DAbc7CO4t00y+GuJqALjR+tCTrAg==}
     engines: {bare: '>=1.20.0'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@qvac/asr-ggml-win32-x64@0.7.0':
     resolution: {integrity: sha512-KB3xVFi3c98irYXXJk7QsU9cUb57R26I6XEq98od3Uai13zGdNSafvqKp0DpBg4XbV06vG+GS3XPgn60jn+HPg==}
@@ -1679,14 +1677,12 @@ packages:
     engines: {bare: '>=1.19.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@qvac/audiogen-ggml-linux-x64@0.5.1':
     resolution: {integrity: sha512-GQZ3ixV3sOPzFdH7iXoOnY97S2LWMUDpWENIef3CA6rVRzkTR4n14sGBqMfQYWhDHB/dnHx12GAEHOzpzONelw==}
     engines: {bare: '>=1.19.0'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@qvac/audiogen-ggml-win32-x64@0.5.1':
     resolution: {integrity: sha512-wIN8/Hy/b+MtxX8Fd+nEse+k7W6V0VHmUJcVTSVUQL+J6kioK0mBI4NlXinWBjelJAqemfLS/UqrwfcrV/InsQ==}
@@ -1746,14 +1742,12 @@ packages:
     engines: {bare: '>=1.24.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@qvac/fabric-linux-x64@0.18.1':
     resolution: {integrity: sha512-shUBeDWJoKjG2E0/YIv0sPJMEPj3uS9f/DMDBzE8pMYUb3P0XptM5gOaCx4u0pkMcE73TLBrNHbcdPHS3z4ZXQ==}
     engines: {bare: '>=1.24.0'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@qvac/fabric-win32-x64@0.18.1':
     resolution: {integrity: sha512-PX9oPp5Xc25z+gptYE90icxEGPyAc3S/FrNsFKWjjuCXgIWfA1uOJS4BW4D8CeOQyfHS9/mgxD2nLcwDKk7tiw==}
@@ -1910,14 +1904,12 @@ packages:
     engines: {bare: '>=1.19.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@qvac/tts-ggml-linux-x64@0.10.1':
     resolution: {integrity: sha512-65FA84LX+9cCi7q7IrGAV/BAW7c42Z5qNsRGpe6uoIBMnb1treSXQDb/hkZEnG4JEbv3TCuWj+TXrN+i9qrkAA==}
     engines: {bare: '>=1.19.0'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@qvac/tts-ggml-win32-x64@0.10.1':
     resolution: {integrity: sha512-l99qIGcbVNzk0+xVWz+yjLkOTIG4b4RCVztSzcIdRADnzZpT8rG4I+3lvl35Ahxew9YTe+DqEF5kXnIZgmJ33w==}
@@ -5018,28 +5010,24 @@ packages:
     engines: {node: '>= 12.0.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   lightningcss-linux-arm64-musl@1.32.0:
     resolution: {integrity: sha512-UpQkoenr4UJEzgVIYpI80lDFvRmPVg6oqboNHfoH4CQIfNA+HOrZ7Mo7KZP02dC6LjghPQJeBsvXhJod/wnIBg==}
     engines: {node: '>= 12.0.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   lightningcss-linux-x64-gnu@1.32.0:
     resolution: {integrity: sha512-V7Qr52IhZmdKPVr+Vtw8o+WLsQJYCTd8loIfpDaMRWGUZfBOYEJeyJIkqGIDMZPwPx24pUMfwSxxI8phr/MbOA==}
     engines: {node: '>= 12.0.0'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   lightningcss-linux-x64-musl@1.32.0:
     resolution: {integrity: sha512-bYcLp+Vb0awsiXg/80uCRezCYHNg1/l3mt0gzHnWV9XP1W5sKa5/TCdGWaR/zBM2PeF/HbsQv/j2URNOiVuxWg==}
     engines: {node: '>= 12.0.0'}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   lightningcss-win32-arm64-msvc@1.32.0:
     resolution: {integrity: sha512-8SbC8BR40pS6baCM8sbtYDSwEVQd4JlFTOlaD3gWGHfThTcABnNDBda6eTZeqbofalIJhFx0qKzgHJmcPTnGdw==}
@@ -6966,7 +6954,7 @@ snapshots:
     optionalDependencies:
       graphql: 16.14.2
 
-  '@arkade-os/sdk@0.5.24(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)':
+  '@arkade-os/sdk@0.5.26(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)':
     dependencies:
       '@bitcoinerlab/descriptors-scure': 3.1.7(bip32@5.0.1(typescript@5.9.3))
       '@marcbachmann/cel-js': 8.0.0
@@ -7004,9 +6992,9 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@arkade-os/swap@0.1.26(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)(typescript@5.9.3)':
+  '@arkade-os/swap@0.1.28(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)(typescript@5.9.3)':
     dependencies:
-      '@arkade-os/sdk': 0.5.24(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)
+      '@arkade-os/sdk': 0.5.26(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)
       '@arkade-os/solver-discovery': 0.5.0(typescript@5.9.3)
       '@noble/ciphers': 2.1.1
       '@noble/curves': 2.4.0
@@ -8497,7 +8485,7 @@ snapshots:
     optionalDependencies:
       '@qvac/sdk': 0.21.0(870e029b05c8e740abd72cfad143dbc2)
 
-  '@kaleidoswap/wallet-engine@1.0.0-beta.118(f68eef014dd7b899425d50f0bb085999)':
+  '@kaleidoswap/wallet-engine@1.0.0-beta.118(4c8de8627fcc2d5addc0972983f2d9b8)':
     dependencies:
       '@noble/curves': 2.4.0
       '@noble/hashes': 2.4.0
@@ -8506,12 +8494,12 @@ snapshots:
       '@scure/bip39': 2.4.0
       '@scure/btc-signer': 2.4.1
     optionalDependencies:
-      '@arkade-os/sdk': 0.5.24(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)
+      '@arkade-os/sdk': 0.5.26(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)
       '@buildonspark/spark-sdk': 0.15.0(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(react-native-get-random-values@1.11.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(ws@8.23.1)
       '@secondts/bark-react-native': 0.27.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)
       '@tetherto/wdk-wallet-spark': 1.0.0-beta.17(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-events@2.9.1(bare-abort-controller@1.1.2))(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1))(bare-tcp@2.5.1(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)(bare-pipe@4.2.2(bare-abort-controller@1.1.2)(bare-buffer@3.7.1)))(bare-url@2.5.4)(react-native-get-random-values@1.11.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(sodium-javascript@0.8.0)(ws@8.23.1)
       kaleido-sdk: 0.1.23(typescript@5.9.3)
-      kaleidoswap: 0.19.0(ca5448135c30072d7a1a6dd25a78a0ca)
+      kaleidoswap: 0.19.0(d360aef24968d216783615444fc9f439)
 
   '@keyv/bigmap@1.3.1(keyv@5.6.0)':
     dependencies:
@@ -13730,10 +13718,10 @@ snapshots:
       react-native: 0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)
       react-native-svg: 15.15.5(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)
 
-  kaleidoswap@0.19.0(ca5448135c30072d7a1a6dd25a78a0ca):
+  kaleidoswap@0.19.0(d360aef24968d216783615444fc9f439):
     optionalDependencies:
-      '@arkade-os/sdk': 0.5.24(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)
-      '@arkade-os/swap': 0.1.26(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)(typescript@5.9.3)
+      '@arkade-os/sdk': 0.5.26(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)
+      '@arkade-os/swap': 0.1.28(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(bip32@5.0.1(typescript@5.9.3))(expo-background-task@1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo-sqlite@16.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(expo-task-manager@14.0.9(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)))(expo@54.0.37)(typescript@5.9.3)
 
   keyv@4.5.4:
     dependencies:

@@ -54,12 +54,14 @@ export function ArkadeMaintenanceSettings({ connected, busy, onSave, onBusyChang
   </Pressable>;
   return <View style={{ gap: theme.spacing[3], marginBottom: theme.spacing[4] }}>
     <View style={card}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={title}>{tr('I tuoi fondi', 'Your funds')}</Text>{connected && <Pressable accessibilityRole="button" accessibilityLabel={tr('Aggiorna stato', 'Refresh status')} disabled={disabled} onPress={() => void refresh()} style={{ backgroundColor: theme.colors.surface.secondary, borderWidth: 1, borderColor: theme.colors.border.light, borderRadius: theme.borderRadius.md, minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center', opacity: disabled ? 0.4 : 1 }}><Text style={{ ...title, color: theme.colors.primary[500] }}>↻</Text></Pressable>}</View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={title}>{tr('Stato dei fondi', 'Funds status')}</Text>{connected && <Pressable accessibilityRole="button" accessibilityLabel={tr('Aggiorna stato', 'Refresh status')} disabled={disabled} onPress={() => void refresh()} style={{ backgroundColor: theme.colors.surface.secondary, borderWidth: 1, borderColor: theme.colors.border.light, borderRadius: theme.borderRadius.md, minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center', opacity: disabled ? 0.4 : 1 }}><Text style={{ ...title, color: theme.colors.primary[500] }}>↻</Text></Pressable>}</View>
       {!connected ? <Text style={text}>{tr('Connetti Arkade per verificare i fondi.', 'Connect Arkade to check your funds.')}</Text> : <>
         {loading && <ActivityIndicator accessibilityLabel={tr('Verifica VTXO', 'Checking VTXOs')} />}
         {health && <>
-          <Text style={{ ...title, fontSize: theme.typography.fontSize['2xl'] }}>{health.balance ? `${health.balance.available.toLocaleString(language)} sats` : '—'}</Text>
-          <Text style={text}>{tr('Disponibili', 'Available')}</Text>
+          {/* The balance is on Home; here only what needs attention. */}
+          {BigInt(health.recoverable) === 0n && health.expiring === 0 && health.persistent && !error && !result
+            && !(health.balance && health.balance.boardingConfirmed + health.balance.boardingUnconfirmed > 0)
+            && <Text style={text}>{tr('Niente richiede la tua attenzione.', 'Nothing needs your attention.')}</Text>}
           {!!health.balance && health.balance.boardingConfirmed + health.balance.boardingUnconfirmed > 0 && <Text style={text}>{tr('Depositi in elaborazione', 'Deposits processing')}: {(health.balance.boardingConfirmed + health.balance.boardingUnconfirmed).toLocaleString(language)} sats</Text>}
           {BigInt(health.recoverable) > 0n && <View style={{ gap: theme.spacing[2] }}>
             <Text style={{ ...text, color: theme.colors.warning[500] }}>{health.recoverable} sats · {tr('da recuperare', 'available to recover')}</Text>

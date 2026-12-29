@@ -141,7 +141,7 @@ const widgetItems = [
 const emptyFeedFor = (items: any[], updating: boolean) => () => ({ items, updating, result: null, refresh: jest.fn() });
 const { BalanceCard } = require('../components/BalanceCard');
 const balanceCardProps = {
-  totalBalance: 0, bitcoinUnit: 'sats', onRefresh: () => {}, refreshing: false,
+  totalBalance: 0, bitcoinUnit: 'sats', refreshing: false,
   formatSatoshis: (n: number) => n.toLocaleString('en-US'), formatUSD: (n: number) => (n / 1e8 * 100000).toFixed(2),
   byProtocol: { SPARK: { confirmed: 21_000, unconfirmed: 0, total: 21_000 }, ARKADE: { confirmed: 9_000, unconfirmed: 0, total: 9_000 } },
   primaryText: '30,000', primaryUnitLabel: 'sats', onCycleDenomination: () => {},

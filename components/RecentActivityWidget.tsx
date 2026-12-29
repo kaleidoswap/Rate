@@ -154,8 +154,8 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
             <SectionHeader
                 title={title}
                 eyebrow
-                actionLabel={onViewAll ? 'View All' : undefined}
-                onAction={onViewAll}
+                actionLabel={onViewAll && !showEmptyState ? 'View All' : undefined}
+                onAction={showEmptyState ? undefined : onViewAll}
                 style={styles.sectionHeader}
             />
 

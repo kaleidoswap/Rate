@@ -6,7 +6,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Switch,
   Alert,
   TouchableOpacity,
   Animated,
@@ -19,50 +18,36 @@ import {
 } from 'react-native';
 import { useAppDispatch } from '../store/hooks';
 import { BackupWordCheck, backupWordsMatch } from '../components/BackupWordCheck';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import { createNewWallet, setInitialized, setUnlocked } from '../store/slices/walletSlice';
 import { setDisclosureLevel } from '../store/slices/settingsSlice';
-import type { DisclosureLevel } from '@kaleidoswap/wallet-engine';
 import { prismoText } from '../localization/prismo';
 import { theme } from '../theme';
 import { NetworkConfig } from '../services/DatabaseService';
 import { PROTOCOL_DEFAULT_NETWORK } from '../services/protocols/networkConfig';
-import { SETUP_ACCOUNTS, DEFAULT_ACCOUNTS, hasAnyAccount, saveAccountPreferences, walletNetworksFor, type AccountChoice } from '../services/protocols/accountChoices';
+import { DEFAULT_ACCOUNTS, saveAccountPreferences, walletNetworksFor, type AccountChoice } from '../services/protocols/accountChoices';
 
 // New wallets start on the default networks; on a test build those hold test bitcoin.
 const TEST_BUILD = PROTOCOL_DEFAULT_NETWORK.spark !== 'mainnet' || PROTOCOL_DEFAULT_NETWORK.arkade !== 'mainnet';
 import { Button, Card, Input, ScreenHeader } from '../components';
 import { revealStartup } from '../components/brand/StartupCover';
-import { NetworkIcon } from '../components/NetworkIcon';
 import { AlertBanner } from '@kaleidorg/kaleido-ui/native';
-import { NWCClient, parseNwcUri } from '../services/nwc/NWCExternalClient';
 import { copySensitive } from '../utils/sensitiveClipboard';
 import { useScreenCaptureProtection } from '../hooks/useScreenCaptureProtection';
-import {
-  connectionIdForUri,
-  deriveNwcCapabilities,
-  friendlyNwcError,
-  loadActiveNwcCredential,
-  removeNwcCredential,
-  saveAndSelectNwcCredential,
-} from '../services/nwc/connectionStore';
-import { upsertNwcConnection } from '../store/slices/nostrSlice';
-import { useFeature } from '../hooks/useFeature';
 
 interface Props {
   navigation: any;
 }
 
-type SetupStep = 'welcome' | 'rln' | 'networks' | 'creating' | 'backup' | 'confirmBackup' ;;
+type SetupStep = 'welcome' | 'creating' | 'backup' | 'confirmBackup';
 
 export default function WalletSetupScreen({ navigation }: Props) {
-  // The RGB node step (NWC) only where the build ships it and Labs has it on.
-  const rgbNodeStep = useFeature('rgbNode');
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  // Small phones drop the decorative step icon so the step's own content stays above the footer.
+  const compact = windowHeight - insets.top - insets.bottom < 700;
   const dispatch = useAppDispatch();
   const [step, setStep] = useState<SetupStep>('welcome');
   // No screenshots / recordings while the new recovery phrase is on screen.
@@ -74,21 +59,8 @@ export default function WalletSetupScreen({ navigation }: Props) {
   const backupConfirmed = backupWordsMatch(generatedMnemonic, backupAnswers);
   const [mnemonicCopied, setMnemonicCopied] = useState(false);
 
-  // Disclosure level chosen at creation (default 'lite', reversible in Settings).
-  const [mode, setMode] = useState<DisclosureLevel>('lite');
-
-  const [accounts, setAccounts] = useState<AccountChoice>(DEFAULT_ACCOUNTS);
-
-  // RLN (RGB Lightning Node) over NWC — paste/scan a connection string to drive a
-  // remote node. Optional: the user can skip and add it later in Settings.
-  const [nwcUri, setNwcUri] = useState('');
-  const [rlnConnected, setRlnConnected] = useState(false);
-  /** The network the connected node reports, saved with its connection. */
-  const [rlnNetwork, setRlnNetwork] = useState('regtest');
-  const [rlnConnecting, setRlnConnecting] = useState(false);
-  const [rlnError, setRlnError] = useState('');
-  const [showScanner, setShowScanner] = useState(false);
-  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  // Every wallet starts with the default accounts; Settings changes them and connects a node.
+  const accounts: AccountChoice = DEFAULT_ACCOUNTS;
 
   // Animation values
   const fadeAnim = useRef(new Animated.Value(1)).current;
@@ -175,106 +147,18 @@ export default function WalletSetupScreen({ navigation }: Props) {
 
     if (step === 'welcome') {
       if (!name.trim()) {
-        Alert.alert('Wallet Name Required', 'Please give your wallet a name to continue.');
+        Alert.alert('Wallet name required', 'Please give your wallet a name to continue.');
         return;
       }
       dispatch(setDisclosureLevel('lite'));
-      setMode('lite');
-      animateTransition('networks');
-    } else if (step === 'networks') {
-      if (!hasAnyAccount(accounts, rlnConnected)) {
-        Alert.alert('Choose an account', 'Turn on at least one account to receive and send payments.');
-        return;
-      }
-      handleCreate();
+      void handleCreate();
     }
-  };
-
-  const proceedAfterRln = () => animateTransition('networks');
-
-  const handleConnectRln = async () => {
-    Keyboard.dismiss();
-    const uri = nwcUri.trim();
-    setRlnError('');
-    try {
-      parseNwcUri(uri); // validate shape before hitting the network
-    } catch (e) {
-      setRlnError(e instanceof Error ? e.message : 'Invalid connection string');
-      return;
-    }
-    setRlnConnecting(true);
-    let client: NWCClient | null = null;
-    try {
-      client = new NWCClient(uri, { timeoutMs: 20_000 });
-      const info = await client.getInfo(); // live connection test
-      let isRln = (info.methods ?? []).some((method) => method.startsWith('rln_'));
-      if (!isRln) {
-        try {
-          isRln = !!(await client.rlnNodeInfo());
-        } catch {
-          // A normal NIP-47 Lightning wallet is valid too.
-        }
-      }
-      const parsed = parseNwcUri(uri);
-      const id = connectionIdForUri(uri);
-      const type = isRln ? 'rln' : 'ln';
-      const capabilities = deriveNwcCapabilities(info.methods ?? [], isRln);
-      await saveAndSelectNwcCredential(id, uri);
-      dispatch(upsertNwcConnection({
-        id,
-        walletPubkey: parsed.walletPubkey,
-        alias: info.alias,
-        network: info.network || 'unknown',
-        type,
-        capabilities,
-        relays: parsed.relays,
-        lastConnectedAt: Date.now(),
-      }));
-      setRlnNetwork(info.network || 'regtest');
-      setRlnConnected(true);
-      proceedAfterRln();
-    } catch (e) {
-      setRlnError(friendlyNwcError(e));
-    } finally {
-      client?.close();
-      setRlnConnecting(false);
-    }
-  };
-
-  const handleSkipRln = async () => {
-    Keyboard.dismiss();
-    setRlnConnected(false);
-    // Drop a setup-time active credential so skipping cannot reuse a stale node.
-    const active = await loadActiveNwcCredential();
-    if (active.id) await removeNwcCredential(active.id).catch(() => undefined);
-    proceedAfterRln();
-  };
-
-  const handleOpenScanner = async () => {
-    if (!cameraPermission?.granted) {
-      const res = await requestCameraPermission();
-      if (!res.granted) {
-        setRlnError('Camera permission is required to scan the QR code');
-        return;
-      }
-    }
-    setRlnError('');
-    setShowScanner(true);
-  };
-
-  const handleScanned = (data: string) => {
-    setShowScanner(false);
-    setNwcUri(data.trim());
   };
 
   const handleBack = () => {
     Keyboard.dismiss();
-    if (step === 'networks') {
-      animateTransition(mode === 'advanced' && rgbNodeStep ? 'rln' : 'welcome');
-    } else if (step === 'rln') {
+    if (step === 'backup') {
       animateTransition('welcome');
-    } else if (step === 'backup') {
-      animateTransition('networks');
     } else if (step === 'confirmBackup') {
       animateTransition('backup');
     } else if (step === 'welcome') {
@@ -317,16 +201,6 @@ export default function WalletSetupScreen({ navigation }: Props) {
       const selectedNetworks: Omit<NetworkConfig, 'id' | 'wallet_id'>[] = walletNetworksFor(accounts);
       // Before the first connect: an account left out (Bark, RGB on this phone) must never start.
       await saveAccountPreferences(generatedMnemonic, accounts);
-      // RLN is reached over NWC: enable it only when the user connected a node.
-      // The NwcRgbAdapter reads the connection string from SecureStore.
-      if (rlnConnected) {
-        selectedNetworks.push({
-          type: 'rln',
-          enabled: true,
-          config: JSON.stringify({ via: 'nwc', network: rlnNetwork })
-        });
-      }
-
       const resultAction = await dispatch(createNewWallet({
         name,
         mnemonic: generatedMnemonic,
@@ -373,18 +247,14 @@ export default function WalletSetupScreen({ navigation }: Props) {
   };
 
   const renderStepIndicator = () => {
-    const steps: SetupStep[] = mode === 'advanced' && rgbNodeStep
-      ? ['welcome', 'rln', 'networks', 'backup', 'confirmBackup']
-      : ['welcome', 'networks', 'backup', 'confirmBackup'];
+    const steps: SetupStep[] = ['welcome', 'backup', 'confirmBackup'];
     const labels: Record<SetupStep, string> = {
-      welcome: 'Start', rln: 'Lightning', networks: 'Accounts',
-      backup: 'Backup', confirmBackup: 'Verify', creating: '',
+      welcome: 'Start', backup: 'Backup', confirmBackup: 'Verify', creating: '',
     };
     const currentIdx = steps.indexOf(step);
 
     if (step === 'creating') return null;
 
-    // Five steps at 60px lines overflow a phone: shrink the lines to fit.
     const lineWidth = Math.max(12, Math.min(60, (windowWidth - 48 - steps.length * 24) / (steps.length - 1) - 16));
 
     return (
@@ -429,20 +299,22 @@ export default function WalletSetupScreen({ navigation }: Props) {
       keyboardDismissMode="none"
       contentContainerStyle={styles.scrollContent}
     >
-      <View style={styles.iconHeader}>
-        <View style={styles.welcomeIconContainer}>
-          <Ionicons name="wallet" size={32} color={theme.colors.primary[500]} />
+      {!compact && (
+        <View style={styles.iconHeader}>
+          <View style={styles.welcomeIconContainer}>
+            <Ionicons name="wallet" size={32} color={theme.colors.primary[500]} />
+          </View>
         </View>
-      </View>
+      )}
 
-      <Text style={styles.stepTitle}>{prismoText('Create Your Wallet')}</Text>
+      <Text style={styles.stepTitle}>{prismoText('Create your wallet')}</Text>
       <Text style={styles.stepDescription}>
         Name your wallet, save your recovery phrase, and you’re ready to receive bitcoin.
       </Text>
 
       <View style={styles.inputWrapper}>
         <Input
-          label="Wallet Name"
+          label="Wallet name"
           value={name}
           onChangeText={setName}
           placeholder="e.g. My Lightning Wallet"
@@ -457,25 +329,8 @@ export default function WalletSetupScreen({ navigation }: Props) {
 
       <Text style={styles.welcomeTipText}>
         Your wallet can send and receive bitcoin as soon as it’s created.
-        {rgbNodeStep && ' You can connect a Lightning wallet later in Settings.'}
         {TEST_BUILD ? '\n\nThis version uses test networks: anything you receive is test bitcoin with no real value.' : ''}
       </Text>
-      {rgbNodeStep && <TouchableOpacity
-        style={styles.skipButton}
-        accessibilityRole="button"
-        onPress={() => {
-          if (transitioning) return;
-          if (!name.trim()) {
-            Alert.alert('Wallet name required', 'Give your wallet a name before continuing.');
-            return;
-          }
-          setMode('advanced');
-          dispatch(setDisclosureLevel('advanced'));
-          animateTransition('rln');
-        }}
-      >
-        <Text style={styles.skipButtonText}>{prismoText('Connect a Lightning node')}</Text>
-      </TouchableOpacity>}
       <TouchableOpacity
         style={styles.skipButton}
         accessibilityRole="button"
@@ -484,120 +339,6 @@ export default function WalletSetupScreen({ navigation }: Props) {
       >
         <Text style={[styles.skipButtonText, { color: theme.colors.primary[500] }]}>{prismoText('I already have a wallet · Restore')}</Text>
       </TouchableOpacity>
-    </ScrollView>
-  );
-
-  const renderNetworksStep = () => (
-    <ScrollView
-      style={styles.stepContent}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="always"
-      keyboardDismissMode="none"
-      contentContainerStyle={styles.scrollContent}
-    >
-      <View style={styles.iconHeader}>
-        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
-          <Ionicons name="git-network" size={32} color={theme.colors.primary[500]} />
-        </View>
-      </View>
-
-      <Text style={styles.stepTitle}>{prismoText('Choose accounts')}</Text>
-      <Text style={styles.stepDescription}>
-        Pick the layers this wallet uses. You can turn them on or off anytime in Settings.
-      </Text>
-
-      <Card style={styles.networkCard}>
-        {SETUP_ACCOUNTS.map((item, i) => {
-          const on = accounts[item.key];
-          const toggle = (v: boolean) => setAccounts(prev => ({ ...prev, [item.key]: v }));
-          return (
-            <View key={item.key}>
-              {i > 0 && <View style={styles.divider} />}
-              <TouchableOpacity style={styles.networkItem} onPress={() => toggle(!on)} activeOpacity={0.7}
-                accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel={item.name}>
-                <View style={styles.networkInfo}>
-                  <View style={[styles.iconContainer, { backgroundColor: theme.colors.surface.secondary }]}>
-                    <NetworkIcon network={item.icon} size={24} />
-                  </View>
-                  <View style={styles.networkTextContainer}>
-                    <Text style={styles.networkName}>{item.name}</Text>
-                    <Text style={styles.networkDesc}>{item.desc}</Text>
-                  </View>
-                </View>
-                <Switch
-                  value={on}
-                  onValueChange={toggle}
-                  trackColor={{ false: theme.colors.gray[300], true: theme.colors.primary[400] }}
-                  thumbColor={on ? theme.colors.primary[500] : theme.colors.gray[100]}
-                />
-              </TouchableOpacity>
-            </View>
-          );
-        })}
-      </Card>
-      {rlnConnected && <Text style={styles.stepDescription}>Your RGB node is connected too: it is the RGB account while it’s online.</Text>}
-    </ScrollView>
-  );
-
-  const renderRlnStep = () => (
-    <ScrollView
-      style={styles.stepContent}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="always"
-      keyboardDismissMode="none"
-      contentContainerStyle={styles.scrollContent}
-    >
-      <View style={styles.iconHeader}>
-        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
-          <NetworkIcon network="rgb" size={32} />
-        </View>
-      </View>
-
-      <Text style={styles.stepTitle}>{prismoText('Lightning wallet')}</Text>
-      <Text style={styles.stepDescription}>
-        Connect any Lightning wallet over Nostr Wallet Connect. Compatible RGB Lightning
-        nodes also unlock RGB assets and channel management.
-      </Text>
-
-      <View style={styles.experimentalBadge}>
-        <Ionicons name="shield-checkmark-outline" size={14} color={theme.colors.warning[600]} />
-        <Text style={styles.experimentalText}>Permissions are detected automatically</Text>
-      </View>
-
-      <View style={styles.inputWrapper}>
-        <Input
-          label="NWC connection string"
-          value={nwcUri}
-          onChangeText={(t) => { setNwcUri(t); if (rlnError) setRlnError(''); }}
-          placeholder="nostr+walletconnect://..."
-          autoCapitalize="none"
-          autoCorrect={false}
-          multiline
-          editable={!rlnConnecting}
-          variant="outlined"
-        />
-      </View>
-
-      <TouchableOpacity style={styles.scanButton} onPress={handleOpenScanner} disabled={rlnConnecting}>
-        <Ionicons name="qr-code-outline" size={18} color={theme.colors.primary[500]} />
-        <Text style={styles.scanButtonText}>Scan QR code</Text>
-      </TouchableOpacity>
-
-      {!!rlnError && (
-        <AlertBanner variant="error" style={styles.rlnErrorBox}>
-          <Ionicons name="alert-circle" size={20} color={theme.colors.error[500]} />
-          <Text style={styles.rlnErrorText}>{rlnError}</Text>
-        </AlertBanner>
-      )}
-
-      <View style={styles.tipContainer}>
-        <View style={styles.tipIcon}>
-          <Ionicons name="bulb-outline" size={18} color={theme.colors.info[500]} />
-        </View>
-        <Text style={styles.tipText}>
-          Get a connection string from your Lightning wallet, KaleidoSwap desktop app, or self-hosted node.
-        </Text>
-      </View>
     </ScrollView>
   );
 
@@ -628,23 +369,11 @@ export default function WalletSetupScreen({ navigation }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        <View style={styles.iconHeader}>
-          <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
-            <Ionicons name="shield-checkmark-outline" size={32} color={theme.colors.warning[500]} />
-          </View>
-        </View>
 
-        <Text style={styles.stepTitle}>{prismoText('Backup Recovery Phrase')}</Text>
+        <Text style={styles.stepTitle}>{prismoText('Back up your recovery phrase')}</Text>
         <Text style={styles.stepDescription}>
           Write down these 12 words in order. You'll need them to restore your wallet if you lose access.
         </Text>
-
-        <View style={styles.warningBox}>
-          <Ionicons name="warning" size={20} color={theme.colors.warning[600]} />
-          <Text style={styles.warningText}>
-            Never share your recovery phrase. Anyone with these words can access your funds.
-          </Text>
-        </View>
 
         <Card style={styles.mnemonicCard}>
           <View style={styles.mnemonicGrid}>
@@ -670,10 +399,17 @@ export default function WalletSetupScreen({ navigation }: Props) {
               color={mnemonicCopied ? theme.colors.success[500] : theme.colors.primary[500]} 
             />
             <Text style={[styles.copyButtonText, mnemonicCopied && styles.copyButtonTextSuccess]}>
-              {mnemonicCopied ? 'Copied' : 'Copy to Clipboard'}
+              {mnemonicCopied ? 'Copied' : 'Copy to clipboard'}
             </Text>
           </TouchableOpacity>
         </Card>
+
+        <View style={styles.warningBox}>
+          <Ionicons name="warning" size={20} color={theme.colors.warning[600]} />
+          <Text style={styles.warningText}>
+            Never share your recovery phrase. Anyone with these words can access your funds.
+          </Text>
+        </View>
 
         <View style={styles.tipContainer}>
           <View style={styles.tipIcon}>
@@ -693,11 +429,13 @@ export default function WalletSetupScreen({ navigation }: Props) {
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.scrollContent}
     >
-      <View style={styles.iconHeader}>
-        <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
-          <Ionicons name="checkbox-outline" size={32} color={theme.colors.success[500]} />
+      {!compact && (
+        <View style={styles.iconHeader}>
+          <View style={[styles.welcomeIconContainer, { backgroundColor: theme.colors.surface.elevated }]}>
+            <Ionicons name="checkbox-outline" size={32} color={theme.colors.success[500]} />
+          </View>
         </View>
-      </View>
+      )}
 
       <Text style={styles.stepTitle}>{prismoText('Check your backup')}</Text>
       <Card style={styles.confirmCard}>
@@ -723,9 +461,8 @@ export default function WalletSetupScreen({ navigation }: Props) {
 
   const getButtonTitle = () => {
     if (step === 'welcome') return 'Continue';
-    if (step === 'networks') return 'Generate Wallet';
-    if (step === 'backup') return 'I\'ve Backed It Up';
-    if (step === 'confirmBackup') return 'Create Wallet';
+    if (step === 'backup') return 'I\'ve backed it up';
+    if (step === 'confirmBackup') return 'Create wallet';
     return '';
   };
 
@@ -756,15 +493,13 @@ export default function WalletSetupScreen({ navigation }: Props) {
         >
           <View style={styles.animatedContent}>
             {step === 'welcome' && renderWelcomeStep()}
-            {step === 'rln' && renderRlnStep()}
-            {step === 'networks' && renderNetworksStep()}
             {step === 'backup' && renderBackupStep()}
             {step === 'confirmBackup' && renderConfirmBackupStep()}
             {step === 'creating' && renderCreatingStep()}
           </View>
         </Animated.View>
 
-        {(step === 'welcome' || step === 'networks' || step === 'backup' || step === 'confirmBackup') && (
+        {(step === 'welcome' || step === 'backup' || step === 'confirmBackup') && (
           <View style={styles.footer}>
             <Button
               title={getButtonTitle()}
@@ -776,7 +511,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
               disabled={transitioning || (step === 'confirmBackup' && !backupConfirmed)}
               style={styles.nextButton}
             />
-            {step === 'backup' && mode === 'lite' && (
+            {step === 'backup' && (
               <TouchableOpacity
                 style={styles.skipButton}
                 accessibilityRole="button"
@@ -790,43 +525,8 @@ export default function WalletSetupScreen({ navigation }: Props) {
           </View>
         )}
 
-        {step === 'rln' && (
-          <View style={styles.footer}>
-            <Button
-              title={rlnConnecting ? 'Connecting…' : 'Connect'}
-              onPress={handleConnectRln}
-              disabled={transitioning || rlnConnecting || !nwcUri.trim()}
-              loading={rlnConnecting}
-              style={styles.nextButton}
-            />
-            <TouchableOpacity
-              style={styles.skipButton}
-              onPress={handleSkipRln}
-              disabled={transitioning || rlnConnecting}
-            >
-              <Text style={styles.skipButtonText}>Skip for now</Text>
-            </TouchableOpacity>
-          </View>
-        )}
       </KeyboardAvoidingView>
 
-      {showScanner && (
-        <View style={styles.scannerOverlay}>
-          <CameraView
-            style={StyleSheet.absoluteFill}
-            facing="back"
-            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-            onBarcodeScanned={({ data }) => handleScanned(data)}
-          />
-          <SafeAreaView style={styles.scannerControls}>
-            <Text style={styles.scannerHint}>Scan the NWC connection QR code</Text>
-            <TouchableOpacity style={styles.scannerClose} onPress={() => setShowScanner(false)}>
-              <Ionicons name="close" size={24} color="white" />
-              <Text style={styles.scannerCloseText}>Cancel</Text>
-            </TouchableOpacity>
-          </SafeAreaView>
-        </View>
-      )}
     </View>
   );
 }

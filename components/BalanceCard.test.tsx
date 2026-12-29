@@ -4,7 +4,7 @@ import { BalanceCard } from './BalanceCard';
 
 const props = {
   totalBalance: 1500, pendingBtc: 500,
-  bitcoinUnit: 'sats', onRefresh: jest.fn(), refreshing: false,
+  bitcoinUnit: 'sats', refreshing: false,
   formatSatoshis: (n: number) => String(n), formatUSD: (n: number) => String(n / 100),
   onChainBalance: 1500, lightningBalance: 0,
   byProtocol: { SPARK: { confirmed: 1000, unconfirmed: 500, total: 1500 } },
@@ -45,7 +45,7 @@ describe('balance disclosure', () => {
     expect(screen.getByText('700 sats')).toBeTruthy();
   });
 
-  it('no longer spells out the dollar-token share, and leaves the refresh button still during pull-to-refresh', () => {
+  it('no longer spells out the dollar-token share, and shows no second spinner during pull-to-refresh', () => {
     const screen = render(<BalanceCard {...props} updating refreshing />);
     expect(screen.getByText('Wallet balance')).toBeTruthy();
     expect(screen.queryByText('Balance so far')).toBeNull();
@@ -53,7 +53,7 @@ describe('balance disclosure', () => {
     expect(screen.queryByText(/in dollar tokens/)).toBeNull();
     expect(screen.queryByLabelText('Updating balance')).toBeNull();
     expect(screen.queryByText(/Updating…/)).toBeNull();
-    expect(screen.getByLabelText('Refresh balance').props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+    expect(screen.queryByLabelText('Refresh balance')).toBeNull(); // pull down to refresh
   });
 
   const assetRows = [

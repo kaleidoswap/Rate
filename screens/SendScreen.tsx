@@ -20,6 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Crypto from 'expo-crypto';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Button } from '../components/Button';
+import { Callout } from '../components/Callout';
 import { PressableScale } from '../components/PressableScale';
 import { HoldToConfirm } from '../components/HoldToConfirm';
 import { AmountText } from '../components/AmountText';
@@ -107,6 +108,8 @@ export default function SendScreen({ navigation, route }: Props) {
   }, [byProtocol]);
   const balancesKnown = Object.keys(balancesSat).length > 0;
   const anySpendable = useMemo(() => Object.values(balancesSat).some(v => (v ?? 0) > 0), [balancesSat]);
+  // An empty wallet cannot pay a bitcoin request: say so instead of asking for an amount.
+  const emptyWallet = balancesKnown && !anySpendable;
   const contacts = useAppSelector(s => s.contacts?.contacts);
   const recentContacts = useMemo(() => (contacts ?? [])
     .filter(c => c.lightning_address || c.node_pubkey)
@@ -462,7 +465,7 @@ export default function SendScreen({ navigation, route }: Props) {
     if (!isComplete) {
       // Prompt once for a new amountless request. A contact can already have
       // opened the editor, so remember the target even when it is visible.
-      if (newTarget && target.kind !== 'rgb' && !sparkToken && !hasAmount && !showAmountEditor) {
+      if (newTarget && target.kind !== 'rgb' && !sparkToken && !hasAmount && !showAmountEditor && !emptyWallet) {
         continueAfterAmount.current = true;
         setAmountEditorFor('btc');
         setShowAmountEditor(true);
@@ -473,7 +476,7 @@ export default function SendScreen({ navigation, route }: Props) {
     if (autoQuoted.current === key) return;
     autoQuoted.current = key;
     void getOffers();
-  }, [walletId, target, fixedSat, amountSat, rgbAsset, sparkToken, assetAmount, busy, preview, input, showAmountEditor, getOffers]);
+  }, [walletId, target, fixedSat, amountSat, rgbAsset, sparkToken, assetAmount, busy, preview, input, showAmountEditor, getOffers, emptyWallet]);
 
   function review() {
     if (!target) { setError(decodeError ?? 'Paste or scan something to pay.'); return; }
@@ -809,7 +812,7 @@ export default function SendScreen({ navigation, route }: Props) {
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={{ ...text, fontWeight: '600' }}>{KIND_LABEL[target.kind]}{fixedSat !== undefined ? ` · ${formatSats(fixedSat)}` : ''}</Text>
           <Text style={{ ...small, color: t.colors.text.secondary }} numberOfLines={2}>
-            {[contactName ?? target.label, target.description && `“${target.description}”`, expiresIn !== undefined && `expires in ${expiresIn} min`].filter(Boolean).join(' · ') || (target.kind === 'rgb' ? rgbReading ? 'Reading asset and amount…' : rgbAsset ? `${rgbAsset.ticker} · ${rgbAsset.amount ? formatSpend(rgbAsset.amount, rgbAsset) : 'Enter amount'}` : 'Choose an asset below' : 'Ready to pay')}
+            {[contactName ?? target.label, target.description && `“${target.description}”`, expiresIn !== undefined && `expires in ${expiresIn} min`].filter(Boolean).join(' · ') || (target.kind === 'rgb' ? rgbReading ? 'Reading asset and amount…' : rgbAsset ? `${rgbAsset.ticker} · ${rgbAsset.amount ? formatSpend(rgbAsset.amount, rgbAsset) : 'Enter amount'}` : 'Choose an asset below' : emptyWallet && !sparkToken ? 'Valid request' : 'Ready to pay')}
           </Text>
         </View>
         <Ionicons name="checkmark-circle" size={20} color={t.colors.primary[500]} />
@@ -873,7 +876,7 @@ export default function SendScreen({ navigation, route }: Props) {
         </TouchableOpacity>
         <Text style={small}>Enter the amount to send. Bitcoin is needed separately for network fees.</Text>
       </>}
-    </View> : null) : target && fixedSat === undefined ? (
+    </View> : null) : target && fixedSat === undefined && !emptyWallet ? (
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={shownSat ? `Amount, ${formatSats(shownSat)}. Change` : 'Add amount'} onPress={() => { setAmountEditorFor('btc'); setShowAmountEditor(true); }}
         style={{ alignItems: 'center', gap: 2, paddingVertical: t.spacing[5] }}>
         <AmountText style={{ ...text, fontSize: t.typography.fontSize['4xl'], fontWeight: '700', color: shownSat ? t.colors.text.primary : t.colors.text.tertiary }}>
@@ -883,7 +886,11 @@ export default function SendScreen({ navigation, route }: Props) {
       </TouchableOpacity>
     ) : null}
       {/* What the user can pay with, visible from the moment the request is read. */}
-      {target && !preview && !sparkToken && target.kind !== 'rgb' && (
+      {target && !preview && !sparkToken && target.kind !== 'rgb' && emptyWallet && (
+        <Callout tone="info" icon="wallet-outline" title="Your wallet is empty"
+          message="Receive bitcoin first, then come back to pay this request." style={{ marginTop: t.spacing[4] }} />
+      )}
+      {target && !preview && !sparkToken && target.kind !== 'rgb' && !emptyWallet && (
         <View style={{ gap: t.spacing[1.5], paddingVertical: t.spacing[2] }}>
           <Text style={caption}>Your accounts</Text>
           {(['SPARK', 'ARKADE', 'BARK', 'RGB'] as PayAccountId[]).filter(k => balancesSat[k] !== undefined && balancesSat[k]! > 0).map(k => (
@@ -895,7 +902,6 @@ export default function SendScreen({ navigation, route }: Props) {
               <AmountText style={small}>{formatSats(balancesSat[k]!)}</AmountText>
             </View>
           ))}
-          {Object.values(balancesSat).every(v => !v) && <Text style={small}>No account has a balance yet.</Text>}
         </View>
       )}
 
@@ -1114,7 +1120,9 @@ export default function SendScreen({ navigation, route }: Props) {
         </ScrollView>}
         {!crossChain && !attempt && <View style={{ padding: t.spacing[5], gap: t.spacing[3], backgroundColor: t.colors.background.primary }}>
           {recovery === 'replace-invoice' ? null : !preview
-            ? <Button title={busy ? (target?.kind === 'rgb' ? 'Checking transfer…' : 'Getting quotes…') : (target?.kind === 'rgb' ? 'Review transfer' : 'Continue')} disabled={!target || busy || !journalReady || rgbReading || (target?.kind === 'rgb' && !rgbAsset) || (target?.kind !== 'rgb' && balancesKnown && !anySpendable)} onPress={review} />
+            ? target && target.kind !== 'rgb' && !sparkToken && emptyWallet
+              ? <Button title="Receive bitcoin" onPress={() => navigation.navigate('Receive')} />
+            : <Button title={busy ? (target?.kind === 'rgb' ? 'Checking transfer…' : 'Getting quotes…') : (target?.kind === 'rgb' ? 'Review transfer' : 'Continue')} disabled={!target || busy || !journalReady || rgbReading || (target?.kind === 'rgb' && !rgbAsset) || (target?.kind !== 'rgb' && balancesKnown && !anySpendable)} onPress={review} />
             : !quote || quote.expiresAt * 1000 <= now || selected?.unavailable || zeroRgbFeeBalance
               ? <Button title={busy ? (target?.kind === 'rgb' ? 'Checking transfer…' : 'Updating price…') : (target?.kind === 'rgb' ? 'Refresh transfer' : 'Refresh price')} disabled={busy} onPress={() => void getOffers(true)} />
               : priceChanged && reviewedPrice && currentPrice ? <>

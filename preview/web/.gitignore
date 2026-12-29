@@ -1,0 +1,3 @@
+# The wasm rgb-lib build fetched by fetch-rgb-wasm.sh. Listed here, not in the root
+# .gitignore: that file is part of the runtime fingerprint OTA updates match on.
+vendor/

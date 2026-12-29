@@ -1412,6 +1412,8 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
       if (isBtc && networkType === 'unified') return;
       selectReceiveAsset(btcAsset());
     };
+    // With bitcoin as the only thing to receive there is nothing to choose.
+    if (isBtc && !canChooseRgb && !(rgbConnecting && !rgbConnected)) return null;
     return (
       <View style={styles.assetTabs}>
         <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: isBtc }} accessibilityLabel="Receive BTC"
@@ -1523,6 +1525,9 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     ? (requestedRgbAmount ?? (selectedAsset.asset_id === NEW_RGB_ASSET_ID ? 'Any RGB asset' : selectedAsset.ticker))
     : currentAmountSats > 0 ? `${currentAmountSats.toLocaleString()} sats` : 'BTC';
 
+  // Share/Copy for the main request, set while it renders and shown under the scroll.
+  let pinnedActions: React.ReactNode = null;
+
   const renderSeparateArkade = () => {
     if (!separateArkadeInvoice) return null;
     const paid = `${separateArkadeInvoice.payAmountSats.toLocaleString()} sats`;
@@ -1589,6 +1594,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
       );
     }
 
+    pinnedActions = <ReceiveRequestActions part="buttons" value={unifiedUri} summary={`${shareAsset} · Bitcoin payment request`} network={unifiedReceiveNetwork} />;
     return (
       <View style={styles.qrSection}>
         {/* Explain the universal request in plain language. This gives the user
@@ -1628,7 +1634,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
         {renderAmountRow()}
 
         {receiveMethods.filter(a => a.value !== separateArkadeInvoice?.invoice && /^ln(bc|tb|bcrt)/i.test(a.value)).map(a => <InvoiceExpiry showCountdown={showCountdown} key={a.key} invoice={a.value} onRefresh={() => { void generateUnifiedUri({ includeLightning: true, preserveExisting: true, reason: 'manual' }); }} />)}
-        <ReceiveRequestActions value={unifiedUri} summary={`${shareAsset} · Bitcoin payment request`} network={unifiedReceiveNetwork} />
+        <ReceiveRequestActions part="details" value={unifiedUri} summary={`${shareAsset} · Bitcoin payment request`} network={unifiedReceiveNetwork} />
         {renderSeparateArkade()}
       </View>
     );
@@ -1754,8 +1760,10 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
       ? `The sender pays ${arkadeReceive.payAmountSats.toLocaleString()} sats. You receive ${arkadeReceive.amountSats.toLocaleString()} sats in Arkade.`
       : undefined;
     const isRgbRequest = assetFamily === 'RGB';
-    const actions = <ReceiveRequestActions value={address} summary={`${shareAmount} · ${shareRoute}`} label={title}
+    // RGB keeps its actions under the QR, above the invoice options; other requests pin Share/Copy.
+    const actions = (part: 'all' | 'details' | 'buttons') => <ReceiveRequestActions part={part} value={address} summary={`${shareAmount} · ${shareRoute}`} label={title}
       network={method ? receiveAccountChain(method.protocol) : undefined} showNetworkLabel={!isRgbRequest} />;
+    if (!isRgbRequest) pinnedActions = actions('buttons');
     return (
       <View style={styles.qrSection}>
         <View style={styles.qrTopBar}>
@@ -1774,7 +1782,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
         <View style={[styles.qrContainer, isRgbRequest && styles.rgbQrContainer]}>
           <ReceiveQr value={address} size={qrSize} label={isRgbRequest ? title : undefined} />
         </View>
-        {isRgbRequest && actions}
+        {isRgbRequest && actions('all')}
         {isRgbRequest && mintInvoice && (
           <View>
             <Text style={styles.promptText}>Expected Utexo USDT contract · Signet</Text>
@@ -1787,10 +1795,13 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
         {!!swapNote && <Text style={styles.promptText}>{swapNote}</Text>}
 
         <InvoiceExpiry showCountdown={showCountdown} invoice={address} onRefresh={() => { void generateAddress(); }} />
-        {!isRgbRequest && actions}
+        {!isRgbRequest && actions('details')}
       </View>
     );
   };
+
+  // Rendered before the layout: the request decides whether Share/Copy pin under the scroll.
+  const requestContent = showAddressTab && receiveTab === 'address' ? null : renderContent();
 
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
@@ -1853,7 +1864,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
                   size="sm"
                   style={styles.rgbAmount}
                 />)}
-            {renderContent()}
+            {requestContent}
             {showRgbInvoiceOptions && <RgbInvoiceOptions
               key={`${selectedAsset.asset_id}:${route.method}`}
               support={rgbOnchain ? rgbSupport : { ...NO_RGB_RECEIVE_SUPPORT, expiry: true }}
@@ -1872,6 +1883,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
           </>}
 
         </ScrollView>
+        {pinnedActions && <View style={styles.pinnedActions}>{pinnedActions}</View>}
         {showRgbDraft && <View style={styles.rgbEditFooter}>
           <Button title="Update invoice" onPress={updateRgbInvoice} disabled={!!rgbAmountError} fullWidth />
         </View>}

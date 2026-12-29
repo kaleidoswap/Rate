@@ -60,3 +60,12 @@ test('account rows use the account icon resolver and the Ark tab can carry both 
   expect(screen.getByText('Ark')).toBeTruthy();
   expect(iconFor).toHaveBeenCalledWith('ARKADE');
 });
+
+test('one account to land in is not offered as a choice', () => {
+  const screen = render(<ReceiveRoutePicker
+    methods={['universal', 'lightning']} method="lightning" onMethod={jest.fn()}
+    destinations={lightningDestinations([accounts[0]], {})} destination="SPARK" onDestination={jest.fn()} amountSats={0} />);
+  fireEvent.press(screen.getByLabelText('How they pay: Lightning · Spark. Change'));
+  expect(screen.getByText('Method')).toBeTruthy();
+  expect(screen.queryByText('Lightning lands in')).toBeNull();
+});

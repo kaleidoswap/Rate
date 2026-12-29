@@ -10,9 +10,9 @@ import { feedback } from '../utils/feedback';
 import { PressableScale } from './PressableScale';
 
 /**
- * Floating 5-slot dock tab bar (Wallet · Contacts · [Scan] · Activity · Settings).
- * Keeps Scan centered with high contrast (no neon-green clash with Home's primary CTA)
- * and gives every tab a crisp spring press + haptic tick.
+ * Floating dock tab bar: Wallet · Contacts · [Scan] · Activity · Settings, with
+ * Prismo before Settings when the user adds it. Scan is an action, not a tab,
+ * so it stays neutral: green marks only the selected tab here.
  */
 export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const { language, t } = useAppLanguage();
@@ -20,7 +20,8 @@ export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarPro
   const theme = useAppTheme();
   const tabStyles = useMemo(() => makeStyles(theme), [theme]);
   const pending = usePendingPaymentsCount();
-  const scanIndex = Math.ceil(state.routes.length / 2);
+  // Scan keeps one place, after the second tab, whatever else is in the bar.
+  const scanIndex = Math.min(2, Math.ceil(state.routes.length / 2));
 
   const renderItem = (route: typeof state.routes[number], index: number) => {
     const { options } = descriptors[route.key];
@@ -104,7 +105,7 @@ export function WalletTabBar({ state, descriptors, navigation }: BottomTabBarPro
           style={tabStyles.scanSlot}
         >
           <View style={tabStyles.scanButton}>
-            <Ionicons name="scan" size={20} color={theme.colors.primary[500]} />
+            <Ionicons name="scan" size={18} color={theme.colors.text.primary} />
           </View>
           <Text style={[tabStyles.label, tabStyles.scanLabel]} numberOfLines={1}>
             {t('Scan')}
@@ -170,7 +171,7 @@ const makeStyles = (theme: ReturnType<typeof useAppTheme>) =>
       fontWeight: theme.typography.fontWeight.bold,
     },
     label: {
-      fontSize: 10,
+      fontSize: 11,
       fontWeight: theme.typography.fontWeight.semibold,
       textAlign: 'center',
     },
@@ -181,17 +182,16 @@ const makeStyles = (theme: ReturnType<typeof useAppTheme>) =>
       justifyContent: 'center',
       gap: 2,
     },
+    // Same height as a tab's icon, so the labels share one baseline.
     scanButton: {
       width: 40,
-      height: 30,
+      height: 24,
       borderRadius: theme.borderRadius.full,
-      backgroundColor: theme.colors.primary[500] + '20',
-      borderWidth: 1.5,
-      borderColor: theme.colors.primary[500],
+      backgroundColor: theme.colors.surface.tertiary,
       alignItems: 'center',
       justifyContent: 'center',
     },
     scanLabel: {
-      color: theme.colors.primary[500],
+      color: theme.colors.text.secondary,
     },
   });
