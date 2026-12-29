@@ -24,6 +24,7 @@ import { ToastContainer } from './components/Toast';
 import { PersistenceLoading } from './components/PersistenceLoading';
 import { AppLockGate } from './components/AppLockGate';
 import { KaleidoPayRecovery } from './components/KaleidoPayRecovery';
+import { FlashnetSwapRecovery } from './components/FlashnetSwapRecovery';
 import { PhoneWalletApprover } from './components/PhoneWalletApprover';
 import PhoneWalletScreen from './screens/PhoneWalletScreen';
 import { NwcPaymentApprover } from './components/NwcPaymentApprover';
@@ -407,6 +408,7 @@ export default function App() {
               <QVACEnabledSync />
               <CrashReportingSync />
               <KaleidoPayRecovery />
+              <FlashnetSwapRecovery />
               <ChatNotifications />
               <PaymentNotifications />
               <AppThemeProvider>

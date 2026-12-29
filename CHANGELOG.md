@@ -94,6 +94,19 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Fixed
+- **Paying a contact uses the account that has the money.** A zap or a
+  payment to a contact was paid from whichever account connected first at
+  startup, so an empty Arkade account could be picked while Spark held the
+  funds. The sheet now pays from the first account that holds the amount
+  (Spark, then the RGB Lightning node, Bark, Arkade), says which one under the
+  amount, and says so in plain words when no account can pay.
+- **A Flashnet swap that was not confirmed no longer stays pending forever.**
+  The swap now keeps its quote and deposit references. The app asks the
+  provider about unconfirmed swaps when it opens and every minute, and marks
+  them completed or returned. Activity explains what happened, offers "Check
+  again", and lets the record be removed. Swaps recorded before this update
+  have no reference to ask about: Activity says to compare the balance and
+  lets them be removed.
 - **Receive keeps Share and Copy on screen.** The two buttons sit in a bar
   under the request instead of at the end of the scroll, where most phones cut
   them off.

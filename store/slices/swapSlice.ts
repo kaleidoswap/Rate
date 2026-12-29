@@ -44,6 +44,9 @@ export interface SwapExecution {
   // The provider's exact token output, used for display without rounding.
   executed_token_output?: { raw: string; precision: number };
   venue?: SwapVenue;
+  // What a Flashnet (Orchestra) swap left with the provider, so a swap whose
+  // outcome was not confirmed can be looked up again. Public references only.
+  provider_order?: { quoteId?: string; depositTxid?: string; orderId?: string; readToken?: string };
 }
 
 interface SwapState {
@@ -178,6 +181,15 @@ const swapSlice = createSlice({
       }
     },
     
+    /** A swap's later outcome (a pending one confirmed, refunded or failed). */
+    updateHistoryEntry: (state, action: PayloadAction<{ rfq_id: string; patch: Partial<SwapExecution> }>) => {
+      const entry = state.swapHistory.find(swap => swap.rfq_id === action.payload.rfq_id);
+      if (entry) Object.assign(entry, action.payload.patch, { updated_at: Date.now() });
+    },
+    removeFromHistory: (state, action: PayloadAction<string>) => {
+      state.swapHistory = state.swapHistory.filter(swap => swap.rfq_id !== action.payload);
+    },
+
     // Available assets
     setAvailableAssets: (state, action: PayloadAction<string[]>) => {
       state.availableAssets = action.payload;
@@ -265,6 +277,8 @@ export const {
   setCurrentExecution,
   updateExecutionStatus,
   addToHistory,
+  updateHistoryEntry,
+  removeFromHistory,
   setAvailableAssets,
   setVenue,
   setSwapProgress,

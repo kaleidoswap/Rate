@@ -85,9 +85,12 @@ export function describeSwapFailure(error: unknown): SwapFailureCopy {
 /** The SDK transfers to the pool before submitting the swap. Only confirmed recovery or a local pre-transfer rejection is safe to retry. */
 export function flashnetSwapNeedsVerification(error: unknown): boolean {
   const details = error as {
+    depositSent?: boolean;
     transferIds?: readonly string[];
     clawbackSummary?: { attempted?: boolean; totalTransfers?: number; successCount?: number; failureCount?: number };
   } | null | undefined;
+  // The deposit left the wallet and only the order's registration failed.
+  if (details?.depositSent) return true;
   if (details?.transferIds?.length) return true;
   const recovery = details?.clawbackSummary;
   if (recovery?.attempted && (recovery.totalTransfers ?? 0) > 0

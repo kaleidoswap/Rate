@@ -26,6 +26,8 @@ import { useBitcoinConversion } from '../utils/bitcoinUnits';
 import { feedback } from '../utils/feedback';
 import NostrService from '../services/NostrService';
 import { protocolManager } from '../services/protocols';
+import { lightningPayCandidates, lightningPayShortfall, pickLightningPayAccount } from '../services/lightningPayAccount';
+import { useAppSelector } from '../store/hooks';
 
 export interface ZapRecipient {
   name: string;
@@ -54,7 +56,7 @@ export default function ZapModal({
   visible,
   onClose,
   recipient,
-  availableSats,
+  availableSats: availableHint,
   onSuccess,
 }: Props) {
   const { bitcoinPrice, formatSatoshisToUSD } = useBitcoinConversion();
@@ -74,6 +76,15 @@ export default function ZapModal({
     }
     return Math.round(n);
   }, [value, inputMode, bitcoinPrice]);
+
+  // The account that pays: the first one, most direct for Lightning first, that holds the amount.
+  const byProtocol = useAppSelector(state => state.wallet?.btcBalance?.byProtocol);
+  // Connections can change while the sheet is closed: read them again each time it opens.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const candidates = useMemo(() => lightningPayCandidates(byProtocol), [byProtocol, visible]);
+  const payer = useMemo(() => pickLightningPayAccount(Math.max(amountSats, 1), candidates), [amountSats, candidates]);
+  // What can be spent is what the paying account holds.
+  const availableSats = availableHint ?? payer?.spendableSat;
 
   const reset = useCallback(() => {
     setValue('');
@@ -130,6 +141,12 @@ export default function ZapModal({
       return;
     }
 
+    if (!payer) {
+      feedback.error();
+      setError(lightningPayShortfall(amountSats, candidates));
+      return;
+    }
+
     setSending(true);
     setError(null);
     try {
@@ -154,8 +171,9 @@ export default function ZapModal({
         return;
       }
 
-      // 2) Pay the invoice with the active wallet protocol's Lightning adapter.
-      await protocolManager.sendPayment({ invoice: result.invoice });
+      // 2) Pay from the account chosen above: the one that holds the amount,
+      // not whichever account happened to connect first.
+      await protocolManager.sendPaymentVia(payer.protocol, { invoice: result.invoice });
 
       const isZap = 'isZap' in result ? Boolean(result.isZap) : false;
       feedback.send();
@@ -168,7 +186,7 @@ export default function ZapModal({
     } finally {
       setSending(false);
     }
-  }, [recipient, amountSats, comment, onSuccess, onClose, reset]);
+  }, [recipient, amountSats, comment, onSuccess, onClose, reset, payer, candidates]);
 
   if (!recipient) return null;
 
@@ -236,6 +254,7 @@ export default function ZapModal({
       />
 
       {secondary ? <Text style={styles.secondary}>≈ {secondary}</Text> : null}
+      {payer ? <Text style={styles.secondary}>Paid from {payer.name}</Text> : null}
 
       {/* Presets */}
       <View style={styles.presets}>

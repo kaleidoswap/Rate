@@ -244,6 +244,7 @@ export default function SwapScreen({ navigation, route }: Props) {
     swapString?: string,
     errorMessage?: string,
     received?: { raw: string; precision: number },
+    providerOrder?: SwapExecution['provider_order'],
   ) => {
     const historyAmount = (ticker: string, amount: number, raw?: number) => {
       if (!isBtcTicker(ticker)) return amount;
@@ -269,6 +270,7 @@ export default function SwapScreen({ navigation, route }: Props) {
       to_amount_estimated: q.venue === 'flashnet' && !received,
       executed_token_output: received && !isBtcTicker(q.to_asset) ? received : undefined,
       venue: q.venue,
+      ...(providerOrder ? { provider_order: providerOrder } : {}),
     }));
   };
 
@@ -691,7 +693,7 @@ export default function SwapScreen({ navigation, route }: Props) {
           txid: result?.outboundTransferId || '',
         }));
         // Flashnet settles instantly (no status polling), so record history here.
-        recordSwapHistory(quote, 'completed', result?.outboundTransferId || '', undefined, undefined, received);
+        recordSwapHistory(quote, 'completed', result?.outboundTransferId || '', undefined, undefined, received, result?.providerOrder);
         dispatch(setExecuting(false));
         // Keep the modal open and show a success screen (Flashnet settles
         // instantly — no status polling — so this is the only confirmation).
@@ -802,7 +804,9 @@ export default function SwapScreen({ navigation, route }: Props) {
       // A failure after Flashnet starts may leave a settled swap or funds to recover.
       if (flashnetSubmitted && flashnetSwapNeedsVerification(error)) {
         setSwapProgress('idle');
-        recordSwapHistory(quote, 'pending', undefined, swapString, error instanceof Error ? error.message : copy.title);
+        // With the provider's references the app checks this swap again by itself (FlashnetSwapRecovery).
+        recordSwapHistory(quote, 'pending', undefined, swapString, error instanceof Error ? error.message : copy.title, undefined,
+          (error as { providerOrder?: SwapExecution['provider_order'] } | null)?.providerOrder);
         setSwapFailure({ ...SWAP_UNCONFIRMED_COPY, unconfirmed: true });
         dispatch(setExecuting(false));
         refreshAfterSwap();

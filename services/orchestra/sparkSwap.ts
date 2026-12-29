@@ -145,15 +145,29 @@ export function createOrchestraSparkClientManager(deps: OrchestraSparkSwapDeps) 
         txHash = typeof res === 'string' ? res : (res?.txid ?? res?.id);
       }
 
-      const submitted: any = await orchestra.submitOrder({
-        quoteId: quote.quoteId,
-        ...(txHash ? { sparkTxHash: txHash } : {}),
-      });
+      // From here the funds are with the provider. A failure to register the
+      // order does not mean the swap failed: keep the references so it can be
+      // looked up again (see ./flashnetSwapStatus.ts).
+      const providerOrder = { quoteId: quote.quoteId, ...(txHash ? { depositTxid: txHash } : {}) };
+      let submitted: any;
+      try {
+        submitted = await orchestra.submitOrder({
+          quoteId: quote.quoteId,
+          ...(txHash ? { sparkTxHash: txHash } : {}),
+        });
+      } catch (error) {
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { providerOrder, depositSent: true });
+      }
 
       return {
         accepted: true,
         outboundTransferId: submitted?.orderId ?? submitted?.id ?? txHash ?? quote.quoteId,
         quoteId: quote.quoteId,
+        providerOrder: {
+          ...providerOrder,
+          ...(submitted?.orderId ? { orderId: String(submitted.orderId) } : {}),
+          ...(submitted?.readToken ? { readToken: String(submitted.readToken) } : {}),
+        },
         amountOut: submitted?.amountOut ?? quote.estimatedOut,
         error: submitted?.error as string | undefined,
         refundTransferId: submitted?.refundTransferId as string | undefined,
