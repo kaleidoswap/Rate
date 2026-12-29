@@ -70,6 +70,16 @@ describe('Spark balance', () => {
     Object.defineProperty(adapter, 'rawWallet', { get: () => ({ getCachedBalance: async () => ({ satsBalance: { incoming: 1200n } }) }) });
     expect(await adapter.getBtcBalance()).toEqual({ confirmed: 5000, unconfirmed: 1200, total: 6200 });
   });
+  it('uses the last Spark balance when a later read times out', async () => {
+    const adapter = new MobileSparkAdapter();
+    const read = jest.spyOn(Object.getPrototypeOf(Object.getPrototypeOf(adapter)), 'getBtcBalance')
+      .mockResolvedValueOnce({ confirmed: 10000, unconfirmed: 0, total: 10000 })
+      .mockRejectedValueOnce(new Error('spark.getBalance timed out after 8000ms'));
+    expect(await adapter.getBtcBalance()).toEqual({ confirmed: 10000, unconfirmed: 0, total: 10000 });
+    expect(await adapter.getBtcBalance()).toEqual({ confirmed: 10000, unconfirmed: 0, total: 10000 });
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockRestore();
+  });
   it('keeps the spendable balance when nothing is incoming or the read fails', async () => {
     const adapter = new MobileSparkAdapter();
     Object.defineProperty(adapter, 'rawWallet', { get: () => ({ getCachedBalance: async () => { throw new Error('x'); } }) });

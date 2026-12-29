@@ -1,0 +1,49 @@
+diff --git a/ios/AudioPlayer.swift b/ios/AudioPlayer.swift
+--- a/ios/AudioPlayer.swift
++++ b/ios/AudioPlayer.swift
+@@ -32,13 +32,17 @@
+   private var shouldInstallAudioTap = false
+   weak var owningRegistry: AudioComponentRegistry?
+   var onPlaybackComplete: (() -> Void)?
++  // AVPlayerItem.currentTime() is a synchronous call into the playback queue.
++  // Reading it from a main-thread status callback can deadlock that queue and
++  // freeze the app until relaunch. The periodic observer already reports time.
++  private var lastCurrentTime: Double = 0
+ 
+   var duration: Double {
+     ref.currentItem?.duration.seconds ?? 0.0
+   }
+ 
+   var currentTime: Double {
+-    ref.currentItem?.currentTime().seconds ?? 0.0
++    lastCurrentTime
+   }
+ 
+   init(_ ref: AVPlayer, interval: Double) {
+@@ -139,6 +143,7 @@
+     } ?? CMTime.positiveInfinity
+ 
+     await ref.currentItem?.seek(to: time, toleranceBefore: toleranceBefore, toleranceAfter: toleranceAfter	)
++    lastCurrentTime = seconds
+     updateStatus(with: [
+       "currentTime": currentTime
+     ])
+@@ -183,6 +188,7 @@
+     if samplingEnabled {
+       uninstallTap()
+     }
++    lastCurrentTime = 0
+     ref.replaceCurrentItem(with: AudioUtils.createAVPlayerItem(from: source))
+ 
+     if wasSamplingEnabled {
+@@ -302,8 +308,9 @@
+         return
+       }
+ 
++      self.lastCurrentTime = time.seconds.isNaN ? 0 : time.seconds
+       self.updateStatus(with: [
+-        "currentTime": time.seconds
++        "currentTime": self.lastCurrentTime
+       ])
+     }
+   }

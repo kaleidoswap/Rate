@@ -107,7 +107,7 @@ export function AmountEditorModal({ visible, onClose, initialSats, initialAssetV
       : !Number.isFinite(units) || units <= 0 ? 'Enter a valid amount.'
       : overMax ? `Not enough ${asset.unit}${asset.availableLabel ? ` · ${asset.availableLabel}` : ''}.`
       : asset.availableLabel ?? ''
-    : empty ? (sending ? (maxSats !== undefined && maxSats > 0 ? `Available: ${maxSats.toLocaleString('en-US')} ${bitcoinUnit}.` : 'This request has no amount: you choose how much to send.') : amountRequired ? 'Enter the amount to receive.' : 'The sender chooses the amount.')
+    : empty ? (sending ? (maxSats !== undefined && maxSats > 0 ? `Available: ${bitcoinUnit === 'sats' ? `${maxSats.toLocaleString('en-US')} sats` : `${(maxSats / 1e8).toFixed(8)} BTC`}.` : 'This request has no amount: you choose how much to send.') : amountRequired ? 'Enter the amount to receive.' : 'The sender chooses the amount.')
       : !valid ? 'Enter a valid amount of at least 1 sat.'
       : fiat ? `${tokenValue(sats)} ${bitcoinUnit}`
       : rate ? `≈ ${fiatSymbol}${((sats / 1e8) * rate).toFixed(2)} ${fiatCode}`
@@ -118,7 +118,7 @@ export function AmountEditorModal({ visible, onClose, initialSats, initialAssetV
       <View style={{ alignItems: 'center', gap: t.spacing[2], paddingVertical: t.spacing[2] }}>
         <Text accessibilityLabel="Requested amount" accessibilityLiveRegion="polite"
           style={{ fontSize: t.typography.fontSize['4xl'], fontWeight: '700', color: value ? t.colors.text.primary : t.colors.text.muted, fontVariant: ['tabular-nums'] }}>
-          {value ? groupComposedAmount(value) : (sending ? '0' : 'Any amount')}
+          {value ? groupComposedAmount(value) : (sending || amountRequired ? '0' : 'Any amount')}
         </Text>
         {asset
           ? <Text style={muted}>{asset.unit}</Text>
@@ -162,10 +162,10 @@ export function AmountEditorModal({ visible, onClose, initialSats, initialAssetV
           style={{ minHeight: 40, paddingHorizontal: t.spacing[4], justifyContent: 'center', borderRadius: t.borderRadius.full, backgroundColor: t.colors.surface.secondary }}>
           <Text style={{ color: t.colors.text.primary, fontWeight: '600' }}>${usd}</Text>
         </TouchableOpacity>)}
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Any amount: the sender decides" onPress={() => { feedback.select(); setValue(''); }}
+        {!amountRequired && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Any amount: the sender decides" onPress={() => { feedback.select(); setValue(''); }}
           style={{ minHeight: 40, paddingHorizontal: t.spacing[4], justifyContent: 'center', borderRadius: t.borderRadius.full, backgroundColor: empty ? t.colors.primary[500] : t.colors.surface.secondary }}>
           <Text style={{ color: empty ? t.colors.text.inverse : t.colors.text.primary, fontWeight: '600' }}>Any amount</Text>
-        </TouchableOpacity>
+        </TouchableOpacity>}
       </View>}
       {requestOptions && <>
         <Text style={label}>What is it for? · optional</Text>

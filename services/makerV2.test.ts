@@ -77,6 +77,21 @@ describe('makerV2 service', () => {
     expect(quote.expectedAmount).toBe(101200);
   });
 
+  it('keeps the maker rejection detail when a submarine invoice is refused', async () => {
+    const mockFetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      text: async () => JSON.stringify({
+        error: 'invoice_no_route',
+        details: "no route to the invoice's payee within the 1007000 msat routing-fee budget and the 264-block CLTV budget",
+      }),
+    });
+    await expect(createMakerV2SubmarineSwap(
+      { makerUrl: 'https://maker.signet.kaleidoswap.com', from: 'BTC', to: 'BTC', invoice: 'lnbcrt775u1test' },
+      mockFetch as any,
+    )).rejects.toThrow(/invoice_no_route: no route to the invoice's payee/);
+  });
+
   it('polls swap status and computes fee estimates', async () => {
     const mockFetch = jest.fn().mockResolvedValue({
       ok: true,

@@ -617,8 +617,10 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     }
     const spark = protocolManager.getAdapterIfAvailable('SPARK');
     if (!spark?.isConnected()) throw new Error('Spark is not connected');
+    // Spark asks its Lightning provider for the invoice. That call often needs
+    // longer than the 8s default used for a local address read.
     const invoice = await runReceiveOperation('Create Spark Lightning invoice', () =>
-      spark.createInvoice({ layer: 'BTC_LN', ...amountPart, description, expirySeconds }));
+      spark.createInvoice({ layer: 'BTC_LN', ...amountPart, description, expirySeconds }), 25_000);
     return { invoice: invoice.invoice, protocol: 'SPARK', monitor: 'invoice' };
   };
 

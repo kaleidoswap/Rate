@@ -24,6 +24,7 @@ import { rgbWalletSupport } from '../utils/rgb-wallet';
 import { usePolicy } from '../hooks/usePolicy';
 import { useBitcoinPrice, useDisplayAmount } from '../utils/bitcoinUnits';
 import { tokenValueSats } from '../utils/portfolio';
+import { headlineBitcoin } from '../utils/wallet-balance-summary';
 import { btcInputFromWallet, buildAssetInventory, inventoryBtc, inventoryTokens, liteUsdAssetIds as liteUsdIdsOf } from '../utils/asset-inventory';
 import { useAssetInventory } from '../hooks/useAssetInventory';
 import { assetDetailForItem } from '../utils/asset-list-model';
@@ -93,6 +94,7 @@ export default function AssetsScreen({ navigation, route }: Props) {
     ]);
   }, [btcBalance?.networkChains]);
 
+  const headline = btcBalance?.summary ? headlineBitcoin(btcBalance.summary) : null;
   const assetList = useAssetListView({
     btcNetworks: btc.networks,
     btcMainnetNetworks: btcBalance?.mainnetNetworks,
@@ -101,14 +103,14 @@ export default function AssetsScreen({ navigation, route }: Props) {
     // Before any balance is known, bitcoin isn't listed as zero.
     showBtc: btcBalance != null,
     assets: tokens,
-    btcPriceUSD,
+    btcPriceUSD: headline?.testOnly ? 0 : btcPriceUSD,
     liteUsdAssetIds,
     testProtocols,
   }, walletKey);
 
   // The headline matches the dashboard's: bitcoin held plus dollar tokens at $1.
-  const totalSats = (btcBalance?.summary?.total ?? btcBalance?.vanilla?.spendable ?? 0)
-    + tokenValueSats(tokens, btcPriceUSD, testProtocols);
+  const totalSats = (headline?.sats ?? btcBalance?.vanilla?.spendable ?? 0)
+    + (headline?.testOnly ? 0 : tokenValueSats(tokens, btcPriceUSD, testProtocols));
   const total = formatDisplayAmount(totalSats);
   const hasHoldings = btcBalance != null || tokens.length > 0;
   const balanceStatus = refreshResult === 'unavailable' ? 'Could not refresh your balances.'
@@ -167,7 +169,8 @@ export default function AssetsScreen({ navigation, route }: Props) {
               <Text style={styles.totalUnit}>{total.unitLabel}</Text>
             )}
           </View>
-          {hasHoldings && !!total.secondary && <AmountText style={styles.totalSecondary}>{total.secondary}</AmountText>}
+          {hasHoldings && headline?.testOnly && <AmountText style={styles.totalSecondary}>Test funds</AmountText>}
+          {hasHoldings && !headline?.testOnly && !!total.secondary && <AmountText style={styles.totalSecondary}>{total.secondary}</AmountText>}
           {balanceStatus && <Text style={styles.balanceStatus} accessibilityLiveRegion="polite">
             {balanceStatus}{portfolio?.updatedAt ? ` Last updated ${new Date(portfolio.updatedAt).toLocaleString()}.` : ''}
           </Text>}

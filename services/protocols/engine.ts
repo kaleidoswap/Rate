@@ -333,6 +333,13 @@ export interface RgbL1ConnectOptions {
    * asked the user to start without it (Settings).
    */
   skipCloudRestore?: boolean
+  /** Internal: the indexer already failed once and this connect is the retry. */
+  indexerRetry?: boolean
+}
+
+/** A dropped Esplora response is often gone on the next request. */
+function isTransientRgbIndexerError(message: string): boolean {
+  return /ERR_RGB_INDEXER|UnexpectedEof|Esplora error|Indexer:/i.test(message)
 }
 
 function connectRgbL1(
@@ -476,6 +483,14 @@ async function connectRgbL1Once(
   } catch (error: unknown) {
     // With its ERR_RGB_* code: Settings › RGB shows it and the RGB diagnostics keep it.
     const msg = recordRgbConnectionError(network, error).message
+    if (!opts.indexerRetry && isTransientRgbIndexerError(msg)) {
+      console.warn('[initializeWdkProtocols] RGB_L1 indexer failed, retrying:', msg)
+      if (manager.getAdapterIfAvailable('RGB_L1')) {
+        try { await manager.disconnect('RGB_L1') } catch { /* the failed open may not have registered */ }
+      }
+      await new Promise(resolve => setTimeout(resolve, 800))
+      return connectRgbL1Once(manager, mnemonic, results, { ...opts, skipCloudRestore: true, indexerRetry: true })
+    }
     console.error('[initializeWdkProtocols] RGB_L1 failed:', msg)
     results.set('RGB_L1', { success: false, error: msg })
   } finally {

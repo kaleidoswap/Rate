@@ -21,6 +21,9 @@ export function sparkTransferStatus(status: unknown): 'confirmed' | 'failed' | '
 
 /** Expose the WDK's read-only fee quotes without sending a payment. */
 export class MobileSparkAdapter extends SparkWdkAdapter {
+  /** Last balance Spark actually returned, used when a later read times out. */
+  private lastBalance: { confirmed: number; unconfirmed: number; total: number } | null = null;
+
   /**
    * Adds Spark transfers received but not yet claimed (the SDK claims them
    * every ~10 s) as unconfirmed, so they show as "Incoming" instead of being
@@ -31,9 +34,14 @@ export class MobileSparkAdapter extends SparkWdkAdapter {
     try {
       base = await super.getBtcBalance();
     } catch (error) {
-      // The engine gives Spark 8s. A single slow gateway read should not fail the quote.
+      // The engine gives Spark 8s. Send gives the whole quote 15s, so a second
+      // 8s read makes Lightning pay fail as "Provider did not respond".
       if (!(error instanceof Error) || !/timed out/i.test(error.message)) throw error;
-      base = await super.getBtcBalance();
+      if (this.lastBalance) base = this.lastBalance;
+      else base = await super.getBtcBalance();
+    }
+    if (base && Number.isFinite(Number(base.confirmed))) {
+      this.lastBalance = { confirmed: Number(base.confirmed), unconfirmed: Number(base.unconfirmed ?? 0), total: Number(base.total ?? base.confirmed) };
     }
     let incoming = 0;
     try {

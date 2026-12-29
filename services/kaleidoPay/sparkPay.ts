@@ -218,8 +218,11 @@ export function createSparkLightningAccount(spark: SparkPayAdapter, network: Net
     async prepare(preview) {
       const { invoice, amountless, expiresAt } = lightningInvoiceFor(preview);
       const amount = preview.request.amountSat;
+      // Send gives a quote 15s. A Spark fee lookup that uses the whole window
+      // makes the screen report that the provider did not respond, even though
+      // a missing fee can fall back to a marked maximum.
       const [quoted, spendable] = await Promise.all([
-        estimatePaymentFee(spark, { method: 'lightning', destination: invoice, amountSats: amount, amountless }).catch(() => null),
+        estimatePaymentFee(spark, { method: 'lightning', destination: invoice, amountSats: amount, amountless }, 8_000).catch(() => null),
         sparkSpendable(spark),
       ]);
       const feeSat = quoted ?? fallbackLightningFee(amount);

@@ -33,7 +33,12 @@ import { Button } from '../components/Button';
 
 function makerSwapError(error: unknown, fallback = 'Could not create Maker v2 swap.'): string {
   const message = error instanceof Error ? error.message : '';
-  if (/invalid_invoice/i.test(message)) return 'The maker rejected this Lightning invoice. Create a new invoice and try again.';
+  const detail = message.replace(/^Maker swap rejected:\s*/i, '');
+  if (/invoice_no_route/i.test(message)) {
+    return `The maker cannot pay this Lightning invoice. ${detail}`;
+  }
+  if (/amountless_invoice/i.test(message)) return 'The maker needs a Lightning invoice that includes an amount.';
+  if (/invalid_invoice/i.test(message)) return `The maker rejected this invoice. ${detail}`;
   if (/abort/i.test(message)) return 'The maker did not answer in time. Try again.';
   return message || fallback;
 }
@@ -159,9 +164,18 @@ function MakerRoutesSession({ walletId, network, url, navigation }: { walletId?:
         if (!spark?.isConnected?.() || typeof spark.createInvoice !== 'function') {
           throw new Error('Connect Spark to receive the Lightning leg of this submarine swap.');
         }
-        const invResult = await spark.createInvoice({ amountSats: rawAmt, memo: `KaleidoSwap ${selection.from} → ${selection.to}` });
+        // Spark's adapter treats a missing BTC_LN layer as a Spark address invoice.
+        // The maker only accepts a BOLT11 Lightning invoice.
+        const invResult = await spark.createInvoice({
+          layer: 'BTC_LN',
+          amount: rawAmt,
+          description: `KaleidoSwap ${selection.from} → ${selection.to}`,
+        });
         const invoice = typeof invResult === 'string' ? invResult : (invResult?.invoice ?? invResult?.paymentRequest ?? '');
         if (!invoice) throw new Error('Could not generate a Spark Lightning invoice.');
+        if (!/^(lnbc|lntbs|lntb|lnbcrt)/i.test(invoice.trim())) {
+          throw new Error('Spark did not return a Lightning invoice for this swap.');
+        }
         const created = await createMakerV2SubmarineSwap({
           makerUrl: activeUrl,
           from: selection.rawFrom,

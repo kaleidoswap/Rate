@@ -37,6 +37,7 @@ export async function runReceiveOperation<T>(
   const startedAt = globalThis.performance?.now?.() ?? Date.now();
   const controller = new AbortController();
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
   const abortFromParent = () => controller.abort(parentSignal?.reason);
 
   try {
@@ -54,12 +55,21 @@ export async function runReceiveOperation<T>(
       task(controller.signal),
       new Promise<T>((_, reject) => {
         timeoutId = setTimeout(() => {
-          controller.abort(new ReceiveOperationTimeoutError(operation, timeoutMs));
-          reject(new ReceiveOperationTimeoutError(operation, timeoutMs));
+          // Hermes can drop AbortSignal.reason, and the abort listener runs
+          // before the timeout rejection. Remember the timeout so it is not
+          // reported as a cancellation.
+          timedOut = true;
+          const error = new ReceiveOperationTimeoutError(operation, timeoutMs);
+          controller.abort(error);
+          reject(error);
         }, timeoutMs);
       }),
       new Promise<T>((_, reject) => {
         controller.signal.addEventListener('abort', () => {
+          if (timedOut) {
+            reject(new ReceiveOperationTimeoutError(operation, timeoutMs));
+            return;
+          }
           reject(
             controller.signal.reason instanceof Error
               ? controller.signal.reason

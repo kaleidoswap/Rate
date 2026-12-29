@@ -60,6 +60,9 @@ patchedDependencies:
   deepmerge@4.3.1:
     hash: 0aca78067065e9f0c2114ed45e21347cc93e7600cef2e5de0493aabc94c66d16
     path: patches/deepmerge@4.3.1.patch
+  expo-audio@1.1.1:
+    hash: 7243799201a7ce4c186d1d036c43e328911872bca6aff43fa7191bb268455722
+    path: patches/expo-audio@1.1.1.patch
   metro@0.83.3:
     hash: fdb75734e8b3226d6728dd4b137ce0747a30c033f86b7d3bb37df04d34d08122
     path: patches/metro@0.83.3.patch
@@ -178,7 +181,7 @@ importers:
         version: 12.0.13(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(typescript@5.9.3)
       expo-audio:
         specifier: ~1.1.1
-        version: 1.1.1(expo-asset@12.0.13(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(typescript@5.9.3))(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)
+        version: 1.1.1(patch_hash=7243799201a7ce4c186d1d036c43e328911872bca6aff43fa7191bb268455722)(expo-asset@12.0.13(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(typescript@5.9.3))(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)
       expo-background-task:
         specifier: ~1.0.10
         version: 1.0.10(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))
@@ -12087,7 +12090,7 @@ snapshots:
       - supports-color
       - typescript
 
-  expo-audio@1.1.1(expo-asset@12.0.13(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(typescript@5.9.3))(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4):
+  expo-audio@1.1.1(patch_hash=7243799201a7ce4c186d1d036c43e328911872bca6aff43fa7191bb268455722)(expo-asset@12.0.13(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(typescript@5.9.3))(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4):
     dependencies:
       expo: 54.0.37(@babel/core@7.29.7)(@expo/metro-runtime@6.1.2)(graphql@16.14.2)(react-native-webview@13.16.1(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4))(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(typescript@5.9.3)
       expo-asset: 12.0.13(expo@54.0.37)(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)(typescript@5.9.3)

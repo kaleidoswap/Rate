@@ -10,7 +10,7 @@ export function receivePrepareErrorMessage(
   opts: { rgb: boolean; advanced: boolean; onDevice: boolean },
 ): string {
   if (opts.rgb) return rgbReceiveErrorMessage(message, { advanced: opts.advanced, onDevice: opts.onDevice });
-  if (/was cancelled|canceled/i.test(message)) return 'The receive request was interrupted. Try again.';
+  if (/was cancelled|canceled/i.test(message)) return 'The receive request stopped before the wallet answered. Try again.';
   if (/timed out|timeout/i.test(message)) return 'The wallet took too long to prepare this request. Try again.';
   if (/Network request failed|Failed to fetch|network/i.test(message)) return 'Couldn’t reach the network. Check your connection and try again.';
   if (/not connected|disconnected/i.test(message)) return 'This account is not connected. Reconnect it in Settings and try again.';

@@ -5,6 +5,8 @@ import MakerRoutesScreen from './MakerRoutesScreen';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadMakerCatalog } from '../services/makerRoutes';
 import { createArkadeLightningReceive, claimArkadeLightningReceive } from '../services/kaleidoPay/arkadeIntents';
+import { protocolManager } from '../services/protocols';
+import { createMakerV2SubmarineSwap } from '../services/makerV2';
 const mockOptions = { network: 'mutinynet', makerUrl: 'https://maker.signet.kaleidoswap.com', wallet: {}, arkServerUrl: 'https://ark.test' };
 jest.mock('../store/hooks', () => ({ useAppSelector: (fn: any) => fn({ wallet: { activeWallet: { id: 19 } } }) }));
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
@@ -15,6 +17,7 @@ jest.mock('../services/kaleidoPay/arkadeIntents', () => ({ createArkadeLightning
 jest.mock('../services/protocols', () => ({ protocolManager: { getAdapterIfAvailable: jest.fn() }, rgbAccountAdapter: jest.fn() }));
 jest.mock('../services/DatabaseService', () => ({ __esModule: true, default: { getInstance: () => ({ getActiveWallet: async () => null }) } }));
 jest.mock('../services/makerRoutes', () => ({ ...jest.requireActual('../services/makerRoutes'), loadMakerCatalog: jest.fn() }));
+jest.mock('../services/makerV2', () => ({ ...jest.requireActual('../services/makerV2'), createMakerV2SubmarineSwap: jest.fn() }));
 const entry = { id: 'reverse:BTC:ARKD', kind: 'reverse', from: 'Lightning', to: 'Arkade', pairId: 'p', min: 10000, max: 100000, feePercent: 0.5, action: 'receive-arkade' };
 const catalog = { url: mockOptions.makerUrl, network: 'mutinynet', checkedAt: 1, halted: false, routes: [entry] };
 const receipt = { rfqId: 'rfq1', invoice: 'ln-test', amountSats: 10000, payAmountSats: 10100, provider: 'KaleidoSwap', expiresAt: 2000000000 };
@@ -67,4 +70,22 @@ test('offline reopening retains the receipt and never offers a replacement payme
   expect(v.queryByText('Done')).toBeNull();
   expect(createArkadeLightningReceive).not.toHaveBeenCalled();
   expect(await AsyncStorage.getItem(`rate-maker-receive:19:mutinynet:${mockOptions.makerUrl}`)).not.toBeNull();
+});
+
+test('a submarine swap asks Spark for a Lightning invoice and shows the maker route failure', async () => {
+  const createInvoice = jest.fn(async () => ({ invoice: 'lnbcrt775u1spark' }));
+  (protocolManager.getAdapterIfAvailable as jest.Mock).mockReturnValue({ isConnected: () => true, createInvoice });
+  (createMakerV2SubmarineSwap as jest.Mock).mockRejectedValue(new Error("Maker swap rejected: invoice_no_route: no route to the invoice's payee"));
+  (loadMakerCatalog as jest.Mock).mockResolvedValue({
+    ...catalog,
+    routes: [{ id: 'sub', kind: 'submarine', from: 'Bitcoin · on-chain', to: 'Bitcoin · Lightning', rawFrom: 'BTC', rawTo: 'BTC', pairId: 'p', pairHash: 'h', rate: 1, min: 77500, max: 999476, feePercent: 0.3, action: 'submarine-v2' }],
+  });
+  const v = render(<MakerRoutesScreen navigation={{ navigate: jest.fn() }} />);
+  await act(async () => {});
+  fireEvent.press(v.getByText('Swap to Bitcoin · Lightning'));
+  fireEvent.changeText(v.getByLabelText('Swap amount'), '77500');
+  await act(async () => { fireEvent.press(v.getByText('Create Maker v2 swap')); });
+  expect(createInvoice).toHaveBeenCalledWith({ layer: 'BTC_LN', amount: 77500, description: 'KaleidoSwap Bitcoin · on-chain → Bitcoin · Lightning' });
+  expect(createMakerV2SubmarineSwap).toHaveBeenCalledWith(expect.objectContaining({ invoice: 'lnbcrt775u1spark', from: 'BTC', to: 'BTC' }));
+  expect(v.getByText(/The maker cannot pay this Lightning invoice/)).toBeTruthy();
 });
