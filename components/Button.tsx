@@ -116,7 +116,7 @@ export const Button: React.FC<ButtonProps> = ({
 
   const handlePress = () => {
     if (isInactive) return;
-    feedback.tap();
+    feedback?.tap?.();
     onPress();
   };
 
