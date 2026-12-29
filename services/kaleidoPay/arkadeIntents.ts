@@ -13,6 +13,7 @@ import lightningPreviewCard from './arkadeLightningSolver.json';
  * refused (nothing funded) when it asks for more than the approved total.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isSwapClientId, lightningReceivePhase, receiveLightningIntoArkade, resumeArkadeSwaps, type ArkadeSwapClientOptions } from './arkadeSwapClient';
 import { decode as decodeBolt11Raw } from 'light-bolt11-decoder';
 import type {
   ArkadeIntentsVenue, ArkadeSwapPhase, ArkadeSwapRecord, ArkadeSwapStore, ReconcileReport,
@@ -370,6 +371,10 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
 
   async function quoteOptions(preview: Preview, route: Route): Promise<AccountQuoteOption[]> {
     const facts = check(preview, route);
+    // Say so before the review, instead of offering a payment that can only fail at the last step.
+    if (!venueRequestsLightning('requestLightningSend')) {
+      throw new Error('Paying Lightning from Arkade is not available in this version of the app. Pay from another account.');
+    }
     const fundingFee = opts.fundingFee();
     const [list, balance] = await Promise.all([providers(), opts.balance().catch(() => null)]);
     if (!list.length) throw new Error('No Arkade swap provider pays Lightning on this network right now.');
@@ -412,6 +417,10 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
   function reconcile(): Promise<ReconcileReport | null> {
     reconciling ??= (async () => {
       const venue = recoveryVenue();
+      // Receives made through Arkade's swap client resume there; the venue keeps earlier swaps.
+      let wallet: Wallet | null = null;
+      try { wallet = opts.wallet(); } catch { /* not connected */ }
+      if (wallet) void resumeArkadeSwaps({ wallet, mainnet: registryNetwork(opts.arkNetwork(), network) === 'bitcoin', fetchImpl: opts.fetchImpl });
       return venue ? venue.reconcile() : null;
     })().catch(() => null).finally(() => { reconciling = null; });
     return reconciling;
@@ -600,6 +609,14 @@ function receiveProviders(opts: ArkadeLightningReceiveOptions) {
   return source;
 }
 
+/** Whether the installed swap package still has the request functions the venue's Lightning swaps call. */
+const venueRequestsLightning = (request: 'requestLightningReceive' | 'requestLightningSend' = 'requestLightningReceive'): boolean =>
+  typeof (load().protocol as Record<string, unknown>)[request] === 'function';
+
+const swapClientOptions = (opts: Pick<ArkadeLightningReceiveOptions, 'wallet' | 'network' | 'arkNetwork' | 'fetchImpl'>): ArkadeSwapClientOptions => ({
+  wallet: opts.wallet, mainnet: registryNetwork(opts.arkNetwork, opts.network) === 'bitcoin', fetchImpl: opts.fetchImpl,
+});
+
 /** Headroom over the card estimate a binding quote may use before it is refused. */
 const receiveFeeCap = (estimate: number, amountSats: number) => estimate + Math.ceil(amountSats * 0.005) + 10;
 
@@ -611,6 +628,14 @@ const receiveFeeCap = (estimate: number, amountSats: number) => estimate + Math.
 export async function createArkadeLightningReceive(opts: ArkadeLightningReceiveOptions, amountSats: number): Promise<ArkadeLightningReceive> {
   if (!Number.isSafeInteger(amountSats) || amountSats <= 0) throw new Error('Set an amount: Lightning into Arkade needs one.');
   if (!opts.wallet || !opts.arkServerUrl) throw new Error('Arkade is not connected.');
+  // The venue asks a chosen provider (KaleidoSwap first) through request functions that
+  // @arkade-os/swap removed in 0.1.24. Without them, Arkade's own swap client asks the
+  // network's solvers and keeps the swap's record itself; it cannot be pointed at one provider.
+  if (!venueRequestsLightning()) {
+    if (opts.providerId) throw new Error('This provider cannot be asked on its own in this version of the app. Use Receive › Lightning into Arkade instead.');
+    const receive = await receiveLightningIntoArkade(swapClientOptions(opts), amountSats);
+    return { rfqId: receive.id, invoice: receive.invoice, amountSats, payAmountSats: receive.payAmountSats, provider: receive.provider, expiresAt: receive.expiresAt };
+  }
   const available = await receiveProviders(opts)();
   const list = opts.providerId ? available.filter(p => p.id === opts.providerId) : available;
   const reasons: string[] = [];
@@ -661,6 +686,7 @@ export async function claimArkadeLightningReceive(
   wallet: Wallet, arkServerUrl: string, rfqId: string, store: ArkadeSwapStore = arkadeIntentsStore,
 ): Promise<ArkadeSwapPhase | undefined> {
   if (!wallet || !arkServerUrl) return undefined;
+  if (isSwapClientId(rfqId)) return lightningReceivePhase(wallet, rfqId);
   let stores = claimVenues.get(wallet);
   if (!stores) { stores = new Map(); claimVenues.set(wallet, stores); }
   let contexts = stores.get(store);
