@@ -455,6 +455,8 @@ export function rgbWalletErrorMessage(error: unknown, action: 'issue' | 'utxos' 
   if (action === 'delete') return 'The transfer couldn’t be removed. Try again.';
   if (action === 'inflate') return 'The new supply couldn’t be issued. Try again.';
   if (action === 'drain') return 'The bitcoin couldn’t be sent. Nothing left your wallet. Try again.';
+  if (action === 'receive') return 'The receive request couldn’t be created. Try again.';
+  if (action === 'connect') return 'The RGB wallet couldn’t connect. Try again.';
   return 'The transfer couldn’t be cancelled. Try again.';
 }
 

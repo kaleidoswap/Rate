@@ -1,7 +1,7 @@
 import { runReceiveOperation as boundedBalanceRead } from '../utils/receive-session';
 import { WalletSetupPrompt } from '../components/WalletSetupPrompt';
 import { useAppSelector } from '../store/hooks';
-import { bitcoinByNetwork, btcBalanceFromProtocols, mainnetBitcoinByNetwork, summarizeBitcoinBalances, withProtocolBalance, type BtcBalanceState } from '../utils/wallet-balance-summary';
+import { bitcoinByNetwork, btcBalanceFromProtocols, headlineBitcoin, mainnetBitcoinByNetwork, summarizeBitcoinBalances, withProtocolBalance, type BtcBalanceState } from '../utils/wallet-balance-summary';
 import { saveBalanceSnapshot, snapshotWalletKey, takeBalanceSnapshot, type SnapshotChannel } from '../services/balanceSnapshot';
 import { registerBalanceRefresh, type BalanceRefreshResult } from '../services/balanceRefresh';
 import { adapterChain, receiveAccountChain } from '../services/kaleidoPay/connect';
@@ -411,7 +411,14 @@ export default function DashboardScreen({ navigation }: Props) {
             await boundedBalanceRead('Bark sync', () => syncBarkForUpdates(), 20_000)
               .catch(error => { barkSyncFailed = true; console.warn('Bark sync failed:', error); });
           }
-          const btc = await boundedBalanceRead(`${protocol} balance`, () => adapter!.getBtcBalance(), 60_000);
+          let btc;
+          try {
+            btc = await boundedBalanceRead(`${protocol} balance`, () => adapter!.getBtcBalance(), 60_000);
+          } catch (first) {
+            // One retry: a single slow Esplora or Spark read should not leave Home on a refresh error.
+            console.warn('Balance fetch retry:', protocol, first);
+            btc = await boundedBalanceRead(`${protocol} balance`, () => adapter!.getBtcBalance(), 60_000);
+          }
           if (current()) {
             markWalletStartup('first-live-balance');
             setDisplayedBalance(withProtocolBalance(balanceStateRef.current, protocol, btc));
@@ -739,8 +746,9 @@ export default function DashboardScreen({ navigation }: Props) {
   const bitcoinSummary = useMemo(() => summarizeBitcoinBalances(
     protocolBalances ?? {}, summaryChannels, rgbBalanceIsLightning, testProtocols,
   ), [protocolBalances, summaryChannels, rgbBalanceIsLightning, testProtocols]);
-  const availableBtc = bitcoinSummary.available;
-  const pendingBtc = bitcoinSummary.unavailable;
+  const headline = headlineBitcoin(bitcoinSummary);
+  const availableBtc = headline.available;
+  const pendingBtc = headline.testOnly ? 0 : bitcoinSummary.unavailable;
 
   // The shared asset inventory, fed with this screen's own bitcoin figures (live
   // per account, or the last known ones) and, until the accounts answer, the
@@ -763,7 +771,7 @@ export default function DashboardScreen({ navigation }: Props) {
   // Dollar stablecoins (and whatever Lite folds into its USD line) join the total
   // at $1, as sats at the live price — the extension's totalBTC = btc + tokenValueSats.
   const tokenValueSats = useMemo(() => priceTokensInSats(tokens, btcPriceUSD, testProtocols), [tokens, btcPriceUSD, testProtocols]);
-  const liveTotalBalance = bitcoinSummary.total + tokenValueSats;
+  const liveTotalBalance = headline.sats + (headline.testOnly ? 0 : tokenValueSats);
   const lastCompleteTotal = useRef<{ wallet: string | null; value: number } | null>(null);
   const balanceRefreshing = isConnecting || isUpdating || loading || pendingBalanceAccounts.length > 0;
   useEffect(() => {
@@ -795,7 +803,7 @@ export default function DashboardScreen({ navigation }: Props) {
     showBtc: showBtcAsset,
     // Keep Lite's dollar row based on settled and channel amounts.
     assets: listedAssets,
-    btcPriceUSD,
+    btcPriceUSD: headline.testOnly ? 0 : btcPriceUSD,
     liteUsdAssetIds: isLite ? liteUsdAssetIds : undefined,
     testProtocols,
   }, walletKey);
@@ -1116,7 +1124,7 @@ export default function DashboardScreen({ navigation }: Props) {
             }}
             primaryText={denominatedTotal.primary}
             primaryUnitLabel={denominatedTotal.unitLabel}
-            secondaryText={denominatedTotal.secondary}
+            secondaryText={headline.testOnly ? 'Test funds' : denominatedTotal.secondary}
             onCycleDenomination={cycleDenomination}
             onChainBalance={getTotalBtcBalance()}
             lightningBalance={offChainBalance}

@@ -132,6 +132,7 @@ describe('rgbWalletErrorMessage', () => {
     expect(rgbWalletErrorMessage(new Error('InsufficientBitcoins { needed: 3000, available: 10 }'), 'utxos')).toMatch(/Not enough bitcoin/);
     expect(rgbWalletErrorMessage(new Error('CannotFailBatchTransfer'), 'cancel')).toMatch(/no longer be cancelled/);
     expect(rgbWalletErrorMessage(new Error('weird internal panic at 0x1'), 'issue')).toBe('The asset couldn’t be issued. Try again.');
+    expect(rgbWalletErrorMessage(new Error('Create Spark Lightning invoice was cancelled'), 'receive')).toBe('The receive request couldn’t be created. Try again.');
   });
 });
 

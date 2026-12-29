@@ -94,3 +94,5 @@ patchedDependencies:
   # Hands-free voice: the mic stream's PlayAndRecord/VoiceChat session must play
   # replies on the loudspeaker, not the earpiece (DefaultToSpeaker).
   react-native-live-audio-stream@1.1.1: patches/react-native-live-audio-stream@1.1.1.patch
+  # AVPlayerItem.currentTime() on the main thread can deadlock playback and freeze the UI.
+  expo-audio@1.1.1: patches/expo-audio@1.1.1.patch

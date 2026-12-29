@@ -33,7 +33,7 @@ export interface BtcBalance {
     BARK?: ProtocolBalance;
   };
   /** The dashboard's bitcoin figures (summarizeBitcoinBalances), so other screens match it. */
-  summary?: { total: number; available: number; unavailable: number; test: number };
+  summary?: { total: number; available: number; unavailable: number; test: number; testAvailable?: number };
   /** Bitcoin per network, as the balance card's breakdown shows it. */
   networks?: Partial<Record<BtcNetwork, number>>;
   /** Mainnet portion of each layer if the wallet also has a test account. */

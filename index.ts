@@ -1,4 +1,6 @@
-// Polyfills - must be imported first
+// Polyfills - must be imported first. Text encoding has to exist before any
+// wallet SDK module loads, because @scure/base selects TextEncoder at import time.
+import './polyfills';
 import 'react-native-get-random-values';
 import { Buffer } from 'buffer';
 // @ts-expect-error — no types for this polyfill
@@ -9,6 +11,32 @@ import { EventSourcePolyfill } from 'event-source-polyfill';
     super(url, { ...opts, heartbeatTimeout: 300000 }); // 5 min instead of 45s
   }
 };
+
+// Arkade's indexer uses FetchEventSource, which constructs Event and EventTarget.
+// Hermes provides neither, and the missing constructor is logged on every subscribe.
+if (typeof (global as any).Event === 'undefined') {
+  (global as any).Event = class Event {
+    type: string;
+    constructor(type: string) { this.type = String(type); }
+  };
+}
+if (typeof (global as any).EventTarget === 'undefined') {
+  (global as any).EventTarget = class EventTarget {
+    private listeners = new Map<string, Set<(event: any) => void>>();
+    addEventListener(type: string, listener: (event: any) => void) {
+      const set = this.listeners.get(type) ?? new Set();
+      set.add(listener);
+      this.listeners.set(type, set);
+    }
+    removeEventListener(type: string, listener: (event: any) => void) {
+      this.listeners.get(type)?.delete(listener);
+    }
+    dispatchEvent(event: { type: string }) {
+      this.listeners.get(event.type)?.forEach(listener => listener(event));
+      return true;
+    }
+  };
+}
 
 // Make Buffer available globally
 if (typeof global !== 'undefined') {

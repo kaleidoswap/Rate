@@ -187,7 +187,10 @@ async function makerPost<T>(makerV2Url: string, path: string, body: Record<strin
     let json: any = null;
     try { json = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
     if (!res.ok) {
-      const detail = json?.error || json?.message || text || `HTTP ${res.status}`;
+      const code = json?.error || json?.message || text || `HTTP ${res.status}`;
+      const detail = typeof json?.details === 'string' && json.details && json.details !== code
+        ? `${code}: ${json.details}`
+        : code;
       throw new Error(`Maker swap rejected: ${detail}`);
     }
     return json as T;

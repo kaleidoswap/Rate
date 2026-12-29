@@ -150,6 +150,9 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
     const rates = useFiatRates();
     const usdRate = rates.usd;
 
+    // A new array on every asset refresh used to restart the feed and leave
+    // Activity on "Updating…". The signature changes only when the list does.
+    const assetSignature = (rgbAssets || []).map((a: any) => `${a.protocol ?? ''}:${a.asset_id}:${a.ticker}:${a.precision ?? 0}`).join('|');
     const feedOptions = useMemo(() => ({
         assets: (rgbAssets || []).map((a: any): AssetMeta => ({
             asset_id: a.asset_id,
@@ -161,7 +164,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
         swaps: swapHistory ?? [],
         loadSwapAttempts: () => loadSwapAttemptActivity(),
         walletId,
-    }), [rgbAssets, swapHistory, walletId]);
+    }), [assetSignature, swapHistory, walletId]);
     const feed = useActivityFeed(feedOptions, 15000);
     const { result, refresh } = feed;
 

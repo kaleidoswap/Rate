@@ -12,3 +12,14 @@ test('public adapter balance and asset agree on spendable funds', async () => {
   expect(await adapter.getBtcBalance()).toEqual({ confirmed: 2500, unconfirmed: 6500, total: 9000 });
   expect((await adapter.listAssets())[0].balance).toMatchObject({ available: 2500, total: 9000 });
 });
+test('a failed live balance read falls back to the stored Arkade balance', async () => {
+  const adapter = withArkadeBalance({
+    rawWallet: {
+      getBalance: async () => { throw new Error('Network request failed: GET https://mutinynet.com/api/address/tb1p/utxo'); },
+      getStoredBalance: async () => raw,
+    },
+    getBtcBalance: async () => ({}),
+    listAssets: async () => [{ id: 'BTC', balance: {} }],
+  });
+  expect(await adapter.getBtcBalance()).toEqual({ confirmed: 2500, unconfirmed: 6500, total: 9000 });
+});

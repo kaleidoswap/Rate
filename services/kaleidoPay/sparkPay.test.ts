@@ -71,6 +71,17 @@ test('Lightning: amountless invoice passes the amount; missing fee quote uses a 
   expect(s.getPaymentStatus).toHaveBeenCalledWith('ln-2');
 });
 
+test('Lightning: a slow fee quote falls back before Send gives up on the provider', async () => {
+  jest.useFakeTimers();
+  const s = spark();
+  s.quotePaymentFee.mockImplementation(() => new Promise(() => {}));
+  const account = createSparkLightningAccount(s, 'signet');
+  const pending = account.quote(lnPreview('fixed'), lnRoute);
+  await jest.advanceTimersByTimeAsync(8000);
+  await expect(pending).resolves.toMatchObject({ feeSat: fallbackLightningFee(5000), totalSat: 5000 + fallbackLightningFee(5000) });
+  jest.useRealTimers();
+});
+
 test('Lightning: refuses balance shortfall, expired or mismatched invoices before sending', async () => {
   const s = spark({ balance: 5006 });
   const account = createSparkLightningAccount(s, 'signet');

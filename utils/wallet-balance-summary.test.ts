@@ -5,17 +5,17 @@ const channels = [{ local_balance_sat: 1000, outbound_balance_msat: 800000, read
 describe('bitcoin balance disclosure', () => {
   it('does not count NWC Lightning funds twice', () => {
     expect(summarizeBitcoinBalances({ RGB: { confirmed: 1000, unconfirmed: 0, total: 1000 } }, channels, true))
-      .toEqual({ total: 1000, available: 1000, unavailable: 0, test: 0 });
+      .toEqual({ total: 1000, available: 1000, unavailable: 0, test: 0, testAvailable: 0 });
   });
   it('separates pending and locked balances from spendable funds', () => {
     expect(summarizeBitcoinBalances({
       RGB: { confirmed: 2000, unconfirmed: 300, total: 1500 },
       ARKADE: { confirmed: 4000, unconfirmed: 500, total: 4500 },
-    }, channels, false)).toEqual({ total: 7800, available: 6300, unavailable: 1500, test: 0 });
+    }, channels, false)).toEqual({ total: 7800, available: 6300, unavailable: 1500, test: 0, testAvailable: 0 });
   });
   it('keeps unusable channel funds in holdings without calling them available', () => {
     expect(summarizeBitcoinBalances({}, [{ ...channels[0], is_usable: false }], false))
-      .toEqual({ total: 1000, available: 0, unavailable: 1000, test: 0 });
+      .toEqual({ total: 1000, available: 0, unavailable: 1000, test: 0, testAvailable: 0 });
   });
 });
 
@@ -26,9 +26,9 @@ it('keeps test-network accounts out of the total and counts mainnet Bark in it',
     BARK: { confirmed: 50000, unconfirmed: 1000, total: 51000 },
   };
   expect(summarizeBitcoinBalances(balances, [], true, new Set(['SPARK', 'ARKADE'])))
-    .toEqual({ total: 51000, available: 50000, unavailable: 1000, test: 800 });
+    .toEqual({ total: 51000, available: 50000, unavailable: 1000, test: 800, testAvailable: 800 });
   expect(summarizeBitcoinBalances({}, channels, false, new Set(['RGB'])))
-    .toEqual({ total: 0, available: 0, unavailable: 0, test: 1000 });
+    .toEqual({ total: 0, available: 0, unavailable: 0, test: 1000, testAvailable: 800 });
 });
 
 describe('progressive and per-network balances', () => {
@@ -43,8 +43,17 @@ describe('progressive and per-network balances', () => {
   });
   it('splits bitcoin by network like the balance card', () => {
     const b = { RGB: { confirmed: 700, unconfirmed: 0, total: 700 }, SPARK: { confirmed: 5, unconfirmed: 1, total: 6 } };
-    expect(bitcoinByNetwork(b, channels, false)).toEqual({ onchain: 700, lightning: 1000, spark: 6 });
-    expect(bitcoinByNetwork(b, channels, true)).toEqual({ lightning: 700, spark: 6 });
+    expect(bitcoinByNetwork(b, channels, false)).toEqual({ onchain: 700, lightning: 1000, spark: 5 });
+    expect(bitcoinByNetwork(b, channels, true)).toEqual({ lightning: 700, spark: 5 });
+  });
+  it('shows a test-only wallet its test balance instead of a zero headline', () => {
+    const { headlineBitcoin } = require('./wallet-balance-summary');
+    expect(headlineBitcoin({ total: 0, available: 0, test: 263498, testAvailable: 163498 })).toEqual({ sats: 163498, available: 163498, testOnly: true });
+    expect(headlineBitcoin({ total: 51000, available: 50000, test: 800 })).toEqual({ sats: 51000, available: 50000, testOnly: false });
+  });
+  it('keeps incoming Arkade funds out of the spendable network split', () => {
+    expect(bitcoinByNetwork({ ARKADE: { confirmed: 103653, unconfirmed: 100000, total: 203653 } }, [], true))
+      .toEqual({ arkade: 103653 });
   });
 });
 

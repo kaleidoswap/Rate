@@ -70,6 +70,12 @@ export async function loadMakerCatalog(url: string, network: Network, fetcher: t
     };
     const [info, submarine, reverse, chain, card] = await Promise.all([get('/v2/info'), get('/v2/swap/submarine'), get('/v2/swap/reverse'), get('/v2/swap/chain'), get('/v1/card', true).catch(() => null)]);
     return parseMakerCatalog(root, network, info, { submarine, reverse, chain }, card);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    if (/abort/i.test(message) || (error instanceof Error && error.name === 'AbortError')) {
+      throw new Error('The maker did not answer in time. Try again.', { cause: error });
+    }
+    throw error;
   } finally { clearTimeout(timer); }
 }
 /** Restricts the existing reviewed/journalled Send flow to the exact maker route. */

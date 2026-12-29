@@ -462,8 +462,14 @@ export default function SettingsScreen({ navigation }: Props) {
           throw new Error('Wallet seed or network config is unavailable.');
         }
 
-        const results = await initializeProtocols(mnemonic, [updatedNetwork]);
-        const result = results.get(toEngineProtocol(proto));
+        let results = await initializeProtocols(mnemonic, [updatedNetwork]);
+        let result = results.get(toEngineProtocol(proto));
+        // The first Spark network switch can race a disposed signer and throw
+        // "Cannot read property 'publicKey' of undefined". A second connect succeeds.
+        if (!result?.success && /publicKey/i.test(result?.error ?? '')) {
+          results = await initializeProtocols(mnemonic, [updatedNetwork]);
+          result = results.get(toEngineProtocol(proto));
+        }
         if (!result?.success) {
           throw new Error(result?.error || `${proto} did not connect.`);
         }

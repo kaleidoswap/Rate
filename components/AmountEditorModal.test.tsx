@@ -56,6 +56,17 @@ test('a proxy v1 Receive editor shows and saves 30 min for a previously chosen 1
   fireEvent.press(screen.getByText('Save request'));
   expect(p.onConfirm).toHaveBeenCalledWith(1000, { expirySeconds: 1800, showCountdown: false, note: '' });
 });
+test('a receive that needs an amount does not offer any amount', () => {
+  const screen = render(<AmountEditorModal {...props()} initialSats={undefined} amountRequired />);
+  expect(screen.getByText('Amount')).toBeTruthy();
+  expect(screen.queryByText('Amount · optional')).toBeNull();
+  expect(screen.queryByText('Any amount')).toBeNull();
+  expect(screen.getByText('Enter the amount to receive.')).toBeTruthy();
+});
+test('the send amount sheet shows the available balance in the selected bitcoin unit', () => {
+  const screen = render(<AmountEditorModal {...props()} initialSats={undefined} requestOptions={undefined} maxSats={203653} bitcoinUnit="BTC" />);
+  expect(screen.getByText('Available: 0.00203653 BTC.')).toBeTruthy();
+});
 test('BTC entry preserves satoshi precision', () => {
   const p = { ...props(), initialSats: undefined, bitcoinUnit: 'BTC' as const }; const screen = render(<AmountEditorModal {...p} />);
   type(screen, ['0', '.', '0', '0', '0', '0', '0', '0', '0', '1']);

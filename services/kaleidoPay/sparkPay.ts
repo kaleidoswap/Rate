@@ -132,7 +132,11 @@ export function createDirectAccount<T>(cfg: DirectAccountConfig<T>): PayAccount 
         const q = await quote(preview, route);
         return [{ id: cfg.id, name: cfg.optionName, quote: q, ...(approved.get(q)?.detail ? { detail: approved.get(q)!.detail } : {}) }];
       } catch (e) {
-        return [{ id: cfg.id, name: cfg.optionName, unavailable: e instanceof Error ? e.message : 'Quote unavailable' }];
+        const raw = e instanceof Error ? e.message : 'Quote unavailable';
+        const unavailable = /spark\.getBalance timed out/i.test(raw)
+          ? 'Spark did not return its balance in time. Refresh the price and try again.'
+          : raw;
+        return [{ id: cfg.id, name: cfg.optionName, unavailable }];
       }
     },
     async execute(preview, route, accepted, attemptId) {
@@ -214,8 +218,11 @@ export function createSparkLightningAccount(spark: SparkPayAdapter, network: Net
     async prepare(preview) {
       const { invoice, amountless, expiresAt } = lightningInvoiceFor(preview);
       const amount = preview.request.amountSat;
+      // Send gives a quote 15s. A Spark fee lookup that uses the whole window
+      // makes the screen report that the provider did not respond, even though
+      // a missing fee can fall back to a marked maximum.
       const [quoted, spendable] = await Promise.all([
-        estimatePaymentFee(spark, { method: 'lightning', destination: invoice, amountSats: amount, amountless }).catch(() => null),
+        estimatePaymentFee(spark, { method: 'lightning', destination: invoice, amountSats: amount, amountless }, 8_000).catch(() => null),
         sparkSpendable(spark),
       ]);
       const feeSat = quoted ?? fallbackLightningFee(amount);

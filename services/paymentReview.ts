@@ -31,14 +31,14 @@ export function validFeeSats(value: unknown): number | null {
   return Number.isSafeInteger(fee) && fee >= 0 ? fee : null;
 }
 
-export async function estimatePaymentFee(adapter: PaymentFeeAdapter | null, request: PaymentFeeRequest): Promise<number | null> {
+export async function estimatePaymentFee(adapter: PaymentFeeAdapter | null, request: PaymentFeeRequest, timeoutMs = 15_000): Promise<number | null> {
   const quoted = adapter ? quoteFee(adapter, request) : null;
   if (!quoted) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return validFeeSats(await Promise.race([
       quoted,
-      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 15000); }),
+      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), timeoutMs); }),
     ]));
   } finally {
     if (timer) clearTimeout(timer);

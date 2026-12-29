@@ -18,6 +18,7 @@ import {
   loadActivity,
   mergeActivity,
   onchainBtcItems,
+  selfPayOutputSats,
   streamActivity,
   transferItems,
   type ActivityProgress,
@@ -261,6 +262,23 @@ describe('on-chain BTC of the RGB account', () => {
       expect.objectContaining({ id: 'onchain-r1', type: 'receive', layer: 'L1', source: 'onchain', status: 'confirmed', rawSats: 10_000, fee: undefined, account: 'RGB', network: 'signet', txid: 'r1', timestamp: 5000 }),
       expect.objectContaining({ id: 'onchain-s1', type: 'send', status: 'pending', rawSats: 5_000, amount: '5,000', fee: 210, kind: 'User', timestamp: undefined }),
     ]);
+  });
+
+  it('shows a payment back to this wallet as the amount paid, not the change plus the payment', () => {
+    const items = onchainBtcItems([
+      tx('self', { type: 'send', amount: 155, protocolData: { fee: 155, received: 49845, sent: 50000 } }),
+    ], 'mutinynet', new Set(), { self: 2000 });
+    expect(items[0]).toMatchObject({ type: 'receive', rawSats: 2000, fee: 155 });
+  });
+
+  it('reads the self-payment output that returned to the address this transaction spent', () => {
+    expect(selfPayOutputSats({
+      vin: [{ prevout: { scriptpubkey_address: 'tb1pay' } }],
+      vout: [
+        { value: 47845, scriptpubkey_address: 'tb1change' },
+        { value: 2000, scriptpubkey_address: 'tb1pay' },
+      ],
+    })).toBe(2000);
   });
 
   it('skips Lightning rows and txids another source lists', () => {

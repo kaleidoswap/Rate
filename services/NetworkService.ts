@@ -15,6 +15,7 @@ const PROBE_URLS = [
   'https://clients3.google.com/generate_204',
   'https://cloudflare.com/cdn-cgi/trace',
   'https://mempool.space/api/blocks/tip/height',
+  'https://mutinynet.com/api/blocks/tip/height',
 ];
 const PROBE_TIMEOUT_MS = 5000;
 
@@ -26,7 +27,7 @@ export function probeInternet(urls: string[] = PROBE_URLS): Promise<boolean> {
     for (const url of urls) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
-      fetch(url, { method: 'HEAD', cache: 'no-store', signal: controller.signal })
+      fetch(url, { method: 'GET', cache: 'no-store', signal: controller.signal })
         .then(() => resolve(true))
         .catch(() => { if (--pending === 0) resolve(false); })
         .finally(() => clearTimeout(timer));
@@ -41,6 +42,7 @@ export class NetworkService {
   private unsubscribe: (() => void) | null = null;
   private toastService: ToastService;
   private wasOffline: boolean = false;
+  private offlineConfirmations = 0;
 
   private constructor() {
     this.toastService = ToastService.getInstance();
@@ -123,6 +125,7 @@ export class NetworkService {
    */
   private async confirmNoInternet(): Promise<void> {
     if (await probeInternet()) {
+      this.offlineConfirmations = 0;
       if (this.currentStatus?.isConnected && this.currentStatus.isInternetReachable === false) {
         this.currentStatus = { ...this.currentStatus, isInternetReachable: true };
         this.notifyListeners(this.currentStatus);
@@ -130,7 +133,11 @@ export class NetworkService {
       return;
     }
     // Still offline-ish, and NetInfo hasn't changed its mind meanwhile.
+    // One failed probe round is not enough: simulator HEAD checks and a slow
+    // host produced "Connected but no internet access" while the wallet worked.
     if (this.currentStatus?.isConnected && this.currentStatus.isInternetReachable === false) {
+      this.offlineConfirmations += 1;
+      if (this.offlineConfirmations < 2) return;
       this.toastService.warning('Connected but no internet access', 4000);
       console.log('Network: Connected but no internet');
     }

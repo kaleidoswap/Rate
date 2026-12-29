@@ -30,6 +30,8 @@ export interface RgbPayOptions {
   walletName?: string;
   /** Register the Lightning account (default true; RGB on this phone has no Lightning). */
   lightning?: boolean;
+  /** Estimated transaction size for the on-chain fee. The phone wallet's sends are smaller than the node's. */
+  onchainVbytes?: number;
 }
 
 /** Conservative size of a node on-chain send (several inputs, change, RGB anchor); the node picks real inputs. */
@@ -45,7 +47,7 @@ function feeRateOf(opts: RgbPayOptions): number {
   const rate = opts.feeRate?.();
   return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_FEE_RATE;
 }
-const onchainFee = (opts: RgbPayOptions) => Math.ceil(feeRateOf(opts) * RGB_ONCHAIN_VBYTES);
+const onchainFee = (opts: RgbPayOptions, vbytes = RGB_ONCHAIN_VBYTES) => Math.ceil(feeRateOf(opts) * vbytes);
 const isRln = (rgb: RgbPayAdapter) => rgb.walletType?.() !== 'ln';
 /**
  * NIP-47 errors with which the wallet answers that it did not pay. A timeout or a generic
@@ -110,7 +112,7 @@ export function createRgbOnchainAccount(rgb: RgbPayAdapter, network: Network, op
       if (!rgb.sendBtcOnchain || !isRln(rgb)) throw new Error('This RGB wallet cannot send on-chain.');
       const amount = preview.request.amountSat;
       const feeRate = feeRateOf(opts);
-      const feeSat = onchainFee(opts);
+      const feeSat = onchainFee(opts, opts.onchainVbytes ?? RGB_ONCHAIN_VBYTES);
       if (amount + feeSat > Math.floor((await confirmedBtc(rgb)).confirmed)) throw notEnough(opts.walletName ?? 'RGB node');
       return { feeSat, terms: { address, feeRate }, detail: `${ESTIMATE} (${feeRate} sat/vB)` };
     },

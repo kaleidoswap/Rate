@@ -76,6 +76,18 @@ test('bitcoin shows the unit and dollar value it was opened with, and no asset i
   expect(screen.queryByText('Asset ID')).toBeNull();
 });
 
+test('Bitcoin across accounts shows test sats when mainnet is empty', () => {
+  mockBtc = {
+    summary: { total: 0, available: 0, unavailable: 0, test: 263_498, testAvailable: 263_498 },
+    networks: { onchain: 49_845, spark: 10_000, arkade: 203_653 },
+    networkChains: { onchain: 'Mutinynet', spark: 'Regtest', arkade: 'Mutinynet' },
+  };
+  const { screen } = open({ asset_id: 'BTC', ticker: 'BTC', name: 'Bitcoin', unit: 'sats', btcUnitUsd: 0.001,
+    balance: { spendable: 0 } });
+  expect(screen.getByLabelText('Balance 263,498 sats')).toBeTruthy();
+  expect(screen.queryByText(/\$/)).toBeNull();
+});
+
 test('Bitcoin detail uses the selected test network for the balance, fiat and breakdown', () => {
   mockBtc = {
     summary: { total: 15_000, available: 10_000, test: 125_000 },

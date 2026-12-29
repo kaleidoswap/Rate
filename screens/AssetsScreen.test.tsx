@@ -109,6 +109,20 @@ test('an exact ID search opens the corresponding contract', () => {
   });
 });
 
+test('a wallet holding only test funds shows those sats, with no fiat value', () => {
+  Object.assign(mockState.wallet.btcBalance, {
+    vanilla: { settled: 0, future: 0, spendable: 0 },
+    networks: { arkade: 203_653, spark: 10_000 },
+    networkChains: { arkade: 'Mutinynet', spark: 'Regtest' },
+    summary: { total: 0, available: 0, unavailable: 0, test: 213_653, testAvailable: 213_653 },
+  });
+  mockState.assets.rgbAssets = [];
+  const screen = render(<AssetsScreen navigation={navigation()} />);
+  expect(screen.getByText('213653')).toBeTruthy();
+  expect(screen.getByText('Test funds')).toBeTruthy();
+  expect(screen.getByLabelText('Bitcoin, 213,653 sats, on Spark · Regtest (test), Arkade · Mutinynet (test)')).toBeTruthy();
+});
+
 test('a test network has no fiat value and its Bitcoin detail keeps the selected scope', () => {
   Object.assign(mockState.wallet.btcBalance, {
     networks: { onchain: 10_000, spark: 100_000 },

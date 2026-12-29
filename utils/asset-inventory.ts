@@ -12,7 +12,7 @@ import { liteBucketOf } from '@kaleidoswap/wallet-engine';
 import { getAssetBaseUnitBalance, resolvePrecision, type AssetBalanceLike } from './assetAmount';
 import { getAssetFamily } from './account-routing';
 import { isUsdbTokenAddress, USDB_DECIMALS, USDB_NAME, USDB_TICKER } from './flashnet';
-import type { BtcNetwork } from './wallet-balance-summary';
+import { headlineBitcoin, type BtcNetwork } from './wallet-balance-summary';
 
 export type TokenProtocol = 'RGB' | 'SPARK' | 'ARKADE';
 export type InventoryProtocol = 'BTC' | TokenProtocol;
@@ -200,13 +200,20 @@ export function liteUsdAssetIds(assets: readonly { asset_id: string }[]): Set<st
 /** The figures redux holds for bitcoin, as the inventory reads them. */
 export function btcInputFromWallet(btcBalance: {
   vanilla?: { spendable?: number }; colored?: { spendable?: number };
-  summary?: { available: number }; networks?: Partial<Record<BtcNetwork, number>>;
+  summary?: { available: number; total?: number; test?: number; testAvailable?: number }; networks?: Partial<Record<BtcNetwork, number>>;
 } | null | undefined): InventoryBtcInput | null {
   if (!btcBalance) return null;
   const spendable = num(btcBalance.vanilla?.spendable) + num(btcBalance.colored?.spendable);
+  const summary = btcBalance.summary;
+  // Same headline as Home: test sats count when no mainnet balance is held.
+  const available = summary
+    ? summary.total !== undefined && summary.test !== undefined
+      ? headlineBitcoin({ total: summary.total, available: summary.available, test: summary.test, testAvailable: summary.testAvailable }).available
+      : summary.available
+    : spendable;
   return {
     spendable,
-    available: btcBalance.summary?.available ?? (num(btcBalance.vanilla?.spendable) + num(btcBalance.colored?.spendable)),
+    available,
     networks: btcBalance.networks,
   };
 }

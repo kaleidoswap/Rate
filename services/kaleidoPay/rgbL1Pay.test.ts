@@ -109,16 +109,16 @@ test('Send pays RGB on this phone at the chosen speed: Normal by default, the qu
   try {
     await Promise.resolve(); await Promise.resolve();
     expect(rgbL1FeeOptions()).toEqual([
-      { speed: 'slow', rate: 3, feeSat: 900, live: true },
-      { speed: 'normal', rate: 7, feeSat: 2100, live: true },
-      { speed: 'fast', rate: 12, feeSat: 3600, live: true },
+      { speed: 'slow', rate: 3, feeSat: 480, live: true },
+      { speed: 'normal', rate: 7, feeSat: 1120, live: true },
+      { speed: 'fast', rate: 12, feeSat: 1920, live: true },
     ]);
     const btc = previewTarget({ kind: 'bitcoin', raw: 'tb1qdest', address: 'tb1qdest', networks: ['mutinynet'] }, 10000, 'req-speed');
     const normal = (await quotePaymentOffers(btc)).find(o => o.route.sourceId === 'rgb-btc')!;
-    expect(normal.quote?.feeSat).toBe(2100);
+    expect(normal.quote?.feeSat).toBe(1120);
     setRgbL1FeeSpeed('fast');
     const fast = (await quotePaymentOffers(btc)).find(o => o.route.sourceId === 'rgb-btc')!;
-    expect(fast.quote?.feeSat).toBe(3600);
+    expect(fast.quote?.feeSat).toBe(1920);
     expect(fast.providerDetail).toMatch(/12 sat\/vB/);
     await executePaymentOffer(btc, fast, 'speed-1');
     expect(wallet.sendBtcOnchain).toHaveBeenCalledWith({ address: 'tb1qdest', amount: 10000, feeRate: 12 });

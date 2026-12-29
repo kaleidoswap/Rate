@@ -22,6 +22,37 @@ export function arkadeBalance(raw: any): ArkadeBalance {
     boardingUnconfirmed: sats(raw?.boarding?.unconfirmed), recoverable: sats(raw?.recoverable),
     pendingRecovery: sats(raw?.pendingRecovery), locked: sats(raw?.gated) + sats(raw?.intentLocked) };
 }
+/** Live Arkade reads also fetch boarding UTXOs. That explorer call can sit until the
+ * SDK's 30s deadline and then fail, while the wallet's stored VTXO balance is already
+ * spendable. Quotes give up at 15s, so a slow live read must fall back to storage. */
+const LIVE_BALANCE_TIMEOUT_MS = 6_000;
+
+type BalanceWallet = {
+  getBalance: () => Promise<unknown>;
+  getStoredBalance?: () => Promise<unknown>;
+  wallet?: { getStoredBalance?: () => Promise<unknown> };
+};
+
+async function readArkadeRawBalance(adapter: unknown): Promise<any> {
+  const wallet = requireArkadeWallet(adapter) as unknown as BalanceWallet;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      wallet.getBalance(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Arkade balance read timed out')), LIVE_BALANCE_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (liveError) {
+    const stored = wallet.getStoredBalance ?? wallet.wallet?.getStoredBalance;
+    const owner = wallet.getStoredBalance ? wallet : wallet.wallet;
+    if (!stored || !owner) throw liveError;
+    return await stored.call(owner);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /** Compatibility boundary for the engine version that reconstructs available incorrectly. */
 export function withArkadeBalance<T extends { getBtcBalance: (...args: any[]) => Promise<any>; listAssets: (...args: any[]) => Promise<any[]> }>(adapter: T): T {
   const list = adapter.listAssets.bind(adapter);
@@ -41,11 +72,11 @@ export function withArkadeBalance<T extends { getBtcBalance: (...args: any[]) =>
     return [...rows.map((row: any) => sent.has(row.id) ? { ...row, status: 'confirmed' } : row), ...exits];
   };
   adapter.getBtcBalance = async () => {
-    const b = arkadeBalance(await requireArkadeWallet(adapter).getBalance());
+    const b = arkadeBalance(await readArkadeRawBalance(adapter));
     return { confirmed: b.available, unconfirmed: b.total - b.available, total: b.total };
   };
   adapter.listAssets = async (...args) => {
-    const [assets, raw] = await Promise.all([list(...args), requireArkadeWallet(adapter).getBalance()]);
+    const [assets, raw] = await Promise.all([list(...args), readArkadeRawBalance(adapter)]);
     const b = arkadeBalance(raw);
     return assets.map(asset => {
       if (asset.id !== 'BTC') {

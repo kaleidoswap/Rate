@@ -93,10 +93,11 @@ import NostrContactsSelector from '../components/NostrContactsSelector';
 import { contactKeyFor, recordContactEvent } from '../services/contactHistory';
 import {
   ANY_RGB_ASSET_ID, DEFAULT_RGB_RECEIVE_OPTIONS, NO_RGB_RECEIVE_SUPPORT, RGB_COLLECTIBLE_RECEIVE_AMOUNT_ERROR,
-  listRgbUtxos, rgbInvoiceParams, rgbReceiveErrorMessage, rgbReceiveSupport, rgbReceiveUsesProxyV1,
+  listRgbUtxos, rgbInvoiceParams, rgbReceiveSupport, rgbReceiveUsesProxyV1,
   type RgbReceiveOptions,
 } from '../utils/rgb-receive';
 import { parseRgbReceiveAmount } from '../utils/rgb-amount';
+import { receivePrepareErrorMessage } from '../utils/receive-error';
 import { useFeature } from '../hooks/useFeature';
 
 const NEW_RGB_ASSET_ID = ANY_RGB_ASSET_ID;
@@ -615,8 +616,10 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     }
     const spark = protocolManager.getAdapterIfAvailable('SPARK');
     if (!spark?.isConnected()) throw new Error('Spark is not connected');
+    // Spark asks its Lightning provider for the invoice. That call often needs
+    // longer than the 8s default used for a local address read.
     const invoice = await runReceiveOperation('Create Spark Lightning invoice', () =>
-      spark.createInvoice({ layer: 'BTC_LN', ...amountPart, description, expirySeconds }));
+      spark.createInvoice({ layer: 'BTC_LN', ...amountPart, description, expirySeconds }), 25_000);
     return { invoice: invoice.invoice, protocol: 'SPARK', monitor: 'invoice' };
   };
 
@@ -946,7 +949,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
         ms: Math.round(nowMs() - startedAt),
       });
       const errorMessage = error instanceof Error ? error.message : 'Failed to generate address. Please try again.';
-      setError(rgbReceiveErrorMessage(errorMessage, { advanced: rgbOnchain && rgbSupport.invoiceKind, onDevice: rgbAccountIsOnDevice() }));
+      setError(receivePrepareErrorMessage(errorMessage, { rgb: rgbOnchain || assetFamily === 'RGB', advanced: rgbOnchain && rgbSupport.invoiceKind, onDevice: rgbAccountIsOnDevice() }));
       setAddress('');
     } finally {
       if (isCurrentGeneration()) setLoading(false);
@@ -1935,6 +1938,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
         visible={showAmountEditor}
         onClose={() => setShowAmountEditor(false)}
         requestOptions={{ expirySeconds, showCountdown, note }}
+        amountRequired={!!routeTarget?.needsAmount}
         initialSats={currentAmountSats}
         rates={fiatRates}
         bitcoinUnit={bitcoinUnit}

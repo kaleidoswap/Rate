@@ -105,8 +105,11 @@ export default function SendScreen({ navigation, route }: Props) {
     for (const k of ['SPARK', 'ARKADE', 'BARK', 'RGB'] as PayAccountId[]) { const b = byProtocol?.[k]; if (b) out[k] = b.confirmed; }
     return out;
   }, [byProtocol]);
-  // What the user can pay with today: the sum across all accounts.
-  const totalSpendable = useMemo(() => Object.values(balancesSat).reduce((n, v) => n + (v ?? 0), 0), [balancesSat]);
+  // One payment spends from one account. The amount sheet's ceiling is the
+  // largest single balance, not the sum of Spark, Arkade and RGB.
+  const totalSpendable = useMemo(() => Math.max(0, ...Object.values(balancesSat).map(v => v ?? 0)), [balancesSat]);
+  const balancesKnown = Object.keys(balancesSat).length > 0;
+  const anySpendable = useMemo(() => Object.values(balancesSat).some(v => (v ?? 0) > 0), [balancesSat]);
   const contacts = useAppSelector(s => s.contacts?.contacts);
   const recentContacts = useMemo(() => (contacts ?? [])
     .filter(c => c.lightning_address || c.node_pubkey)
@@ -954,7 +957,7 @@ export default function SendScreen({ navigation, route }: Props) {
       <View style={{ gap: t.spacing[2] }}>
         {/* All accounts that can pay this request, with what each does.
             The selected one is highlighted; tap to switch. */}
-        {choices.filter(c => !!c.best).map((c, i) => {
+        {choices.map((c, i) => {
           const active = c.account === selectedAccount;
           const shown = active && selected ? selected : c.best;
           const s = shown?.quote ? quoteSpend(shown.quote) : null;
@@ -1081,7 +1084,7 @@ export default function SendScreen({ navigation, route }: Props) {
         </ScrollView>}
         {!crossChain && !attempt && <View style={{ padding: t.spacing[5], gap: t.spacing[3], backgroundColor: t.colors.background.primary }}>
           {recovery === 'replace-invoice' ? null : !preview
-            ? <Button title={busy ? (target?.kind === 'rgb' ? 'Checking transfer…' : 'Getting quotes…') : (target?.kind === 'rgb' ? 'Review transfer' : 'Continue')} disabled={!target || busy || !journalReady || rgbReading || (target?.kind === 'rgb' && !rgbAsset)} onPress={review} />
+            ? <Button title={busy ? (target?.kind === 'rgb' ? 'Checking transfer…' : 'Getting quotes…') : (target?.kind === 'rgb' ? 'Review transfer' : 'Continue')} disabled={!target || busy || !journalReady || rgbReading || (target?.kind === 'rgb' && !rgbAsset) || (target?.kind !== 'rgb' && balancesKnown && !anySpendable)} onPress={review} />
             : !quote || quote.expiresAt * 1000 <= now || selected?.unavailable || zeroRgbFeeBalance
               ? <Button title={busy ? (target?.kind === 'rgb' ? 'Checking transfer…' : 'Updating price…') : (target?.kind === 'rgb' ? 'Refresh transfer' : 'Refresh price')} disabled={busy} onPress={() => void getOffers(true)} />
               : priceChanged && reviewedPrice && currentPrice ? <>

@@ -128,6 +128,11 @@ describe('the redux selector', () => {
     expect(btcInputFromWallet({ vanilla: { spendable: 7 }, colored: { spendable: 1 } })?.available).toBe(8);
     expect(btcInputFromWallet({ vanilla: { spendable: 7 }, summary: { available: 3 }, networks: { spark: 3 } }))
       .toEqual({ available: 3, spendable: 7, networks: { spark: 3 } });
+    expect(btcInputFromWallet({
+      vanilla: { spendable: 263_498 },
+      summary: { available: 0, total: 0, test: 263_498, testAvailable: 263_498 },
+      networks: { arkade: 203_653 },
+    })?.available).toBe(263_498);
   });
 
   it('keeps test-network bitcoin spendable for Swap and Receive while the total stays mainnet', () => {

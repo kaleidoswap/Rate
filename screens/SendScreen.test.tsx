@@ -144,7 +144,7 @@ test('a confirmed expired invoice can be replaced from review', async () => {
   const unavailable = 'This invoice has expired. Please request a new one.';
   (quotePaymentOffers as jest.Mock).mockResolvedValue([{ ...offer('Spark', 1010), quote: undefined, unavailable }]);
   const screen = await reviewed();
-  expect(screen.getByText(unavailable)).toBeTruthy();
+  expect(screen.getAllByText(unavailable).length).toBeGreaterThan(0);
   expect(screen.queryByText('Refresh price')).toBeNull();
   fireEvent.press(screen.getByText('Replace invoice'));
   expect(screen.getByLabelText('Payment request').props.value).toBe('');

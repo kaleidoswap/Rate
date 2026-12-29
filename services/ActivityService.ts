@@ -182,10 +182,52 @@ function normalizeTransferStatus(status?: string): ActivityStatus {
 }
 
 /**
+/** Esplora base for the RGB wallet's chain. */
+function onchainEsplora(network: string | undefined): string {
+  if (network === 'mainnet') return 'https://mempool.space/api';
+  if (network === 'signet') return 'https://mempool.space/signet/api';
+  if (network === 'testnet') return 'https://blockstream.info/testnet/api';
+  return 'https://esplora.mutinynet.kaleidoswap.com';
+}
+
+/**
+ * A payment back to this wallet returns change and the paid amount. rgb-lib
+ * reports both as `received`, so the paid amount is the output that went back
+ * to an address this transaction spent.
+ */
+export function selfPayOutputSats(tx: { vin?: Array<{ prevout?: { scriptpubkey_address?: string } }>; vout?: Array<{ value?: number; scriptpubkey_address?: string }> }): number | null {
+  const spent = new Set((tx.vin ?? []).map(input => input.prevout?.scriptpubkey_address).filter((address): address is string => !!address));
+  const returned = (tx.vout ?? []).filter(output => output.scriptpubkey_address && spent.has(output.scriptpubkey_address));
+  if (returned.length !== 1) return null;
+  const sats = Number(returned[0].value);
+  return Number.isSafeInteger(sats) && sats > 0 ? sats : null;
+}
+
+async function resolveSelfPayAmounts(txs: any[], network: string | undefined): Promise<Record<string, number>> {
+  const found: Record<string, number> = {};
+  const candidates = txs.filter(tx => {
+    const raw = tx?.protocolData ?? {};
+    const fee = Number(raw.fee) > 0 ? Number(raw.fee) : undefined;
+    const net = Number(tx.amount) || 0;
+    const sats = tx.type === 'send' && fee != null && fee < net ? net - fee : net;
+    return tx?.id && tx.type === 'send' && fee != null && sats === fee && Number(raw.received) > 0;
+  });
+  await Promise.all(candidates.map(async tx => {
+    try {
+      const response = await fetch(`${onchainEsplora(network)}/tx/${tx.id}`);
+      if (!response.ok) return;
+      const sats = selfPayOutputSats(await response.json());
+      if (sats) found[tx.id] = sats;
+    } catch { /* the row still lists the payment; the amount stays unresolved */ }
+  }));
+  return found;
+}
+
+/**
  * On-chain BTC transactions of the RGB account's wallet (node or this phone),
  * skipping txids another source already lists (RGB transfers, swap payouts).
  */
-export function onchainBtcItems(txs: any[], network: string | undefined, listed: Set<string>): ActivityItem[] {
+export function onchainBtcItems(txs: any[], network: string | undefined, listed: Set<string>, selfPaySats: Record<string, number> = {}): ActivityItem[] {
   const out: ActivityItem[] = [];
   for (const tx of txs) {
     if (tx?.asset?.layer !== 'BTC_L1' || !tx.id || listed.has(tx.id)) continue;
@@ -194,16 +236,21 @@ export function onchainBtcItems(txs: any[], network: string | undefined, listed:
     const net = Number(tx.amount) || 0;
     // A send's net change includes its fee; show what was sent, the fee apart.
     const sats = tx.type === 'send' && fee != null && fee < net ? net - fee : net;
+    // A payment back to this wallet nets to the fee. Show the amount that moved,
+    // and keep the fee on the row, so the receive is not missing from Activity.
+    const selfPay = tx.type === 'send' && fee != null && sats === fee && Number(raw.received) > 0;
+    // Never show rgb-lib's received total: it adds the change to the payment.
+    const shown = selfPay ? (selfPaySats[tx.id] ?? sats) : sats;
     out.push({
       id: `onchain-${tx.id}`,
-      type: tx.type === 'send' ? 'send' : 'receive',
+      type: selfPay ? 'receive' : tx.type === 'send' ? 'send' : 'receive',
       source: 'onchain',
       asset: 'BTC',
       assetName: 'Bitcoin',
       assetTicker: 'sats',
       assetPrecision: 0,
-      amount: formatSats(sats),
-      rawSats: sats,
+      amount: formatSats(shown),
+      rawSats: shown,
       status: tx.status === 'confirmed' ? 'confirmed' : 'pending',
       timestamp: tx.timestamp || undefined,
       txid: tx.id,
@@ -606,7 +653,7 @@ export function streamActivity(
         label: 'on-chain BTC transactions',
         load: async () => {
           const [txs, network] = await Promise.all([onchainList(), rgbNetwork()]);
-          return onchainBtcItems(txs, network, new Set());
+          return onchainBtcItems(txs, network, new Set(), await resolveSelfPayAmounts(txs, network));
         },
       });
     } else {

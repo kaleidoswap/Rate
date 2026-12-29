@@ -4,6 +4,7 @@ const mockEvents: string[] = [];
 const mockConnected = new Set<string>();
 const mockDelays: Record<string, number> = {};
 const mockFail: Record<string, string> = {};
+const mockFailOnce: Record<string, string> = {};
 let mockRgbL1Network: string | null = null;
 let mockCanSwitch = true;
 let mockReady = true;
@@ -20,6 +21,11 @@ const mockManager = {
   connect: async (p: string) => {
     mockEvents.push(`start ${p}`);
     await new Promise((r) => setTimeout(r, mockDelays[p] ?? 0));
+    if (mockFailOnce[p]) {
+      const message = mockFailOnce[p];
+      delete mockFailOnce[p];
+      throw new Error(message);
+    }
     if (mockFail[p]) throw new Error(mockFail[p]);
     mockConnected.add(p);
     mockEvents.push(`done ${p}`);
@@ -44,7 +50,7 @@ jest.mock('expo-secure-store', () => ({ getItemAsync: async () => 'nostr+walletc
 jest.mock('./MobileSparkAdapter', () => ({ MobileSparkAdapter: jest.fn() }));
 jest.mock('../nwc/NwcRgbAdapter', () => ({ NwcRgbAdapter: jest.fn(), NWC_CONNECTION_KEY: 'nwc' }));
 jest.mock('./arkadeStorage', () => ({ buildArkadeStorage: () => undefined }));
-jest.mock('./networkConfig', () => ({ getDefaultArkadeServerUrl: () => 'https://ark.test', resolveSparkNetwork: () => 'regtest' }));
+jest.mock('./networkConfig', () => ({ getDefaultArkadeServerUrl: () => 'https://ark.test', getDefaultArkadeEsploraUrl: () => 'https://esplora.test/api', resolveSparkNetwork: () => 'regtest' }));
 jest.mock('./bark', () => ({ BARK_ENABLED: false, buildBarkConfig: jest.fn(), isBarkNativeAvailable: () => false }));
 jest.mock('./barkPreferences', () => ({}));
 jest.mock('../kaleidoPay/bark', () => ({ connectBarkToKaleidoPay: jest.fn(), disconnectBarkFromKaleidoPay: jest.fn() }));
@@ -84,6 +90,7 @@ beforeEach(() => {
   mockConnected.clear();
   for (const k of Object.keys(mockDelays)) delete mockDelays[k];
   for (const k of Object.keys(mockFail)) delete mockFail[k];
+  for (const k of Object.keys(mockFailOnce)) delete mockFailOnce[k];
   mockRgbL1Network = null;
   mockCanSwitch = true;
   mockReady = true;
@@ -127,6 +134,14 @@ test('RGB on this phone waits for the node and stays off when the node connects'
   expect(results.get('RGB_LN' as any)).toEqual({ success: true });
   expect(results.get('RGB_L1' as any)).toEqual({ success: false, error: expect.stringMatching(/^skipped/) });
   expect(mockEvents).not.toContain('start RGB_L1');
+});
+
+test('RGB on this phone retries once when the indexer drops the connection', async () => {
+  mockRgbL1Network = 'mutinynet';
+  mockFailOnce.RGB_L1 = 'ERR_RGB_INDEXER: Indexer: details: "Esplora error: Minreq(IoError(Kind(UnexpectedEof)))"';
+  const results = await syncRgbOnDevice('seed');
+  expect(results).toEqual({ success: true });
+  expect(mockEvents.filter(event => event === 'start RGB_L1')).toHaveLength(2);
 });
 
 test('RGB on this phone connects once the node is known to be unavailable', async () => {

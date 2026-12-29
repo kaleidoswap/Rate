@@ -2,6 +2,7 @@ import {
   PROTOCOL_DEFAULT_NETWORK,
   PROTOCOL_SUPPORTED_NETWORKS,
   buildNetworkConfig,
+  getDefaultArkadeEsploraUrl,
   resolveSparkNetwork,
 } from '../services/protocols/networkConfig';
 
@@ -18,6 +19,11 @@ describe('protocol network config', () => {
     expect(resolveSparkNetwork('testnet')).toBe('regtest');
     expect(resolveSparkNetwork('signet')).toBe('regtest');
     expect(resolveSparkNetwork(undefined)).toBe('regtest');
+  });
+
+  it('reads Mutinynet Arkade boarding UTXOs from the explorer the wallet already uses', () => {
+    expect(getDefaultArkadeEsploraUrl('signet')).toBe('https://mutinynet.com/api');
+    expect(getDefaultArkadeEsploraUrl('mainnet')).toBe('https://mempool.arkade.sh/api');
   });
 
   it('builds Spark configs with a reachable network', () => {

@@ -284,7 +284,7 @@ test('an offline legacy snapshot excludes configured Signet and unidentified bal
   await screen.findByText('Accounts: ARKADE 100');
   expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'portfolio', payload: expect.objectContaining({
     walletKey: '17:1', status: 'cached', btcBalance: expect.objectContaining({
-      summary: { total: 0, available: 0, unavailable: 0, test: 100 },
+      summary: { total: 0, available: 0, unavailable: 0, test: 100, testAvailable: 100 },
       networkChains: expect.objectContaining({ arkade: 'Mutinynet' }),
     }),
   }) }));

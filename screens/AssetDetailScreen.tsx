@@ -25,7 +25,7 @@ import { feedback } from '../utils/feedback';
 import { formatAssetAmount } from '../utils/assetAmount';
 import { btcNetworkLabel } from '../utils/asset-list-model';
 import { getAssetFamily } from '../utils/account-routing';
-import type { BtcNetwork } from '../utils/wallet-balance-summary';
+import { headlineBitcoin, type BtcNetwork } from '../utils/wallet-balance-summary';
 import { useRgbTransferWatch } from '../hooks/useRgbTransferWatch';
 import { useRgbWalletSheets } from '../components/rgb/RgbWalletTools';
 import { refreshRgbAssets } from '../store/slices/assetsSlice';
@@ -162,12 +162,16 @@ export default function AssetDetailScreen({ navigation, route }: Props) {
   const unit = asset.unit ?? asset.ticker;
   const fmt = (baseUnits: number) => grouped(formatAssetAmount(baseUnits, precision));
   const scope = asset.btcNetwork;
-  const liveSats = isBTC ? scope ? btc?.networks?.[scope] : btc?.summary?.available : undefined;
+  const headline = isBTC && !scope && btc?.summary ? headlineBitcoin(btc.summary) : null;
+  const liveSats = isBTC
+    ? scope ? btc?.networks?.[scope] : headline?.available
+    : undefined;
   const bal = readBalance(liveSats === undefined ? asset.balance : { spendable: liveSats });
   const mainnetSats = scope && liveSats !== undefined
     ? btc?.mainnetNetworks ? btc.mainnetNetworks[scope] ?? 0 : btc?.networkChains?.[scope] ? 0 : liveSats
     : liveSats;
-  const btcFiat = mainnetSats !== undefined && asset.btcUnitUsd !== undefined ? mainnetSats * asset.btcUnitUsd : asset.fiatValue;
+  const btcFiat = headline?.testOnly ? undefined
+    : mainnetSats !== undefined && asset.btcUnitUsd !== undefined ? mainnetSats * asset.btcUnitUsd : asset.fiatValue;
   const fiatValue = isBTC ? btcFiat : asset.unitUsd === undefined ? asset.fiatValue : bal.available / 10 ** precision * asset.unitUsd;
   const fiat = fiatValue !== undefined && fiatValue > 0 ? formatUsd(fiatValue) : null;
   const subtitle = isBTC

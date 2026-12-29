@@ -7,7 +7,7 @@
  */
 import { PaymentNotSentError, PaymentUncertainError } from './errors';
 import type { Network, PaymentResult } from './index';
-import { RGB_ONCHAIN_VBYTES, connectRgbPayAccounts, type RgbPayAdapter } from './rgbPay';
+import { connectRgbPayAccounts, type RgbPayAdapter } from './rgbPay';
 import { DEFAULT_RGB_FEE_RATES, rgbFeeRates, type RgbFeeRates } from '../rgbWallet';
 
 const FEE_RATE_MAX_AGE_MS = 10 * 60_000;
@@ -40,11 +40,17 @@ export function rgbL1FeeSpeed(): RgbFeeSpeed { return speed; }
 
 export interface RgbFeeOption { speed: RgbFeeSpeed; rate: number; feeSat: number; live: boolean }
 
+/**
+ * A taproot payment with change is about 155 vB. 300 vB was a node-sized upper
+ * bound, and on Mutinynet it quoted 300 sats for a send that paid 155.
+ */
+export const RGB_L1_ONCHAIN_VBYTES = 160;
+
 /** Slow, Normal and Fast with their estimated fee, while RGB on this phone is Send's RGB wallet; else null. */
 export function rgbL1FeeOptions(): RgbFeeOption[] | null {
   if (!connected) return null;
   const rates = connected.rates() ?? DEFAULT_RGB_FEE_RATES;
-  return RGB_FEE_SPEEDS.map((s) => ({ speed: s, rate: rates[s], feeSat: Math.ceil(rates[s] * RGB_ONCHAIN_VBYTES), live: rates.live }));
+  return RGB_FEE_SPEEDS.map((s) => ({ speed: s, rate: rates[s], feeSat: Math.ceil(rates[s] * RGB_L1_ONCHAIN_VBYTES), live: rates.live }));
 }
 
 /** The node-shaped view of the RGB_L1 adapter. */
@@ -101,7 +107,7 @@ export function connectRgbL1PayAccounts(l1: any, network: Network): () => void {
   const rate = () => (rates() ?? DEFAULT_RGB_FEE_RATES)[speed];
   const context = { rates };
   connected = context;
-  const off = connectRgbPayAccounts(rgbL1PayAdapter(l1, rate), network, { walletName: 'RGB wallet', lightning: false, feeRate: rate });
+  const off = connectRgbPayAccounts(rgbL1PayAdapter(l1, rate), network, { walletName: 'RGB wallet', lightning: false, feeRate: rate, onchainVbytes: RGB_L1_ONCHAIN_VBYTES });
   return () => {
     off();
     if (connected === context) connected = null;
