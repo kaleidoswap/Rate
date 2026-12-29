@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Drives the web preview in headless Chromium at phone size and saves
-// screenshots. The dev server must be running (pnpm web:preview).
+// screenshots. The dev server must be running (see README.md).
 //
 //   node preview/web/drive.cjs '[{"click":"text=Receive"},{"wait":4000},{"shot":"receive"}]'
 //

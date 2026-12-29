@@ -7,7 +7,7 @@ a layout at several phone sizes.
 
 ```bash
 pnpm install && pnpm run setup:siblings
-pnpm web:preview            # http://localhost:8081, open at a phone-sized window
+RATE_WEB_PREVIEW=1 npx expo start --web   # http://localhost:8081, open at a phone-sized window
 ```
 
 Screenshots without opening a browser (needs Playwright's Chromium):
@@ -49,6 +49,10 @@ Also different from a phone:
   web security off. In a normal browser some lookups (Binance price,
   kaleidoswap.me identity) are blocked.
 - Animations fall back to the JS driver, so judge motion on a device.
+
+There is no `package.json` script for it on purpose: the scripts are part of
+the runtime fingerprint, and a new one would stop OTA updates from reaching
+installed builds.
 
 The preview only exists with `RATE_WEB_PREVIEW=1`: `metro.config.js` loads
 `metro.web.js` then, and every rule in it applies to the `web` platform alone.
