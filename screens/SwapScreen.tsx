@@ -298,16 +298,24 @@ export default function SwapScreen({ navigation, route }: Props) {
     return () => { clearTimeout(timer); quoteRequest.current?.abort(); };
   }, [quoteContext, dispatch]);
 
-  // Keep the reviewed terms fixed. Only the form behind the review auto-refreshes.
+  // Auto-refresh quotes both on the main form and inside the review sheet right
+  // before expiry so users never hit a dead "Expired" state while reviewing.
   const clockQuote = showConfirmModal && reviewCurrent ? reviewQuote : currentQuote;
   const quoteNow = useForegroundClock(!!clockQuote && !swapState.isExecuting);
   const quoteSecsLeft = clockQuote ? Math.max(0, Math.ceil((clockQuote.expiry_timestamp - quoteNow) / 1000)) : null;
   useEffect(() => {
-    if (!currentQuote || (showConfirmModal && reviewCurrent) || swapState.isExecuting || swapState.isQuoteLoading) return;
+    if (swapState.isExecuting || swapState.isQuoteLoading || reviewRefreshing) return;
+    if (showConfirmModal && reviewCurrent && reviewQuote) {
+      if (quoteNow < reviewQuote.expiry_timestamp - 3000 || quoteNow - lastAutoRefreshRef.current < 4000) return;
+      lastAutoRefreshRef.current = quoteNow;
+      refreshReviewQuote();
+      return;
+    }
+    if (!currentQuote) return;
     if (quoteNow < currentQuote.expiry_timestamp - QUOTE_REFRESH_MS || quoteNow - lastAutoRefreshRef.current < QUOTE_REFRESH_MS) return;
     lastAutoRefreshRef.current = quoteNow;
     getQuoteRef.current();
-  }, [quoteNow, currentQuote, swapState.isExecuting, showConfirmModal, reviewCurrent, swapState.isQuoteLoading]);
+  }, [quoteNow, currentQuote, reviewQuote, swapState.isExecuting, showConfirmModal, reviewCurrent, swapState.isQuoteLoading, reviewRefreshing]);
 
   const loadTradingPairs = async () => {
     setPairsLoading(true);
@@ -1513,7 +1521,7 @@ export default function SwapScreen({ navigation, route }: Props) {
             {!!reviewShortfall && !swapState.isExecuting && <Callout tone="warning" title="Not enough channel liquidity" message={reviewShortfall} />}
             {expired && !swapState.isExecuting ? (
               <Button
-                title="Refresh quote"
+                title={reviewRefreshing ? 'Refreshing quote…' : 'Refresh quote'}
                 variant="primary"
                 onPress={refreshReviewQuote}
                 loading={reviewRefreshing}
@@ -1529,7 +1537,6 @@ export default function SwapScreen({ navigation, route }: Props) {
                 onConfirm={executeSwap}
               />
             )}
-            {!swapState.isExecuting && <Button title="Cancel" variant="secondary" onPress={closeReview} fullWidth />}
           </View>
       </View>
     );

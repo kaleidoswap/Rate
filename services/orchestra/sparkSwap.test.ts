@@ -70,10 +70,29 @@ describe('orchestra sparkSwap client manager', () => {
       amountIn: '100000',
     });
     expect(mockSparkAdapter.sendPayment).toHaveBeenCalledWith({
-      destination: 'sp1orchestra_deposit',
-      amountSats: 100000,
+      invoice: 'sp1orchestra_deposit',
+      amount: 100000,
     });
     expect(orchestra.submitOrder).toHaveBeenCalledWith({ quoteId: 'q-123', sparkTxHash: 'spark_tx_1' });
     expect(exec.outboundTransferId).toBe('ord-999');
+  });
+
+  it('converts fee to source asset units when Orchestra quotes feeAsset in USDB', async () => {
+    (orchestra.getEstimate as jest.Mock).mockResolvedValue({
+      estimatedOut: '2880000',
+      totalFeeAmount: '10000',
+      feeAmount: '10000',
+      feeBps: 30,
+      feeAsset: 'USDB',
+      route: ['BTC', 'USDB'],
+    });
+    const mgr = createOrchestraSparkClientManager({ getSparkAdapter: () => mockSparkAdapter });
+    const sim = await mgr.getClient().simulateSwap({
+      poolId: ORCHESTRA_SPARK_POOL_ID,
+      assetInAddress: BTC_ASSET_PUBKEY,
+      assetOutAddress: USDB_TOKEN_ADDRESS.mainnet,
+      amountIn: '6000',
+    });
+    expect(sim).toEqual({ amountOut: '2880000', feePaidAssetIn: '18' });
   });
 });

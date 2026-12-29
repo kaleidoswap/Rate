@@ -242,12 +242,13 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) =>
     },
 
     disabled: {
-      backgroundColor: theme.colors.surface.secondary,
-      borderColor: theme.colors.border.light,
-      opacity: 1,
+      backgroundColor: theme.colors.surface.elevated,
+      borderWidth: 1,
+      borderColor: theme.colors.border.medium,
+      opacity: 0.72,
     },
     disabledText: {
-      color: theme.colors.text.tertiary,
+      color: theme.colors.text.secondary,
     },
 
     text: {

@@ -82,9 +82,19 @@ export function createOrchestraSparkClientManager(deps: OrchestraSparkSwapDeps) 
         amount: String(params.amountIn),
         amountMode: 'exact_in',
       });
+      const rawFee = Number(est.totalFeeAmount || est.feeAmount || '0');
+      const feeAsset = (est.feeAsset || '').toUpperCase();
+      let feePaidAssetIn = '0';
+      if (Number.isFinite(rawFee) && rawFee > 0 && (!feeAsset || feeAsset === sourceAsset)) {
+        feePaidAssetIn = String(Math.round(rawFee));
+      } else if (typeof est.feeBps === 'number' && Number.isFinite(est.feeBps) && est.feeBps > 0) {
+        feePaidAssetIn = String(Math.max(1, Math.round((Number(params.amountIn) * est.feeBps) / 10_000)));
+      } else if (Number.isFinite(rawFee) && rawFee > 0 && Number(est.estimatedOut) > 0) {
+        feePaidAssetIn = String(Math.max(1, Math.round((rawFee / Number(est.estimatedOut)) * Number(params.amountIn))));
+      }
       return {
         amountOut: est.estimatedOut,
-        feePaidAssetIn: est.totalFeeAmount || est.feeAmount || '0',
+        feePaidAssetIn,
       };
     },
 
@@ -122,14 +132,14 @@ export function createOrchestraSparkClientManager(deps: OrchestraSparkSwapDeps) 
       let txHash: string | undefined;
       if (sourceAsset === 'BTC') {
         const res = await adapter.sendPayment({
-          destination: quote.depositAddress,
-          amountSats: Number(params.amountIn),
+          invoice: quote.depositAddress,
+          amount: Number(params.amountIn),
         });
         txHash = typeof res === 'string' ? res : (res?.txid ?? res?.id ?? res?.paymentHash);
       } else {
         const res = await adapter.sendAsset({
           assetId: USDB_TOKEN_ADDRESS.mainnet,
-          destination: quote.depositAddress,
+          recipientId: quote.depositAddress,
           amount: Number(params.amountIn),
         });
         txHash = typeof res === 'string' ? res : (res?.txid ?? res?.id);
