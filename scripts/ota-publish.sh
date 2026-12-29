@@ -12,12 +12,17 @@ cd "$ROOT"
 
 CHANNEL="${1:-}"
 MESSAGE="${2:-}"
+PLATFORM="${3:-all}"
 if [ -z "$CHANNEL" ] || [ -z "$MESSAGE" ]; then
-  echo "Usage: pnpm ota:publish <preview|production> <message>" >&2
+  echo "Usage: pnpm ota:publish <preview|production> <message> [all|ios|android]" >&2
   exit 1
 fi
 if [ "$CHANNEL" != "preview" ] && [ "$CHANNEL" != "production" ]; then
   echo "Channel must be preview or production" >&2
+  exit 1
+fi
+if [ "$PLATFORM" != "all" ] && [ "$PLATFORM" != "ios" ] && [ "$PLATFORM" != "android" ]; then
+  echo "Platform must be all, ios, or android" >&2
   exit 1
 fi
 if [ -z "${EXPO_TOKEN:-}" ]; then
@@ -25,7 +30,7 @@ if [ -z "${EXPO_TOKEN:-}" ]; then
   exit 1
 fi
 
-ARGS=(--channel "$CHANNEL" --message "$MESSAGE" --non-interactive)
+ARGS=(--channel "$CHANNEL" --message "$MESSAGE" --platform "$PLATFORM" --non-interactive)
 if [ -n "${EXPO_UPDATES_CODE_SIGNING_KEY:-}" ]; then
   ARGS+=(--private-key-path "$EXPO_UPDATES_CODE_SIGNING_KEY")
 elif [ -f "$ROOT/certs/certificate.pem" ]; then

@@ -29,8 +29,18 @@ permissions:
 
 jobs:
   publish:
-    name: Publish ${{ inputs.channel }}
-    runs-on: ubuntu-latest
+    name: Publish ${{ inputs.channel }} (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Match the exact runner OS used by quick-build.yml / release.yml so
+          # @expo/fingerprint computes the identical runtime version per platform.
+          - platform: ios
+            os: macos-15
+          - platform: android
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -68,12 +78,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Publish EAS Update
+      - name: Publish EAS Update (${{ matrix.platform }})
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EXPO_UPDATES_CODE_SIGNING_KEY_PEM: ${{ secrets.EXPO_UPDATES_CODE_SIGNING_KEY }}
           CHANNEL: ${{ inputs.channel }}
           MESSAGE: ${{ inputs.message }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
           if [ -f certs/certificate.pem ] && [ -z "$EXPO_UPDATES_CODE_SIGNING_KEY_PEM" ]; then
             echo '::error::Code signing is configured (certs/certificate.pem) but EXPO_UPDATES_CODE_SIGNING_KEY is missing'
@@ -84,10 +95,11 @@ jobs:
             printf '%s\n' "$EXPO_UPDATES_CODE_SIGNING_KEY_PEM" > "$KEY"
             export EXPO_UPDATES_CODE_SIGNING_KEY="$KEY"
           fi
-          bash scripts/ota-publish.sh "$CHANNEL" "$MESSAGE"
+          bash scripts/ota-publish.sh "$CHANNEL" "$MESSAGE" "$PLATFORM"
           {
-            echo "### OTA update"
+            echo "### OTA update ($PLATFORM)"
             echo "- Channel: \`$CHANNEL\`"
+            echo "- Platform: \`$PLATFORM\`"
             echo "- Branch: \`${{ github.ref_name }}\`"
             echo "- Commit: \`${GITHUB_SHA}\`"
             echo "- Message: $MESSAGE"
