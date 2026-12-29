@@ -204,4 +204,10 @@ if (!config.resolver.assetExts.includes('wasm')) {
 // Add Node.js polyfills to resolver platforms
 config.resolver.platforms = ['ios', 'android', 'native'];
 
+
+// Browser preview of the app (see preview/web/README.md). Off for native builds.
+if (process.env.RATE_WEB_PREVIEW === '1') {
+  require('./preview/web/metro.web')(config);
+}
+
 module.exports = config;

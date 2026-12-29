@@ -6,6 +6,7 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
+    "web:preview": "RATE_WEB_PREVIEW=1 expo start --web",
     "test": "jest",
     "ui-preview": "jest scripts/ui-preview.test.tsx",
     "test:watch": "jest --watch",
