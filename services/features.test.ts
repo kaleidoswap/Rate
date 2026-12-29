@@ -34,9 +34,9 @@ test('the user can turn a Labs feature off in a development build', () => {
 });
 
 test('the settings slice records a Labs choice and the selector reads it', () => {
-  const settings = reducer(undefined, setLabsFeature({ feature: 'map', enabled: false }));
-  expect(settings.labs).toEqual({ map: false });
-  expect(selectFeatureOn({ settings } as any, 'map')).toBe(false);
+  const settings = reducer(undefined, setLabsFeature({ feature: 'prismo', enabled: false }));
+  expect(settings.labs).toEqual({ prismo: false });
+  expect(selectFeatureOn({ settings } as any, 'prismo')).toBe(false);
   expect(selectFeatureOn({ settings } as any, 'arkade')).toBe(true);
 });
 
