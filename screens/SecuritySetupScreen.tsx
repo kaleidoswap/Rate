@@ -460,7 +460,7 @@ export default function SecuritySetupScreen({ navigation, route }: Props) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: theme.colors.background.secondary,
+    backgroundColor: theme.colors.background.primary,
   },
   headerGradient: {
     paddingBottom: theme.spacing[4],
@@ -491,14 +491,12 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    backgroundColor: theme.colors.surface.primary,
-    borderTopLeftRadius: theme.borderRadius['2xl'],
-    borderTopRightRadius: theme.borderRadius['2xl'],
-    marginTop: -theme.spacing[4],
+    backgroundColor: theme.colors.background.primary,
   },
   stepContent: {
     flex: 1,
     padding: theme.spacing[6],
+    gap: theme.spacing[3],
   },
   optionsHeader: {
     alignItems: 'center',
@@ -519,7 +517,7 @@ const styles = StyleSheet.create({
   },
   optionCardActive: {
     borderColor: theme.colors.primary[500],
-    backgroundColor: theme.colors.primary[50],
+    backgroundColor: theme.colors.surface.elevated,
   },
   optionIconActive: {
     backgroundColor: theme.colors.primary[500],
@@ -572,10 +570,13 @@ const styles = StyleSheet.create({
     width: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: theme.colors.gray[200],
+    backgroundColor: theme.colors.surface.elevated,
+    borderWidth: 1,
+    borderColor: theme.colors.border.medium,
   },
   pinDotFilled: {
     backgroundColor: theme.colors.primary[500],
+    borderColor: theme.colors.primary[500],
   },
   numpad: {
     marginTop: 'auto',
@@ -590,7 +591,9 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: theme.colors.gray[100],
+    backgroundColor: theme.colors.surface.elevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border.light,
     alignItems: 'center',
     justifyContent: 'center',
     marginHorizontal: theme.spacing[3],
@@ -610,10 +613,12 @@ const styles = StyleSheet.create({
     padding: theme.spacing[6],
   },
   biometricIconContainer: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: theme.colors.primary[50],
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    backgroundColor: theme.colors.surface.elevated,
+    borderWidth: 1,
+    borderColor: theme.colors.border.light,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: theme.spacing[6],
