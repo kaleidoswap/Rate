@@ -1,20 +1,7 @@
-// Polyfills - must be imported first
+// Polyfills - must be imported first. Text encoding has to exist before any
+// wallet SDK module loads, because @scure/base selects TextEncoder at import time.
+import './polyfills';
 import 'react-native-get-random-values';
-// Arkade settle encodes a PSBT through @scure/base, which calls TextEncoder.encode.
-// Hermes can expose TextEncoder without a working encode, and settle then fails with
-// "Writer(magic): TypeError: undefined is not a function" while the boarding output stays unspent.
-{
-  let usable = false;
-  try {
-    usable = typeof (global as any).TextEncoder === 'function' && new (global as any).TextEncoder().encode('psbt').length === 4;
-  } catch { usable = false; }
-  if (!usable) {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const polyfill = require('text-encoding');
-    (global as any).TextEncoder = polyfill.TextEncoder;
-    (global as any).TextDecoder = polyfill.TextDecoder;
-  }
-}
 import { Buffer } from 'buffer';
 // @ts-expect-error — no types for this polyfill
 import { EventSourcePolyfill } from 'event-source-polyfill';
