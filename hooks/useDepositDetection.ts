@@ -18,6 +18,7 @@ import {
 import { decode } from 'light-bolt11-decoder';
 import { readBarkOnchain, syncBarkForUpdates } from '../services/BarkService';
 import { findRgbReceive, refreshRgbTransfers } from '../services/rgbWallet';
+import { describeRgbError, recordRgbDiagnostic } from '../services/protocols/rgbDiagnostics';
 import { rgbReceiveStage } from '../utils/rgb-wallet';
 import { arkadeWalletOf } from '../services/protocols/arkadeWallet';
 
@@ -240,7 +241,7 @@ async function readRgbTransfer(
     if (Date.now() - lastRefresh.at >= RGB_REFRESH_MS) {
       lastRefresh.at = Date.now();
       await runReceiveOperation('RGB transfer refresh', () => refreshRgbTransfers(adapter), RGB_REFRESH_TIMEOUT_MS, parentSignal)
-        .catch(() => undefined); // the last known state still reads
+        .catch((err) => { recordRgbDiagnostic('receive_refresh_failed', describeRgbError(err)); }); // the last known state still reads
     }
     const assetId = method.assetId && method.assetId !== 'RGB_NEW' ? method.assetId : null;
     const transfer = await runReceiveOperation(
@@ -262,7 +263,8 @@ async function readRgbTransfer(
       message,
       rawStatus: transfer?.status ?? 'none',
     };
-  } catch {
+  } catch (err) {
+    recordRgbDiagnostic('receive_watch_failed', describeRgbError(err));
     return null;
   }
 }

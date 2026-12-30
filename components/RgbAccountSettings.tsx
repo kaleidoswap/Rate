@@ -6,8 +6,9 @@
 // The summary stays visible while the selected settings group is open.
 // RGB on this phone is set up right here; the node has its own screen.
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { rgbDiagnosticReport } from '../services/protocols/rgbDiagnostics';
 import { theme } from '../theme';
 import { useAppLanguage } from '../localization/useAppLanguage';
 import { RGB_L1_ENABLED, RGB_L1_NETWORK_LABEL } from '../services/protocols/rgbL1';
@@ -211,6 +212,37 @@ export function RgbAccountSettings({ walletId, node, onOpenNode, onChanged, allo
           )}
           <RgbValidationDetails key={walletScope} onDevice={inspectedPlace === 'phone'} phoneNetwork={enabledNetwork ?? null} node={node} />
         </SettingsCard>
+
+        {place === 'phone' && (
+          <View style={styles.card}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t('Share RGB logs')}
+              activeOpacity={0.7}
+              style={styles.row}
+              onPress={() => {
+                const report = rgbDiagnosticReport({
+                  platform: Platform.OS,
+                  os: Platform.Version,
+                  selectedNetwork: enabledNetwork ?? null,
+                  connected: !!connected,
+                });
+                void Share.share({ title: 'RGB diagnostics', message: report }).catch(() => undefined);
+              }}
+            >
+              <View style={styles.sectionIconBox}>
+                <Ionicons name="document-text-outline" size={18} color={theme.colors.primary[500]} />
+              </View>
+              <View style={styles.text}>
+                <Text style={styles.label}>{t('Share RGB logs')}</Text>
+                <Text style={styles.description} numberOfLines={2}>
+                  {t('Export connection, send & receive diagnostics (no keys or seed)')}
+                </Text>
+              </View>
+              <Ionicons name="share-outline" size={18} color={theme.colors.text.tertiary} />
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
     );
   };
