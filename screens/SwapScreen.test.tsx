@@ -26,6 +26,8 @@ jest.mock('../services/protocols', () => ({
   kaleidoClientManager: { isInitialized: () => true, getClient: () => ({ maker: { listPairs: mockPairs, getQuote: mockMakerQuote } }) },
   flashnetClientManager: { isInitialized: () => mockUseFlashnet, getClient: () => mockFlashnetClient },
 }));
+const mockLoadMakerCatalog = jest.fn();
+jest.mock('../services/makerRoutes', () => ({ ...jest.requireActual('../services/makerRoutes'), loadMakerCatalog: (...args: unknown[]) => mockLoadMakerCatalog(...args) }));
 jest.mock('../components/HoldToConfirm', () => ({
   HoldToConfirm: ({ label, onConfirm, disabled }: { label: string; onConfirm: () => void; disabled?: boolean }) => {
     const { Text, TouchableOpacity } = require('react-native');
@@ -48,12 +50,49 @@ jest.mock('../components', () => {
 });
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLoadMakerCatalog.mockReset().mockRejectedValue(new Error('no maker in this test'));
   mockUseFlashnet = false;
   mockDispatch.mockReset();
   mockState.swap = { ...swapReducer(undefined, { type: 'init' }), fromAsset: 'BTC', toAsset: 'TOK', fromAmount: '' };
   mockState.settings.bitcoinUnit = 'sats';
   mockPairs.mockResolvedValue([{ base: { ticker: 'BTC', name: 'Bitcoin', precision: 8, protocol_ids: { BTC: 'btc' } }, quote: { ticker: 'TOK', name: 'Token', precision: 0, protocol_ids: { RGB: 'rgb:tok' } }, routes: [{ from_layer: 'BTC_LN', to_layer: 'RGB_LN' }] }]);
 });
+describe('the KaleidoSwap maker\'s routes', () => {
+  const route = { id: 'reverse:BTC:BTC', kind: 'reverse', from: 'Bitcoin · Lightning', to: 'Bitcoin · on-chain', rawFrom: 'BTC', rawTo: 'BTC', pairId: 'p', pairHash: 'h', rate: 1, min: 10_000, max: 1_900_000, feePercent: 0.4, minerFee: 2_280, action: 'reverse-v2' };
+  beforeEach(() => {
+    process.env.EXPO_PUBLIC_MAKER_URL = 'https://maker.example';
+    mockPairs.mockResolvedValue([]);
+    mockLoadMakerCatalog.mockResolvedValue({ url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0, routes: [route] });
+  });
+  afterEach(() => { delete process.env.EXPO_PUBLIC_MAKER_URL; });
+
+  test('fill the same two cards, with the amounts the swap takes instead of a list of routes', async () => {
+    const navigate = jest.fn();
+    const view = render(<SwapScreen navigation={{ navigate }} />);
+    await waitFor(() => expect(view.getByText('Min 10,000 · Max 1,900,000 sats')).toBeTruthy(), { timeout: 3000 });
+    expect(view.queryByText('KaleidoSwap Routes')).toBeNull();
+    expect(view.getByText('KaleidoSwap · 0.4% fee + 2,280 sats network fee')).toBeTruthy();
+    expect(view.getByText('Enter amount')).toBeTruthy();
+
+    fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '20000');
+    expect(view.getByText(/≈ 17,640/)).toBeTruthy(); // 20,000 − 0.4% − 2,280
+    fireEvent.press(view.getByText('Continue'));
+    expect(navigate).toHaveBeenCalledWith('MakerRoutes', { initialRouteId: 'reverse:BTC:BTC', network: 'mainnet', initialAmount: '20000' });
+  });
+
+  test('an amount outside the limits says which limit and does not continue', async () => {
+    const navigate = jest.fn();
+    const view = render(<SwapScreen navigation={{ navigate }} />);
+    await waitFor(() => expect(view.getByLabelText('Amount to pay in sats')).toBeTruthy(), { timeout: 3000 });
+    fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '5000');
+    expect(view.getByText('The smallest amount for this swap is 10,000 sats.')).toBeTruthy();
+    fireEvent.press(view.getByText('Continue'));
+    fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '2000000');
+    expect(view.getByText('The largest amount for this swap is 1,900,000 sats.')).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
 test('MAX does not offer the wallet balance when Lightning capacity is zero', async () => {
   const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
   await waitFor(() => expect(mockPairs).toHaveBeenCalled());

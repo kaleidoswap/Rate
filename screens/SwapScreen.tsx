@@ -38,7 +38,10 @@ import {
 import { protocolManager, rgbAccountIsOnDevice } from '../services/protocols';
 import { kaleidoswapMakerUrl, receiveAccountChain } from '../services/kaleidoPay/connect';
 import { getPayOptions } from '../services/kaleidoPay/payOptions';
-import { loadMakerCatalog, type MakerCatalog, type MakerRoute } from '../services/makerRoutes';
+import {
+  findMakerRoute, loadMakerCatalog, makerRouteAmount, makerRouteEnd, makerRouteOtherSide, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets,
+  type MakerCatalog, type MakerRoute,
+} from '../services/makerRoutes';
 import { resolveDefaultMakerV2Url } from '../services/makerV2';
 import { kaleidoClientManager, flashnetClientManager } from '../services/protocols';
 import { syncAssets } from '../store/slices/assetsSlice';
@@ -156,6 +159,10 @@ export default function SwapScreen({ navigation, route }: Props) {
   };
 
   const [showAssetPicker, setShowAssetPicker] = useState<'from' | 'to' | null>(null);
+  // A KaleidoSwap maker route, chosen in the same two selectors as any other pair.
+  // Its sides are assets on a network ("Bitcoin · on-chain"), which a ticker cannot tell apart.
+  const [makerPick, setMakerPick] = useState<{ from: string; to?: string } | null>(null);
+  const [makerAmount, setMakerAmount] = useState('');
   // The flip arrow turns half a revolution per tap.
   const flipTurns = useSharedValue(0);
   const flipIconStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${flipTurns.value * 180}deg` }] }));
@@ -1042,42 +1049,33 @@ export default function SwapScreen({ navigation, route }: Props) {
     [makerCatalog],
   );
 
-  const renderInlineMakerRoutes = () => {
-    if (!makerSwapsOn || venueFilter === 'flashnet' || !executableMakerRoutes.length) return null;
-    return (
-      <View style={styles.makerRoutesSection}>
-        <View style={styles.makerRoutesHeader}>
-          <View style={styles.makerRoutesTitleRow}>
-            <View style={[styles.networkDot, { backgroundColor: theme.colors.primary[500] }]} />
-            <Text style={styles.makerRoutesTitle}>KaleidoSwap Routes</Text>
-          </View>
-          <Text style={styles.makerRoutesNetwork}>
-            {swapNetwork === 'mainnet' ? 'Mainnet' : 'Mutinynet'}
-          </Text>
-        </View>
-        {executableMakerRoutes.map(r => (
-          <TouchableOpacity
-            key={r.id}
-            accessibilityRole="button"
-            accessibilityLabel={`Swap ${r.from} to ${r.to} via KaleidoSwap`}
-            onPress={() => {
-              feedback.tap();
-              navigation.navigate('MakerRoutes', { initialRouteId: r.id, network: swapNetwork });
-            }}
-            style={styles.makerRouteCard}
-          >
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.makerRoutePair}>{r.from} → {r.to}</Text>
-              <Text style={styles.makerRouteMeta}>
-                {r.feePercent}% fee · {r.min.toLocaleString('en-US')}–{r.max.toLocaleString('en-US')} {r.rawFrom === 'USDT-RGB' ? 'units' : 'sats'}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={theme.colors.primary[500]} />
-          </TouchableOpacity>
-        ))}
-      </View>
-    );
+  const makerEnds = useMemo(
+    () => new Map(executableMakerRoutes.flatMap(r => [makerRouteEnd(r, 'from'), makerRouteEnd(r, 'to')]).map(end => [end.key, end])),
+    [executableMakerRoutes],
+  );
+  const pickedRoute = makerPick ? findMakerRoute(executableMakerRoutes, makerPick.from, makerPick.to) : undefined;
+  // The maker's routes change with the network and the maker: drop a choice that is no longer offered.
+  useEffect(() => {
+    if (!makerPick) return;
+    if (!makerEnds.has(makerPick.from)) { setMakerPick(null); setMakerAmount(''); }
+    else if (makerPick.to && !findMakerRoute(executableMakerRoutes, makerPick.from, makerPick.to)) setMakerPick({ from: makerPick.from });
+  }, [makerPick, makerEnds, executableMakerRoutes]);
+  /** The maker source that is the asset and network the pair form currently pays with, if any. */
+  const makerSourceOfPairAsset = (): string | undefined => {
+    const ticker = swapState.fromAsset;
+    if (!ticker) return undefined;
+    const network = networkLabelFor(ticker)?.toLowerCase();
+    return makerRouteSources(executableMakerRoutes).find(end => end.ticker === ticker && end.network.toLowerCase() === network)?.key;
   };
+  // With no market pair to trade, the form starts on the maker's routes for the asset already shown.
+  useEffect(() => {
+    if (makerPick || pairsLoading || tradingPairs.length > 0 || !executableMakerRoutes.length) return;
+    const from = makerSourceOfPairAsset() ?? makerRouteSources(executableMakerRoutes)[0]?.key;
+    if (!from) return;
+    const targets = makerRouteTargets(executableMakerRoutes, from);
+    setMakerPick({ from, to: targets.length === 1 ? targets[0].key : undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [makerPick, pairsLoading, tradingPairs.length, executableMakerRoutes, swapState.fromAsset]);
 
   // Mutinynet is a test network: the switch shows for wallets with an account there,
   // or while it is selected, and stays out of the way of everyone else.
@@ -1144,6 +1142,7 @@ export default function SwapScreen({ navigation, route }: Props) {
         </View>
       )}
 
+      {makerPick ? renderMakerRouteForm() : <>
       {/* From Section */}
       <View style={styles.swapInputContainer}>
         <View style={styles.swapInputHeader}>
@@ -1304,8 +1303,96 @@ export default function SwapScreen({ navigation, route }: Props) {
         style={styles.getQuoteButton}
         size="lg"
       />
+      </>}
     </View>
   );
+
+  // A maker route in the same two cards. The amount typed is the Lightning side (what a swap
+  // into Lightning delivers, what a swap out of Lightning costs); the other card is an estimate.
+  const renderMakerRouteForm = () => {
+    const route = pickedRoute;
+    const asked = route ? makerRouteAmount(route) : null;
+    const sats = makerRouteSats(makerAmount);
+    const inRange = !!asked && sats !== null && sats >= asked.min && sats <= asked.max;
+    const other = route && sats !== null ? makerRouteOtherSide(route, sats) : null;
+    const back = route ? findMakerRoute(executableMakerRoutes, route.to, route.from) : undefined;
+    const card = (side: 'from' | 'to') => {
+      const typed = (asked?.side ?? 'from') === side;
+      return (
+        <View style={styles.swapInputContainer}>
+          <View style={styles.swapInputHeader}><Text style={styles.swapLabel}>{side === 'from' ? 'You pay' : 'You receive'}</Text></View>
+          <View style={styles.swapInputRow}>
+            {typed ? (
+              <TextInput
+                value={makerAmount}
+                onChangeText={text => { if (/^\d*$/.test(text)) setMakerAmount(text); }}
+                placeholder="0"
+                placeholderTextColor={theme.colors.text.tertiary}
+                keyboardType="number-pad"
+                accessibilityLabel={side === 'from' ? 'Amount to pay in sats' : 'Amount to receive in sats'}
+                style={styles.amountInput}
+              />
+            ) : (
+              <View>
+                <Text style={[styles.amountText, !other && styles.amountTextPlaceholder]}>
+                  {other ? `≈ ${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })}` : '—'}
+                  {!!other && <Text style={styles.amountUnit}> {other.unit}</Text>}
+                </Text>
+              </View>
+            )}
+            {renderTokenButton(side)}
+          </View>
+          {!!route && (
+            <Text style={styles.balanceFooter}>
+              {typed ? makerRouteRange(route) : `KaleidoSwap · ${route.feePercent}% fee${route.minerFee ? ` + ${route.minerFee.toLocaleString('en-US')} sats network fee` : ''}`}
+            </Text>
+          )}
+        </View>
+      );
+    };
+    return (
+      <>
+        {card('from')}
+        <View style={styles.swapArrowContainer} pointerEvents="box-none">
+          <PressableScale
+            style={[styles.swapArrowButton, !back && { opacity: 0.4 }]}
+            scaleTo={0.9}
+            disabled={!back}
+            onPress={() => { if (!back) return; feedback.tap(); setMakerPick({ from: back.from, to: back.to }); }}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !back }}
+            accessibilityLabel={back ? 'Flip swap direction' : 'This swap has no reverse direction'}
+          >
+            <Ionicons name="swap-vertical" size={22} color={theme.colors.primary[500]} />
+          </PressableScale>
+        </View>
+        {card('to')}
+
+        {!!asked && sats !== null && !inRange && (
+          <Callout
+            tone="warning"
+            message={sats < asked.min
+              ? `The smallest amount for this swap is ${asked.min.toLocaleString('en-US')} sats.`
+              : `The largest amount for this swap is ${asked.max.toLocaleString('en-US')} sats.`}
+            style={{ marginTop: theme.spacing[3] }}
+          />
+        )}
+
+        <Button
+          title={!makerPick?.to ? 'Choose what you receive' : sats === null ? 'Enter amount' : 'Continue'}
+          onPress={() => {
+            if (!route || sats === null || !inRange) return;
+            navigation.navigate('MakerRoutes', { initialRouteId: route.id, network: swapNetwork, initialAmount: String(sats) });
+          }}
+          disabled={!inRange}
+          variant="primary"
+          fullWidth
+          style={styles.getQuoteButton}
+          size="lg"
+        />
+      </>
+    );
+  };
 
   const networkLabelFor = (ticker: string, quote = currentQuote) => {
     const selected = quote && quotePairs.current.get(quote);
@@ -1316,7 +1403,9 @@ export default function SwapScreen({ navigation, route }: Props) {
   };
 
   const renderTokenButton = (side: 'from' | 'to') => {
-    const ticker = side === 'from' ? swapState.fromAsset : swapState.toAsset;
+    const makerEnd = makerPick ? makerEnds.get((side === 'from' ? makerPick.from : makerPick.to) ?? '') : undefined;
+    const ticker = makerPick ? makerEnd?.ticker ?? '' : side === 'from' ? swapState.fromAsset : swapState.toAsset;
+    const network = makerPick ? makerEnd?.network ?? '' : ticker ? networkLabelFor(ticker) : '';
     return (
       <PressableScale
         style={[styles.assetSelectorToken, !ticker && styles.assetSelectorTokenEmpty]}
@@ -1330,12 +1419,12 @@ export default function SwapScreen({ navigation, route }: Props) {
             <View>
               <Text style={styles.assetSelectorTokenText}>{ticker}</Text>
               <View style={styles.assetSelectorTokenNetworkRow}>
-                {networkIconForLabel(networkLabelFor(ticker)) && <NetworkIcon network={networkIconForLabel(networkLabelFor(ticker))!} size={10} />}
-                <Text style={styles.assetSelectorTokenNetwork}>{networkLabelFor(ticker)}</Text>
+                {networkIconForLabel(network) && <NetworkIcon network={networkIconForLabel(network)!} size={10} />}
+                <Text style={styles.assetSelectorTokenNetwork}>{network}</Text>
               </View>
             </View>
           </>
-        ) : pairsLoading && tradingPairs.length === 0 ? (
+        ) : pairsLoading && tradingPairs.length === 0 && !executableMakerRoutes.length ? (
           <ActivityIndicator size="small" color={theme.colors.text.inverse} accessibilityLabel="Loading assets" />
         ) : (
           <Text style={styles.selectAssetTokenText}>Choose asset</Text>
@@ -1353,18 +1442,53 @@ export default function SwapScreen({ navigation, route }: Props) {
     const tickers = side === 'to'
       ? tradableTickers(filteredPairs, swapState.fromAsset)
       : allTickers(filteredPairs);
-    const pickerAssets = tickers.map(t => assetByTicker(t)).filter((a): a is Asset => !!a);
+    // With a maker route chosen, what you receive is one of that source's destinations.
+    const pickerAssets = side === 'to' && makerPick ? [] : tickers.map(t => assetByTicker(t)).filter((a): a is Asset => !!a);
     const other = side === 'from' ? swapState.toAsset : swapState.fromAsset;
+    const byProtocol = (walletState?.btcBalance as any)?.byProtocol as Record<string, { confirmed?: number } | undefined> | undefined;
+    const heldAt = (end: { ticker: string; network: string }): number | undefined => {
+      if (end.ticker !== 'BTC') return assetByTicker(end.ticker)?.balance;
+      if (end.network === 'Arkade') return byProtocol?.ARKADE?.confirmed;
+      // On-chain bitcoin is the RGB wallet's on this phone; Lightning is the paired node's.
+      const onDevice = typeof rgbAccountIsOnDevice === 'function' && rgbAccountIsOnDevice();
+      if (end.network === 'On-chain') return onDevice ? byProtocol?.RGB?.confirmed : undefined;
+      return onDevice ? undefined : byProtocol?.RGB?.confirmed;
+    };
+    // The maker's destinations for what is being paid: the chosen route's source, or the pair asset when it is one.
+    const makerFromKey = makerPick?.from ?? makerSourceOfPairAsset();
+    const makerAssets = !makerSwapsOn || venueFilter === 'flashnet' ? []
+      : side === 'from'
+        ? makerRouteSources(executableMakerRoutes).map(end => {
+          const held = heldAt(end);
+          return {
+            asset_id: `maker:${end.key}`, ticker: end.ticker, name: end.name, network: end.network, precision: 0, balance: held ?? 0,
+            balanceLabel: held === undefined ? (end.network === 'Lightning' ? 'Any Lightning wallet' : '')
+              : `${formatDisplayAmount(held, end.ticker)} ${unitLabelFor(end.ticker)}`,
+          };
+        })
+        : makerFromKey
+          ? makerRouteTargets(executableMakerRoutes, makerFromKey).map(end => {
+            const route = findMakerRoute(executableMakerRoutes, makerFromKey, end.key)!;
+            return {
+              asset_id: `maker:${end.key}`, ticker: end.ticker, name: makerRouteRange(route), network: end.network, precision: 0,
+              balanceLabel: '',
+            };
+          })
+          : [];
+    const makerFrom = makerPick ? makerEnds.get(makerPick.from) : undefined;
 
     return (
       <AssetSelector
         visible={!!side}
         onClose={() => setShowAssetPicker(null)}
         title={side === 'to' ? 'You receive' : 'You pay'}
-        subtitle={side === 'to' && swapState.fromAsset ? `Assets you can get for ${swapState.fromAsset}` : 'Assets with a market right now'}
-        quickPicks={['BTC', 'USDT']}
-        selectedAssetId={pickerAssets.find(a => a.ticker === (side === 'from' ? swapState.fromAsset : swapState.toAsset))?.asset_id}
-        assets={pickerAssets.map(asset => ({
+        subtitle={side === 'to' && makerFrom ? `What you can get for ${makerFrom.name} · ${makerFrom.network}`
+          : side === 'to' && swapState.fromAsset ? `Assets you can get for ${swapState.fromAsset}` : 'Assets with a market right now'}
+        quickPicks={makerAssets.length ? [] : ['BTC', 'USDT']}
+        selectedAssetId={makerPick
+          ? `maker:${side === 'from' ? makerPick.from : makerPick.to}`
+          : pickerAssets.find(a => a.ticker === (side === 'from' ? swapState.fromAsset : swapState.toAsset))?.asset_id}
+        assets={[...pickerAssets.map(asset => ({
           asset_id: asset.asset_id,
           ticker: asset.ticker,
           name: asset.ticker === other ? `Selected as ${side === 'from' ? 'what you receive' : 'what you pay'} · tap to flip` : asset.name,
@@ -1373,8 +1497,19 @@ export default function SwapScreen({ navigation, route }: Props) {
           balance: asset.balance,
           network: networkLabelFor(asset.ticker),
           balanceLabel: `${formatDisplayAmount(asset.balance, asset.ticker)} ${unitLabelFor(asset.ticker)}`,
-        }))}
+        })), ...makerAssets]}
         onSelect={asset => {
+          if (asset.asset_id.startsWith('maker:')) {
+            const key = asset.asset_id.slice('maker:'.length);
+            if (side === 'to') { if (makerFromKey) setMakerPick({ from: makerFromKey, to: key }); return; }
+            // A source with one destination needs no second choice.
+            const targets = makerRouteTargets(executableMakerRoutes, key);
+            const keep = makerPick?.to && targets.some(t => t.key === makerPick.to) ? makerPick.to : undefined;
+            if (key !== makerPick?.from) setMakerAmount('');
+            setMakerPick({ from: key, to: targets.length === 1 ? targets[0].key : keep });
+            return;
+          }
+          setMakerPick(null);
           // Swap state identifies assets by TICKER (matches findPair / the quote logic).
           // Picking the other side's asset flips the pair instead of making it X → X.
           if (asset.ticker === other) dispatch(swapAssets());
@@ -1707,7 +1842,6 @@ export default function SwapScreen({ navigation, route }: Props) {
         )}
 
         {renderSwapInterface()}
-        {renderInlineMakerRoutes()}
       </ScrollView>
 
       {renderAssetPicker()}
@@ -1845,60 +1979,6 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     fontSize: theme.typography.fontSize.xs,
     color: theme.colors.text.secondary,
     marginTop: 2,
-  },
-
-  makerRoutesSection: {
-    marginTop: theme.spacing[4],
-    gap: theme.spacing[2.5],
-  },
-
-  makerRoutesHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: theme.spacing[1],
-  },
-
-  makerRoutesTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing[2],
-  },
-
-  makerRoutesTitle: {
-    fontSize: theme.typography.fontSize.sm,
-    fontWeight: theme.typography.fontWeight.bold,
-    color: theme.colors.text.primary,
-  },
-
-  makerRoutesNetwork: {
-    fontSize: theme.typography.fontSize.xs,
-    fontWeight: theme.typography.fontWeight.semibold,
-    color: theme.colors.text.tertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-
-  makerRouteCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing[3],
-    padding: theme.spacing[3.5],
-    borderRadius: theme.borderRadius.lg,
-    backgroundColor: theme.colors.surface.primary,
-    borderWidth: 1,
-    borderColor: theme.colors.border.light,
-  },
-
-  makerRoutePair: {
-    fontSize: theme.typography.fontSize.base,
-    fontWeight: theme.typography.fontWeight.semibold,
-    color: theme.colors.text.primary,
-  },
-
-  makerRouteMeta: {
-    fontSize: theme.typography.fontSize.xs,
-    color: theme.colors.text.secondary,
   },
 
   scrollContent: {

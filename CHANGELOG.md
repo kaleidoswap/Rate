@@ -26,6 +26,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   has labeled copy and share actions.
 
 ### Changed
+- **Swap: the KaleidoSwap maker's routes are in the asset selectors.** The
+  list of routes as text under the form is gone. "You pay" lists what the
+  maker swaps from, "You receive" what that can become, each with its
+  minimum and maximum. The form shows the limits, the maker's percentage and
+  its on-chain fee, and estimates the other side; the amount typed is the
+  Lightning side (what a swap into Lightning delivers, what a swap out of
+  Lightning costs). Continue opens the swap with the route and amount set.
+- **Maker swaps without Spark on the network.** A swap into Lightning lands
+  in Arkade when Spark is on another network, and a swap out of Lightning can
+  be paid from the wallet's own accounts.
 - **Arkade on the latest SDK.** `@arkade-os/sdk` 0.5.26 and `@arkade-os/swap`
   0.1.28. Arkade connects and keeps its addresses. Lightning through Arkade
   still needs the swap venue moved to the new swap client: the calls it used
