@@ -32,10 +32,10 @@ test('choosing blinded with no free UTXO warns and offers to create some', () =>
   fireEvent.press(screen.getByRole('button', { name: /Invoice options/ }));
   expect(screen.getByText('No free receive slot. Create some below, or switch to Standard.')).toBeTruthy();
   expect(screen.getByText('0 free of 1 receive slot')).toBeTruthy();
-  fireEvent.press(screen.getByText('Create receive slots'));
-  expect(onCreate).toHaveBeenCalled();
   fireEvent.press(screen.getByText('1 day'));
   expect(onChange).toHaveBeenCalledWith({ kind: 'blinded', durationSeconds: 86_400, minConfirmations: 1 });
+  fireEvent.press(screen.getByText('Create receive slots'));
+  expect(onCreate).toHaveBeenCalled();
 });
 
 test('the node over NWC offers invoice kind, expiry and confirmations without local UTXOs', () => {
