@@ -290,7 +290,7 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
                         const steps = [
                             { n: 1, label: rgb.direction === 'outgoing' ? 'Accepted' : 'Sender' },
                             { n: 2, label: 'Bitcoin' },
-                            { n: 3, label: 'Settled' },
+                            { n: 3, label: 'Completed' },
                         ];
                         return (
                             <View style={styles.rgbTimeline} accessibilityLabel={`RGB transfer progress: ${failed ? 'Failed' : step === 3 ? 'Settled' : step === 2 ? 'Confirming on Bitcoin' : 'Waiting for counterparty'}`}>

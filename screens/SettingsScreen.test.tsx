@@ -118,7 +118,7 @@ describe('RGB recovery when new device-wallet setup is held', () => {
     fireEvent.press(screen.getByLabelText('Accounts & networks'));
     fireEvent.press(screen.getByLabelText('RGB account settings'));
     await act(async () => {});
-    fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
     expect(screen.getByLabelText('This phone')).toBeTruthy();
   });
 });
@@ -174,7 +174,7 @@ test('account pages expose supported controls and back returns to the account li
   expect(screen.queryByLabelText('Use this account')).toBeNull();
   expect(screen.queryByText('Change network')).toBeNull();
   expect(screen.getByLabelText('RGB status: Not connected')).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
   expect(screen.getByLabelText('This phone')).toBeTruthy();
   // The node's how-to and connect live on their own screen.
   expect(screen.queryByText('How to connect')).toBeNull();

@@ -142,7 +142,6 @@ export function RgbAccountSettings({ walletId, node, onOpenNode, onChanged, allo
 
         <SettingsCard
           title={t('Backup & recovery')}
-          subtitle={backupLine}
           icon="cloud-upload-outline"
           expanded={openSection === 'backup'}
           onPress={() => toggleSection('backup')}
@@ -161,7 +160,6 @@ export function RgbAccountSettings({ walletId, node, onOpenNode, onChanged, allo
 
         <SettingsCard
           title={t('Connection & validation')}
-          subtitle={place === 'phone' ? summaryMeta : (node.connected ? t('Manage RGB node') : t('Connect an RGB node'))}
           icon="git-network-outline"
           expanded={openSection === 'connection'}
           onPress={() => toggleSection('connection')}
