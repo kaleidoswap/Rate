@@ -118,7 +118,7 @@ export function rgbL1PayAdapter(l1: any, feeRate: () => number | undefined = () 
           throw new PaymentNotSentError('A previous RGB transfer is still finishing. Sync your wallet and check Activity before sending again.');
         }
         if (has('ERR_RGB_PROXY') || has('ERR_RGB_INDEXER')) {
-          throw new PaymentUncertainError('Could not reach the RGB delivery service or Bitcoin indexer. Check your connection and verify this payment in Activity before trying again.');
+          throw new PaymentUncertainError('The RGB delivery service could not confirm submission. Check your connection and verify this payment in Activity before trying again.');
         }
         // The ERR_RGB_* code belongs to the diagnostics report, not to the user.
         throw new PaymentUncertainError(`The RGB wallet could not confirm submission. Check your connection and verify this payment in Activity. Don’t pay this twice until its status is known.`);
