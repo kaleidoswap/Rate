@@ -15,6 +15,16 @@
  * isn't available before the manager creates the wallet.
  */
 
+// The SQL executor behind each wallet repository built here. Other stores on the
+// same database (the swap records) must write through the same executor object:
+// the SDK serializes transactions per executor.
+const executors = new WeakMap<object, unknown>()
+
+/** The executor of the database a wallet repository built here lives in, if any. */
+export function arkadeSqlExecutorOf(walletRepository: unknown): unknown {
+  return walletRepository && typeof walletRepository === 'object' ? executors.get(walletRepository) : undefined
+}
+
 /**
  * Build the SQLite storage repositories for the Arkade WDK wallet.
  * Returns `undefined` (never throws) when SQLite storage can't be constructed,
@@ -61,8 +71,10 @@ export function buildArkadeStorage(opts: {
       all: async (sql: string, params?: any[]) => db.getAllSync(sql, params || []),
     }
 
+    const walletRepository = new SQLiteWalletRepository(dbAdapter)
+    executors.set(walletRepository, dbAdapter)
     return {
-      walletRepository: new SQLiteWalletRepository(dbAdapter),
+      walletRepository,
       contractRepository: new SQLiteContractRepository(dbAdapter),
     }
   } catch (e) {

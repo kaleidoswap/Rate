@@ -4,7 +4,17 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 
 const mockCancel = jest.fn(async () => true);
 const mockRefreshTransfers = jest.fn(async (_adapter: unknown) => {});
-jest.mock('../store/hooks', () => ({ useAppSelector: (f: any) => f({ settings: { bitcoinUnit: 'sats' } }) }));
+const mockDispatch = jest.fn();
+let mockSwapHistory: any[] = [];
+jest.mock('../store/hooks', () => ({
+  useAppSelector: (f: any) => f({ settings: { bitcoinUnit: 'sats' }, swap: { swapHistory: mockSwapHistory } }),
+  useAppDispatch: () => mockDispatch,
+}));
+const mockCheckSwap = jest.fn();
+jest.mock('../services/orchestra/flashnetSwapStatus', () => ({
+  canCheckFlashnetSwap: (order: any) => !!order && (!!order.orderId || !!order.quoteId),
+  checkFlashnetSwap: (order: unknown) => mockCheckSwap(order),
+}));
 jest.mock('../services/paymentProofs', () => ({ findPaymentProof: jest.fn(async () => null) }));
 jest.mock('../services/TxAccelerationService', () => ({ accelerationTarget: () => null }));
 jest.mock('./AccelerationPanel', () => ({ AccelerationPanel: () => null }));
@@ -162,4 +172,47 @@ test('details are condensed: the asset id can be copied, no "Not provided" fee, 
   expect(screen.queryByText(/Not provided/)).toBeNull();
   expect(screen.queryByText('Account')).toBeNull();
   expect(screen.getByText('b9e837f5…f56c9345')).toBeTruthy();
+});
+
+describe('a Flashnet swap the provider had not confirmed', () => {
+  const swapItem: any = { id: 'swap-rfq1', type: 'swap', source: 'swap', asset: 'USDB', assetName: '1,000 sats → ≈ 1 USDB', assetTicker: 'USDB', assetPrecision: 0, amount: '≈ 1', status: 'pending', timestamp: Date.now(), txid: 'rfq1', layer: 'Swap' };
+  const record = (provider_order?: unknown) => ({ rfq_id: 'rfq1', swap_string: '', status: 'pending', created_at: 1, updated_at: 1, venue: 'flashnet', provider_order });
+  beforeEach(() => { mockDispatch.mockClear(); mockCheckSwap.mockReset(); });
+  afterEach(() => { mockSwapHistory = []; });
+
+  test('with its references it can be checked again, and the outcome is saved', async () => {
+    mockSwapHistory = [record({ quoteId: 'q', depositTxid: 't' })];
+    mockCheckSwap.mockResolvedValue({ status: 'completed', order: { quoteId: 'q', depositTxid: 't', orderId: 'o' } });
+    const screen = render(<ActivityDetailSheet item={swapItem} onClose={jest.fn()} />);
+    expect(screen.getByText('This swap was not confirmed')).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByText('Check again')); });
+    expect(mockCheckSwap).toHaveBeenCalledWith({ quoteId: 'q', depositTxid: 't' });
+    expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'swap/updateHistoryEntry',
+      payload: { rfq_id: 'rfq1', patch: expect.objectContaining({ status: 'completed', provider_order: { quoteId: 'q', depositTxid: 't', orderId: 'o' } }) },
+    }));
+  });
+
+  test('without references it says what to look at and can only be removed, after confirming', () => {
+    mockSwapHistory = [record()];
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    alert.mockClear(); // earlier tests in this file spy on it too
+    const onClose = jest.fn();
+    const screen = render(<ActivityDetailSheet item={swapItem} onClose={onClose} />);
+    expect(screen.queryByText('Check again')).toBeNull();
+    expect(screen.getByText(/Look at your balance/)).toBeTruthy();
+    fireEvent.press(screen.getByText('Remove from Activity'));
+    expect(mockDispatch).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[alert.mock.calls.length - 1][2] as { text: string; onPress?: () => void }[];
+    buttons.find(b => b.text === 'Remove')!.onPress!();
+    expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'swap/removeFromHistory', payload: 'rfq1' }));
+    expect(onClose).toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  test('a completed swap shows none of this', () => {
+    mockSwapHistory = [{ ...record(), status: 'completed' }];
+    const screen = render(<ActivityDetailSheet item={{ ...swapItem, status: 'confirmed' }} onClose={jest.fn()} />);
+    expect(screen.queryByText('This swap was not confirmed')).toBeNull();
+  });
 });

@@ -94,6 +94,32 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Fixed
+- **Lightning into Arkade creates its invoice again.** The swap venue asked
+  providers through functions the Arkade swap package removed, so Receive ›
+  Lightning › Arkade could not create an invoice. Receive now uses Arkade's
+  own swap client: it asks the network's solvers (and the official Lightning
+  solver on mainnet), stores the swap in the wallet's database before the
+  invoice is shown, and claims the payment into the wallet. An invoice whose
+  fee is above 2% plus 100 sats is refused. Asking one chosen provider (the
+  KaleidoSwap maker route) and paying Lightning *from* Arkade still need the
+  venue's move to the new client; Send now says so before the review instead
+  of failing at the last step.
+- **Paying a contact uses the account that has the money.** A zap or a
+  payment to a contact was paid from whichever account connected first at
+  startup, so an empty Arkade account could be picked while Spark held the
+  funds. The sheet now pays from the first account that holds the amount
+  (Spark, then the RGB Lightning node, Bark, Arkade), says which one under the
+  amount, and says so in plain words when no account can pay.
+- **A Flashnet swap that never started is no longer shown as pending.** A
+  failure before anything was sent (no quote, no connection) was recorded as
+  "not confirmed yet". It is now a failed swap, and nothing is left pending.
+- **A Flashnet swap that was not confirmed no longer stays pending forever.**
+  The swap now keeps its quote and deposit references. The app asks the
+  provider about unconfirmed swaps when it opens and every minute, and marks
+  them completed or returned. Activity explains what happened, offers "Check
+  again", and lets the record be removed. Swaps recorded before this update
+  have no reference to ask about: Activity says to compare the balance and
+  lets them be removed.
 - **Receive keeps Share and Copy on screen.** The two buttons sit in a bar
   under the request instead of at the end of the scroll, where most phones cut
   them off.

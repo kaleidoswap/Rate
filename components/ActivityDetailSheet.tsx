@@ -5,7 +5,11 @@
 // Pending on-chain items get an "Accelerate" action (AccelerationPanel).
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAppTheme } from '../theme/ThemeProvider';
-import { useAppSelector } from '../store/hooks';
+import { useAppDispatch, useAppSelector } from '../store/hooks';
+import { removeFromHistory } from '../store/slices/swapSlice';
+import { canCheckFlashnetSwap } from '../services/orchestra/flashnetSwapStatus';
+import { recheckFlashnetSwap } from './FlashnetSwapRecovery';
+import { Callout } from './Callout';
 import { formatBitcoinAmount, formatSatoshisToUSD } from '../utils/bitcoinUnits';
 import { activityAmountPrefix, activityIcon, activityTypeLabel, activityToneColor } from '../utils/activity-presentation';
 import { useFiatRates } from '../hooks/useFiatRates';
@@ -66,6 +70,30 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
     useEffect(() => { setCancelling(false); setCancelMessage(''); }, [item?.id]);
     const [statusCheck, setStatusCheck] = useState<{ checking: boolean; message: string } | null>(null);
     useEffect(() => { setStatusCheck(null); }, [item?.id]);
+    // A swap the provider had not confirmed: its saved record says whether it can be asked about again.
+    const dispatch = useAppDispatch();
+    const swapRecord = useAppSelector(state => item?.source === 'swap'
+        ? state.swap?.swapHistory?.find(swap => `swap-${swap.rfq_id}` === item.id) : undefined);
+    const unconfirmedSwap = swapRecord?.status === 'pending' && swapRecord.venue === 'flashnet' ? swapRecord : undefined;
+    const [swapCheck, setSwapCheck] = useState<{ checking: boolean; message: string }>({ checking: false, message: '' });
+    useEffect(() => { setSwapCheck({ checking: false, message: '' }); }, [item?.id]);
+    const checkSwap = async () => {
+        if (!unconfirmedSwap || swapCheck.checking) return;
+        setSwapCheck({ checking: true, message: '' });
+        try {
+            const result = await recheckFlashnetSwap(unconfirmedSwap, dispatch);
+            setSwapCheck({ checking: false, message: result.status === 'pending' ? result.message ?? 'The provider is still working on this swap.' : '' });
+        } catch {
+            setSwapCheck({ checking: false, message: 'Could not reach the swap provider. Check your connection and try again.' });
+        }
+    };
+    const removeSwap = () => {
+        if (!unconfirmedSwap) return;
+        Alert.alert('Remove this swap from Activity?', 'Only the record is removed. Your funds are not affected.', [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Remove', style: 'destructive', onPress: () => { dispatch(removeFromHistory(unconfirmedSwap.rfq_id)); onClose(); } },
+        ]);
+    };
     // The preimage: from the account's history, else the proof kept when this phone paid.
     const [proof, setProof] = useState<{ preimage: string; paymentHash?: string } | null>(null);
     useEffect(() => {
@@ -255,6 +283,15 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
                     {!!statusDetail && <Text style={styles.statusDetail}>{statusDetail}</Text>}
                 </View>
 
+                    {unconfirmedSwap && <>
+                        <Callout tone="warning" title="This swap was not confirmed"
+                            message={canCheckFlashnetSwap(unconfirmedSwap.provider_order)
+                                ? 'The app lost contact with the provider before the swap was confirmed. It checks again by itself; you can also check now.'
+                                : 'The app lost contact with the provider before the swap was confirmed, and this record has no reference to ask about. Look at your balance: if the new asset is there the swap went through; if the amount you sent is back, it was returned. Then remove this record.'} />
+                        {canCheckFlashnetSwap(unconfirmedSwap.provider_order) && <Button title="Check again" variant="secondary" onPress={checkSwap} loading={swapCheck.checking} />}
+                        {!!swapCheck.message && <Text accessibilityLiveRegion="polite" style={styles.rowLabel}>{swapCheck.message}</Text>}
+                        <Button title="Remove from Activity" variant="ghost" onPress={removeSwap} disabled={swapCheck.checking} />
+                    </>}
                     {canCheckStatus && <Button title="Check status" variant="secondary" onPress={checkStatus}
                         loading={statusCheck?.checking} disabled={cancelling} />}
                     {pendingRgb && onRefresh && !rgbSupport.kind && <Text style={styles.rowLabel}>Connect your RGB account to check for updates.</Text>}

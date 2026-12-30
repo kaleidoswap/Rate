@@ -57,7 +57,19 @@ jest.mock('kaleidoswap/arkade', () => ({
 }));
 const mockHttpTransport = jest.fn((root: string) => ({ kind: 'http', root, close: jest.fn(async () => {}) }));
 const mockMarkets: any[] = [];
+// Present in @arkade-os/swap < 0.1.24 only; the tests below turn it off to reach the swap client.
+let mockVenueRequests = true;
+const mockSwapClientReceive = jest.fn();
+const mockSwapClientPhase = jest.fn();
+jest.mock('./arkadeSwapClient', () => ({
+  isSwapClientId: (id: string) => id.startsWith('rfq:'),
+  receiveLightningIntoArkade: (...args: unknown[]) => mockSwapClientReceive(...args),
+  lightningReceivePhase: (...args: unknown[]) => mockSwapClientPhase(...args),
+  resumeArkadeSwaps: jest.fn(async () => {}),
+}));
 jest.mock('@arkade-os/swap/protocol', () => ({
+  get requestLightningReceive() { return mockVenueRequests ? jest.fn() : undefined; },
+  get requestLightningSend() { return mockVenueRequests ? jest.fn() : undefined; },
   httpTransport: (root: string) => mockHttpTransport(root),
   discoverMarkets: jest.fn(async (options: any) => [...mockMarkets, ...(options.localCards ?? []).flatMap(({ card }: any) => card.markets.map((m: any) => ({ ...m, solver: card.name, discovery_pubkey: card.discovery_pubkey, transports: card.transports })))]),
 }));
@@ -130,6 +142,18 @@ test('estimates', () => {
   expect(resultOfPhase('refunded').status).toBe('failed');
   expect(resultOfPhase('needs_recovery').status).toBe('unknown');
   expect(resultOfPhase('funded').status).toBe('pending');
+});
+
+test('without the venue\'s request functions, Arkade is shown as unable to pay Lightning before the review', async () => {
+  const { off } = connect();
+  mockVenueRequests = false;
+  try {
+    const offers = (await quotePaymentOffers(previewTarget(invoiceTarget(), undefined, 'r0'))).filter(o => o.route.sourceId === 'arkade');
+    expect(offers).toHaveLength(1);
+    expect(offers[0].quote).toBeUndefined();
+    expect(offers[0].unavailable).toMatch(/not available in this version of the app/);
+    expect(mockVenue.prepare).not.toHaveBeenCalled();
+  } finally { mockVenueRequests = true; off(); }
 });
 
 test('reviewing lists every provider with card estimates and never sends an RFQ', async () => {
@@ -267,6 +291,35 @@ test('the AsyncStorage store lists only pending records', async () => {
 
 describe('Lightning into Arkade', () => {
   const base = { network: 'mutinynet' as const, wallet, arkServerUrl: 'https://mutinynet.arkade.sh', arkNetwork: 'mutinynet', makerUrl: 'https://maker.signet.kaleidoswap.com', fetchImpl };
+
+  describe('when the swap package no longer has the venue\'s request functions', () => {
+    beforeEach(() => { mockVenueRequests = false; mockSwapClientReceive.mockReset(); mockSwapClientPhase.mockReset(); });
+    afterEach(() => { mockVenueRequests = true; });
+
+    test('Arkade\'s swap client gets the invoice, and no provider is asked through the venue', async () => {
+      mockVenue.receive.mockReset();
+      mockSwapClientReceive.mockResolvedValue({ id: 'rfq:abc', invoice: 'lntbs1new', amountSats: 10_000, payAmountSats: 10_060, provider: 'ln-solver', expiresAt: 1_900 });
+      await expect(createArkadeLightningReceive(base, 10_000)).resolves.toEqual({
+        rfqId: 'rfq:abc', invoice: 'lntbs1new', amountSats: 10_000, payAmountSats: 10_060, provider: 'ln-solver', expiresAt: 1_900,
+      });
+      expect(mockSwapClientReceive).toHaveBeenCalledWith({ wallet, mainnet: false, fetchImpl }, 10_000);
+      expect(mockVenue.receive).not.toHaveBeenCalled();
+      mockSwapClientReceive.mockClear();
+      await createArkadeLightningReceive({ ...base, network: 'mainnet' as const, arkNetwork: 'bitcoin' }, 10_000);
+      expect(mockSwapClientReceive.mock.calls[0][0].mainnet).toBe(true);
+    });
+
+    test('a chosen provider is refused in plain words instead of being swapped for another', async () => {
+      await expect(createArkadeLightningReceive({ ...base, providerId: 'kaleidoswap' }, 10_000)).rejects.toThrow(/cannot be asked on its own/);
+      expect(mockSwapClientReceive).not.toHaveBeenCalled();
+    });
+
+    test('a receive made by the swap client is followed there', async () => {
+      mockSwapClientPhase.mockResolvedValue('settled');
+      await expect(claimArkadeLightningReceive(wallet, base.arkServerUrl, 'rfq:abc')).resolves.toBe('settled');
+      expect(mockSwapClientPhase).toHaveBeenCalledWith(wallet, 'rfq:abc');
+    });
+  });
 
   test('estimates what the sender pays', () => {
     expect(estimateLightningReceive(lnMarket({ fee_bps: 100 }), 10_000)).toEqual({ payAmountSat: 10_102 });
