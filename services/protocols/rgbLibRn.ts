@@ -306,9 +306,12 @@ export class RgbLibRnAccount {
       throw Object.assign(new Error('The invoice asks for a different amount.'), { code: 'RGB_INVOICE_INVALID' })
     }
     this.checkInvoiceAssignment(invoice)
-    // An OTA JS bundle can run on a native build whose rgb-lib already requires
-    // proxy-v1 senderTransportEndpoint even if RGB_LIB_VERSION string differs.
-    const proxyV1Send = this.supportsBfa || Boolean(invoice.publicKey || invoice.encryption)
+    // An OTA JS bundle can run on an older BFA native binary (e.g. bfa.7 vs bfa.8)
+    // whose rgb-lib already requires senderTransportEndpoint on send().
+    const nativeVer = (this.lib as { nativeRgbLibVersion?: () => string | null }).nativeRgbLibVersion?.() ?? ''
+    const hasProxyV1Fields = Boolean(invoice.publicKey || invoice.encryption)
+    const proxyV1Send = this.supportsBfa || hasProxyV1Fields
+    const needsSenderEndpoint = proxyV1Send || /-bfa\b/i.test(nativeVer)
     if (proxyV1Send) this.proxySendExpiration(invoice)
     const endpoints = invoice.transportEndpoints?.length ? invoice.transportEndpoints : [this.transportEndpoint]
     // A witness invoice asks the sender to create the receiving output: fund it with
@@ -323,7 +326,7 @@ export class RgbLibRnAccount {
       ...(witnessData ? { witnessData } : {}),
       ...(proxyV1Send ? { publicKey: invoice.publicKey, encryption: invoice.encryption, expirationTimestamp: invoice.expirationTimestamp } : {}),
     }
-    const result = await this.serial(() => {
+    const result = await this.serial(async () => {
       // A queued refresh/backup may have held the wallet beyond the invoice deadline.
       if (invoice.expirationTimestamp != null && invoice.expirationTimestamp <= Math.floor(Date.now() / 1000)) {
         throw invalidInvoice('This RGB invoice has expired. Ask the recipient for a new invoice.')
@@ -335,10 +338,21 @@ export class RgbLibRnAccount {
       if (proxyV1Send) {
         return this.wallet.send(recipients, false, feeRate, minConfirmations, this.proxySendExpiration(invoice), this.transportEndpoint)
       }
-      return this.wallet.send(
-        recipients, false, feeRate, minConfirmations,
-        ...(invoice.expirationTimestamp != null ? [invoice.expirationTimestamp] : []),
-      )
+      if (needsSenderEndpoint && this.transportEndpoint) {
+        return this.wallet.send(recipients, false, feeRate, minConfirmations, invoice.expirationTimestamp ?? undefined, this.transportEndpoint)
+      }
+      try {
+        return await this.wallet.send(
+          recipients, false, feeRate, minConfirmations,
+          ...(invoice.expirationTimestamp != null ? [invoice.expirationTimestamp] : []),
+        )
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        if (this.transportEndpoint && /missing sender transport endpoint/i.test(msg)) {
+          return this.wallet.send(recipients, false, feeRate, minConfirmations, invoice.expirationTimestamp ?? undefined, this.transportEndpoint)
+        }
+        throw err
+      }
     })
     this.lastRefresh = 0 // the next read picks the transfer up
     this.onChange()
