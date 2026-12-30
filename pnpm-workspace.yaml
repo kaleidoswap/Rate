@@ -28,10 +28,13 @@ onlyBuiltDependencies:
 # Expo Metro 0.83.3 is patched to pass file contents to image-size 2.0.4.
 # tar is the third major bump (7 -> 8): its only user is @expo/cli, which calls
 # extract(), unchanged in 8. tar 8 needs Node 22+, so CI and release run Node 24.
+# css-select is the fourth major bump (5 -> 7, pulling css-what 8 and domutils 4):
+# its only user is react-native-svg's optional CSS entry point, which the app
+# does not import.
 # braces and sprintf-js still have no patched release.
 overrides:
   # Pinned to the version Expo SDK 54 expects (from chore/wallet-engine-beta69).
-  '@grpc/grpc-js@1': ^1.14.5
+  '@grpc/grpc-js@1': ^1.14.6
   '@xmldom/xmldom@0.8': ^0.8.15
   '@xmldom/xmldom@0.9': ^0.9.12
   # One copy of each native addon the QVAC worker loads. The worker bundle asks
@@ -53,6 +56,7 @@ overrides:
   brace-expansion@5: ^5.0.12
   browserslist@4: ^4.28.7
   compression@1: ^1.8.2
+  css-select@5: ^7.0.0
   decode-uri-component: 0.5.1
   expo-constants: 18.0.14
   fast-uri@3: ^3.1.9
@@ -64,20 +68,25 @@ overrides:
   js-yaml@3: ^3.15.2
   js-yaml@4: ^4.3.2
   markdown-it: ^14.3.3
-  minimatch@9: ^11.0.10
-  minimatch@10: ^11.0.10
-  minimatch@11: ^11.0.10
+  minimatch@9: ^11.0.30
+  minimatch@10: ^11.0.30
+  minimatch@11: ^11.0.30
   nanoid@3: ^3.3.18
-  node-forge@1: 1.4.4
+  node-forge@1: 1.5.0
   postcss@8: ^8.5.23
   protobufjs@7: ^7.6.5
   rocksdb-native: 3.18.1
+  semver@6: ^6.3.2
+  semver@7: ^7.8.6
   shell-quote@1: ^1.9.0
   source-map-js@1: ^1.2.2
   # Expo CLI uses tar.extract. tar 8 requires Node 22 or newer.
   cross-spawn@7: ^7.1.2
-  tar@7: ^8.0.5
+  tar@7: ^8.1.9
   terser@5: ^5.51.4
+  ua-parser-js@0.7: ^0.7.42
+  ua-parser-js@1: ^1.0.42
+  ua-parser-js@2: ^2.0.11
   undici@6: ^6.29.1
   uuid@<11.1.1: ^11.1.1
   ws@6: ^6.2.7
