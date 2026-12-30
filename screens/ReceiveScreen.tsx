@@ -876,14 +876,15 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
           result = rgbInvoice?.invoice ?? rgbInvoice?.recipient_id;
           const expiration = Number(rgbInvoice?.expiration_timestamp ?? rgbInvoice?.expirationTimestamp);
           // Watch the invoice's own transfer where the account lists transfers; else its balance.
-          const watch = rgbInvoiceWatch(rgbInvoice, rgbWalletSupport(rgbAssetAdapter), selectedAsset.asset_id === NEW_RGB_ASSET_ID ? 'none' : 'balance');
+          const watchAssetId = unheldPreinstalledUsdt ? NEW_RGB_ASSET_ID : selectedAsset.asset_id;
+          const watch = rgbInvoiceWatch(rgbInvoice, rgbWalletSupport(rgbAssetAdapter), watchAssetId === NEW_RGB_ASSET_ID ? 'none' : 'balance');
           methodMeta = {
             key: 'rgb-onchain',
             label: 'RGB invoice',
             protocol: 'RGB',
             kind: 'invoice',
             layer: 'rgb',
-            assetId: selectedAsset.asset_id,
+            assetId: watchAssetId,
             expiresAt: Number.isSafeInteger(expiration) && expiration > 0
               ? expiration * 1000
               : issuedAt + Number(params.duration_seconds) * 1000,

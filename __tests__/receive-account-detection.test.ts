@@ -46,9 +46,9 @@ it.each(['SPARK', 'RGB'] as const)('detects settled Lightning invoices on %s wit
   const { unmount } = renderHook(() => useDepositDetection({ enabled: true, methods: [method({ protocol, layer: 'lightning', monitor: 'invoice', kind: 'invoice' })], onDetected }));
   await jest.advanceTimersByTimeAsync(0);
   expect(onDetected).not.toHaveBeenCalled();
-  mockAdapter.getInvoiceStatus.mockResolvedValue({ status: 'Succeeded' });
+  mockAdapter.getInvoiceStatus.mockResolvedValue({ status: 'Succeeded', amount: 2500 });
   await jest.advanceTimersByTimeAsync(8000);
-  expect(onDetected).toHaveBeenCalledWith(expect.objectContaining({ protocol, status: 'confirmed' }));
+  expect(onDetected).toHaveBeenCalledWith(expect.objectContaining({ protocol, status: 'confirmed', amount: 2500, amountSource: 'payment' }));
   unmount();
 });
 

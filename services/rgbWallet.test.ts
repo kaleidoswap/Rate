@@ -72,6 +72,17 @@ test('an any-asset invoice is looked for among unknown assets, then each held as
   expect(maxInFlight).toBe(1);
 });
 
+test('falls back to unknown-asset and held-asset scans when a preinstalled assetId is not yet in rgb-lib', async () => {
+  const { adapter, account } = device();
+  adapter.listTransfers.mockImplementation(async ({ asset_id }) => {
+    if (asset_id === 'rgb:unheld-usdt') throw new Error('AssetNotFound');
+    return { transfers: asset_id === 'rgb:b' ? [{ idx: 12, kind: 'ReceiveWitness', status: 'WaitingConfirmations', recipient_id: 'rid-pre' }] : [] };
+  });
+  const found = await findRgbReceive(adapter, { recipientId: 'rid-pre', assetId: 'rgb:unheld-usdt' });
+  expect(account.listTransfers).toHaveBeenCalledWith(null);
+  expect(found).toMatchObject({ idx: 12, assetId: 'rgb:b', status: 'waiting-confirmations' });
+});
+
 test('a node without transfer listing reports none', async () => {
   expect(await listRgbTransfers(nwc([]), 'rgb:a')).toEqual([]);
 });
