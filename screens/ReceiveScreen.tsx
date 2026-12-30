@@ -2008,11 +2008,10 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
                   accessibilityLabel="Any amount. Select an RGB asset to request a specific amount"
                   onPress={() => { feedback.select(); setShowRgbAssets(true); }}
                   activeOpacity={0.7}
-                  style={{ alignSelf: 'center', marginBottom: theme.spacing[2] }}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: theme.spacing[2] }}
                 >
-                  <Text style={styles.rgbOpenAmount}>
-                    Any amount · <Text style={{ color: theme.colors.primary[500], fontWeight: '600' }}>Pick an asset to set amount</Text>
-                  </Text>
+                  <Text style={[styles.rgbOpenAmount, { marginBottom: 0 }]}>Any amount</Text>
+                  <Text style={[styles.rgbOpenAmount, { marginBottom: 0, color: theme.colors.primary[500], fontWeight: '600' }]}> · Pick an asset to set amount</Text>
                 </TouchableOpacity>
               )
               : <Input
