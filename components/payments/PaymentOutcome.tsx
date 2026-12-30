@@ -36,8 +36,8 @@ function InfoRow({ label, value, mono }: { label: string; value: string; mono?: 
 }
 
 /** Shared receipt presentation. No wallet access, polling or payment execution. */
-export function PaymentOutcome({ attempt: a, busy = false, statusChecking = false, statusTimedOut = false, error = '', demo = false, expanded, onExpandedChange }: {
-  attempt: PaymentAttempt; busy?: boolean; statusChecking?: boolean; statusTimedOut?: boolean; error?: string; demo?: boolean;
+export function PaymentOutcome({ attempt: a, fiatLabel, busy = false, statusChecking = false, statusTimedOut = false, error = '', demo = false, expanded, onExpandedChange }: {
+  attempt: PaymentAttempt; fiatLabel?: string; busy?: boolean; statusChecking?: boolean; statusTimedOut?: boolean; error?: string; demo?: boolean;
   expanded?: boolean; onExpandedChange?: (value: boolean) => void;
 }) {
   const t = useAppTheme();
@@ -93,6 +93,11 @@ export function PaymentOutcome({ attempt: a, busy = false, statusChecking = fals
       <AmountText style={{ fontSize: t.typography.fontSize['2xl'], fontWeight: '700', color: t.colors.text.primary }}>
         {a.recipient}
       </AmountText>
+      {!!fiatLabel && (
+        <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.base, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
+          {fiatLabel}
+        </Text>
+      )}
       {!!a.recipientName && (
         <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.sm }} numberOfLines={1} ellipsizeMode="middle">
           {a.recipientName}

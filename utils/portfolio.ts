@@ -10,6 +10,7 @@ import { formatAssetAmount, getAssetBaseUnitBalance, type AssetBalanceLike } fro
 import { getAssetFamily } from './account-routing';
 import { LIQUID_USDT_ASSET_ID } from '@kaleidoswap/wallet-engine';
 import { USDB_TOKEN_ADDRESS } from './flashnet';
+import { UTEXO_USDT } from '../services/protocols/utexoUsdt';
 
 const SATS_PER_BTC = 100_000_000;
 
@@ -33,6 +34,7 @@ export function tokenUsdPrice(
   if (testProtocols?.has(protocol)) return undefined;
   if (id === LIQUID_USDT_ASSET_ID && (!asset.protocol || protocol === 'LIQUID')) return 1;
   if (protocol === 'SPARK' && id === USDB_TOKEN_ADDRESS.mainnet) return 1;
+  if (protocol === 'RGB' && asset.asset_id === UTEXO_USDT.mainnet) return 1;
   return undefined;
 }
 
