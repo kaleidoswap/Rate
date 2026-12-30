@@ -1225,21 +1225,42 @@ export default function SendScreen({ navigation, route }: Props) {
     const done = a.status === 'completed';
     const chainWaiting = awaitingOnchainConfirmation(a);
     const failed = a.status === 'failed';
+    const showVerify = (unresolvedAttempt(a) || chainWaiting) && !busy && !statusChecking;
+    const showRemove = unresolvedAttempt(a) && !busy;
     return <View style={{ gap: t.spacing[4] }}>
       <PaymentOutcome attempt={a} fiatLabel={fiatOfAttempt(a)} busy={busy} statusChecking={statusChecking} statusTimedOut={statusTimedOut} error={error} demo={KALEIDOPAY_DEMO} expanded={receiptExpanded} onExpandedChange={setReceiptExpanded} />
-      {(unresolvedAttempt(a) || chainWaiting) && !busy && !statusChecking && <Button
-        title={chainWaiting ? 'Check confirmation' : 'Verify payment'} variant="secondary"
-        onPress={() => void checkStatus()} />}
-      {unresolvedAttempt(a) && !busy && <Button title="Remove from Activity" variant="ghost" onPress={removeFromActivity} />}
-      {done && receiptExpanded && <Button title="Share receipt" variant="ghost" onPress={() => shareReceipt(a)} />}
-      {failed ? <Button
-        title={a.recovery === 'replace-invoice' ? 'Replace invoice'
-          : a.recovery === 'retry-price' && preview ? 'Refresh price'
-          : a.sourceId === 'rgb-asset' ? 'Review transfer' : 'Check for a new price'}
-        onPress={a.recovery === 'replace-invoice' ? replaceInvoice
-          : () => { setAttempt(null); if (preview) void getOffers(true); }} />
-        : <Button title="Done" onPress={() => navigation.goBack()} />}
-
+      <View style={{ gap: t.spacing[2.5] }}>
+        {(showVerify || showRemove) && (
+          <View style={{ flexDirection: 'row', gap: t.spacing[2.5] }}>
+            {showVerify && (
+              <Button
+                title={chainWaiting ? 'Check confirmation' : 'Verify payment'}
+                variant="secondary"
+                size="sm"
+                style={{ flex: 1 }}
+                onPress={() => void checkStatus()}
+              />
+            )}
+            {showRemove && (
+              <Button
+                title="Remove from Activity"
+                variant="secondary"
+                size="sm"
+                style={{ flex: 1 }}
+                onPress={removeFromActivity}
+              />
+            )}
+          </View>
+        )}
+        {done && receiptExpanded && <Button title="Share receipt" variant="ghost" onPress={() => shareReceipt(a)} />}
+        {failed ? <Button
+          title={a.recovery === 'replace-invoice' ? 'Replace invoice'
+            : a.recovery === 'retry-price' && preview ? 'Refresh price'
+            : a.sourceId === 'rgb-asset' ? 'Review transfer' : 'Check for a new price'}
+          onPress={a.recovery === 'replace-invoice' ? replaceInvoice
+            : () => { setAttempt(null); if (preview) void getOffers(true); }} />
+          : <Button title="Done" fullWidth onPress={() => navigation.goBack()} />}
+      </View>
     </View>;
   };
 

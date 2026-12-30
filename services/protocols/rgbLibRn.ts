@@ -306,7 +306,10 @@ export class RgbLibRnAccount {
       throw Object.assign(new Error('The invoice asks for a different amount.'), { code: 'RGB_INVOICE_INVALID' })
     }
     this.checkInvoiceAssignment(invoice)
-    if (this.supportsBfa) this.proxySendExpiration(invoice)
+    // An OTA JS bundle can run on a native build whose rgb-lib already requires
+    // proxy-v1 senderTransportEndpoint even if RGB_LIB_VERSION string differs.
+    const proxyV1Send = this.supportsBfa || Boolean(invoice.publicKey || invoice.encryption)
+    if (proxyV1Send) this.proxySendExpiration(invoice)
     const endpoints = invoice.transportEndpoints?.length ? invoice.transportEndpoints : [this.transportEndpoint]
     // A witness invoice asks the sender to create the receiving output: fund it with
     // rgb-lib's usual colorable-UTXO size unless the caller chose otherwise.
@@ -318,7 +321,7 @@ export class RgbLibRnAccount {
       assignment: nonFungible ? { type: 'NON_FUNGIBLE' } : { type: 'FUNGIBLE', amount: params.amount },
       transportEndpoints: endpoints,
       ...(witnessData ? { witnessData } : {}),
-      ...(this.supportsBfa ? { publicKey: invoice.publicKey, encryption: invoice.encryption, expirationTimestamp: invoice.expirationTimestamp } : {}),
+      ...(proxyV1Send ? { publicKey: invoice.publicKey, encryption: invoice.encryption, expirationTimestamp: invoice.expirationTimestamp } : {}),
     }
     const result = await this.serial(() => {
       // A queued refresh/backup may have held the wallet beyond the invoice deadline.
@@ -329,7 +332,7 @@ export class RgbLibRnAccount {
       const recipients = { [params.token]: [recipient] }
       const feeRate = params.feeRate ?? DEFAULT_FEE_RATE
       const minConfirmations = params.minConfirmations ?? 1
-      if (this.supportsBfa) {
+      if (proxyV1Send) {
         return this.wallet.send(recipients, false, feeRate, minConfirmations, this.proxySendExpiration(invoice), this.transportEndpoint)
       }
       return this.wallet.send(
