@@ -3,17 +3,23 @@ import lightningPreviewCard from './arkadeLightningSolver.json';
  * Arkade -> Lightning through Arkade Intents (RFQ solvers), as a KaleidoPay swap.
  *
  * Providers are the solvers the network's solver registry lists for the
- * `arkade:BTC -> lightning:BTC` corridor (each reached over its card's Nostr
- * relays), plus the KaleidoSwap maker over HTTP.
+ * `arkade:BTC -> lightning:BTC` corridor, plus the KaleidoSwap maker from its
+ * own signed card; each is reached over its card's Nostr relays.
  *
- * Reviewing a payment never contacts a solver: every RFQ is a real negotiation
- * that registers a lockup contract in the wallet, so quotes are ESTIMATES priced
+ * Reviewing a payment never contacts a solver: a provider keeps one live quote
+ * per invoice, and a quote shows it the invoice, so quotes are ESTIMATES priced
  * from each provider's published card (fee_bps / fee_flat, min / max). The one
- * binding RFQ goes to the provider the user chose, at execute time, and is
- * refused (nothing funded) when it asks for more than the approved total.
+ * binding RFQ goes to the provider the user chose, at execute time, through
+ * Arkade's swap client (./arkadeSwapClient.ts), and is refused (nothing funded)
+ * when it asks for more than the approved total. The `kaleidoswap/arkade` venue
+ * is kept only to finish swaps made before the swap client.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { isSwapClientId, lightningReceivePhase, receiveLightningIntoArkade, resumeArkadeSwaps, type ArkadeSwapClientOptions } from './arkadeSwapClient';
+import {
+  acceptLightningSend, arkadeSwapState, isSwapClientId, lightningReceivePhase, ProviderRefusedError, quoteLightningSend,
+  receiveLightningIntoArkade, resumeArkadeSwaps, sentNothing,
+  type ArkadeSwapClientOptions, type ArkadeSwapState, type LightningSendTerms,
+} from './arkadeSwapClient';
 import { decode as decodeBolt11Raw } from 'light-bolt11-decoder';
 import type {
   ArkadeIntentsVenue, ArkadeSwapPhase, ArkadeSwapRecord, ArkadeSwapStore, ReconcileReport,
@@ -41,14 +47,12 @@ const INVOICE_MARGIN_S = 120;
 interface IntentsModules {
   venue: typeof import('kaleidoswap/arkade');
   protocol: typeof import('@arkade-os/swap/protocol');
-  nostr: typeof import('@arkade-os/swap/nostr');
 }
 let modules: IntentsModules | null = null;
 function load(): IntentsModules {
   modules ??= {
     venue: require('kaleidoswap/arkade'),
     protocol: require('@arkade-os/swap/protocol'),
-    nostr: require('@arkade-os/swap/nostr'),
   };
   return modules;
 }
@@ -97,8 +101,8 @@ export interface IntentsProvider {
   id: string;
   name: string;
   detail: string;
+  /** The provider's published market. Its `discovery_pubkey` is how the swap client is pointed at this provider. */
   market: IntentsMarket;
-  transport: () => RfqTransport;
 }
 
 const corridor = (c?: string) => c ?? 'arkade';
@@ -249,7 +253,7 @@ function createProviderSource(opts: ProviderSourceOptions, accept: (m: IntentsMa
     if (!makerRoot) return null;
     const name = 'KaleidoSwap';
     try {
-      const res = await fetchImpl(`${makerRoot}/v1/card`, { method: 'GET' });
+      const res = await withPartnerKey(fetchImpl, makerRoot, makerPartnerKey(makerRoot))(`${makerRoot}/v1/card`, { method: 'GET' });
       const card = await res.json();
       const market = (Array.isArray(card?.markets) ? card.markets as IntentsMarket[] : []).find(accept);
       if (!res.ok || !market) return { id: KALEIDOSWAP_PROVIDER, name, unavailable: makerUnavailable };
@@ -257,7 +261,6 @@ function createProviderSource(opts: ProviderSourceOptions, accept: (m: IntentsMa
       return {
         id: KALEIDOSWAP_PROVIDER, name, detail: 'KaleidoSwap maker',
         market: { ...market, discovery_pubkey: discovery },
-        transport: () => load().protocol.httpTransport(makerRoot, { fetchImpl: withPartnerKey(fetchImpl, makerRoot, makerPartnerKey(makerRoot)) }),
       };
     } catch {
       return { id: KALEIDOSWAP_PROVIDER, name, unavailable: 'KaleidoSwap did not publish its fees, so no estimate is available.' };
@@ -265,7 +268,7 @@ function createProviderSource(opts: ProviderSourceOptions, accept: (m: IntentsMa
   }
 
   async function registryProviders(): Promise<IntentsProvider[]> {
-    const { protocol, nostr } = load();
+    const { protocol } = load();
     // Official mainnet Lightning preview is deliberately absent from the registry.
     // Source: https://docs.arkadeos.com/intents/developer-preview#lightning-solver-card
     // Pinned 2026-10-13; review this signed card against the docs before releases.
@@ -287,7 +290,7 @@ function createProviderSource(opts: ProviderSourceOptions, accept: (m: IntentsMa
       if (out.some(p => p.id === `solver:${key}`)) continue; // markets come ranked; keep the best per solver
       out.push({
         id: `solver:${key}`, name: key === lightningPreviewCard.discovery_pubkey ? 'Arkade Lightning · Beta' : market.solver ? `${market.solver}` : 'Arkade solver', detail: `Arkade Intents solver ${short(key)}`,
-        market, transport: () => nostr.nostrRfqTransport({ relays, solverPubkey: key }),
+        market,
       });
     }
     return out;
@@ -343,6 +346,25 @@ export function resultOfPhase(phase: ArkadeSwapPhase | undefined, reference?: st
   }
 }
 
+/** A send's state in the swap client, as a payment result. */
+export function resultOfSwap(state: ArkadeSwapState | undefined, reference: string): PaymentResult {
+  if (!state) return { status: 'unknown', reference };
+  const returns = state.refundLocktime ? ` after ${new Date(state.refundLocktime * 1000).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}` : '';
+  switch (state.outcome) {
+    case 'paid': case 'claimed': case 'filled': return { status: 'completed', reference: state.fundingTxid ?? reference };
+    case 'refunded': return { status: 'failed', resolution: 'refunded', reference, detail: 'The swap was refunded to your Arkade wallet. The recipient was not paid.' };
+    case 'refunding': return { status: 'unknown', reference, detail: 'The recipient was not paid. Your sats are returning to your Arkade wallet.' };
+    case 'cancelling': case 'cancelled': return { status: 'failed', reference, detail: 'The swap was cancelled. Nothing was sent.' };
+    case 'needs_recovery': return { status: 'unknown', reference, detail: `Funds need recovery${state.blockedReason ? ` (${state.blockedReason})` : ''}. Keep this wallet available and check again; do not pay again.` };
+    case 'failed': case 'lapsed':
+      // Without a funding transaction nothing ever left the wallet.
+      return state.fundingTxid
+        ? { status: 'unknown', reference, detail: `The provider did not pay. Your sats return to your Arkade wallet${returns}; keep this wallet available.` }
+        : { status: 'failed', reference, detail: 'The swap expired without funding. Nothing was sent.' };
+    default: return { status: 'pending', reference }; // accepted, funding, funded, open
+  }
+}
+
 export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
   const { network } = opts;
   const to = `ln:${network}`;
@@ -371,12 +393,8 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
 
   async function quoteOptions(preview: Preview, route: Route): Promise<AccountQuoteOption[]> {
     const facts = check(preview, route);
-    // Say so before the review, instead of offering a payment that can only fail at the last step.
-    if (!venueRequestsLightning('requestLightningSend')) {
-      throw new Error('Paying Lightning from Arkade is not available in this version of the app. Pay from another account.');
-    }
     const fundingFee = opts.fundingFee();
-    const [list, balance] = await Promise.all([providers(), opts.balance().catch(() => null)]);
+    const [list, balance, refused] = await Promise.all([providers(), opts.balance().catch(() => null), unsupportedProviders()]);
     if (!list.length) throw new Error('No Arkade swap provider pays Lightning on this network right now.');
     const now = Math.floor(Date.now() / 1000);
     if (facts.expiresAt <= now + INVOICE_MARGIN_S) {
@@ -386,6 +404,7 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
     return list.map(p => {
       const option: AccountQuoteOption = { id: p.id, name: p.name, detail: 'detail' in p ? p.detail : undefined };
       if (!('market' in p)) { option.unavailable = p.unavailable; return option; }
+      if (refused.has(providerKey(p))) { option.unavailable = `${p.name} does not support this kind of swap yet.`; return option; }
       if (fundingFee === null) { option.unavailable = 'Arkade did not report its transaction fee, so a complete quote is not available.'; return option; }
       const estimate = estimateLightningSend(p.market, preview.request.amountSat);
       if ('unavailable' in estimate) { option.unavailable = estimate.unavailable; return option; }
@@ -399,6 +418,10 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
       return option;
     });
   }
+
+  const clientOptions = (wallet: Wallet) => swapClientOptions({
+    wallet, network, arkNetwork: opts.arkNetwork(), makerUrl: opts.makerUrl, fetchImpl: opts.fetchImpl,
+  });
 
   /** One reconcile pass over every stored swap; the transport is never used by reconcile. */
   let recovery: { venue: ArkadeIntentsVenue; wallet: Wallet } | null = null;
@@ -420,7 +443,7 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
       // Receives made through Arkade's swap client resume there; the venue keeps earlier swaps.
       let wallet: Wallet | null = null;
       try { wallet = opts.wallet(); } catch { /* not connected */ }
-      if (wallet) void resumeArkadeSwaps({ wallet, mainnet: registryNetwork(opts.arkNetwork(), network) === 'bitcoin', fetchImpl: opts.fetchImpl });
+      if (wallet) void clientOptions(wallet).then(resumeArkadeSwaps).catch(() => undefined);
       return venue ? venue.reconcile() : null;
     })().catch(() => null).finally(() => { reconciling = null; });
     return reconciling;
@@ -461,66 +484,74 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
     }
     approved.delete(quote);
 
-    const transport = provider.transport();
-    try {
-      const venue = new (load().venue.ArkadeIntentsVenue)({ wallet, arkServerUrl, store, transport });
-      // The one binding RFQ. It persists its recovery record before returning; nothing is funded yet.
-      let prepared: Awaited<ReturnType<ArkadeIntentsVenue['prepareLightningSend']>>;
-      try { prepared = await venue.prepareLightningSend({ invoice: facts }); }
-      catch (error) {
-        const message = error instanceof Error ? error.message : 'no answer';
-        const code = error && typeof error === 'object' && 'reason' in error ? error.reason : undefined;
-        const reason = code === 'quote_expired' || code === 'invoice_expired' || code === 'invoice_cltv_too_large' ? code : message;
-        if (reason.includes('invoice_cltv_too_large')) {
-          throw new PaymentNotSentError('This Lightning invoice requires a longer payment window than the provider supports. Ask for a different invoice or choose another provider. Nothing was sent.');
-        }
-        if (/invoice(?:[ _-]has)?[ _-]expired|expired[ _-]invoice/i.test(reason)) {
-          throw new PaymentNotSentError('The provider reported that this Lightning invoice expired. Ask for a fresh invoice.', 'replace-invoice');
-        }
-        if (/(?:quote|price)(?:[ _-]has)?[ _-]expired|expired[ _-](?:quote|price)/i.test(reason)) {
-          throw new PaymentNotSentError('The provider price expired before paying. Refresh the price to try again.', 'retry-price');
-        }
-        throw new PaymentNotSentError(`${provider.name} did not give a usable quote (${message}). Choose another way to pay.`);
+    const key = providerKey(provider);
+    if (!key) throw new PaymentNotSentError(`${provider.name} cannot be reached for this swap. Choose another way to pay.`);
+    const client = await clientOptions(wallet);
+    // The one binding RFQ. Nothing is stored or funded by it.
+    let binding: LightningSendTerms;
+    try { binding = await quoteLightningSend(client, facts.raw, key); }
+    catch (error) {
+      const message = error instanceof Error ? error.message : 'no answer';
+      if (error instanceof ProviderRefusedError && error.kind === 'protocol') {
+        await rememberUnsupported(key);
+        throw new PaymentNotSentError(`${provider.name} does not support this kind of swap yet. Choose another provider. Nothing was sent.`, 'retry-price');
       }
-      const now = Math.floor(Date.now() / 1000);
-      const spend = prepared.fundAmountSats + approval.fundingFee;
-      if (prepared.summary.toAmountSats !== quote.recipientSat || prepared.fundAmountSats !== prepared.summary.fromAmountSats) {
-        throw new PaymentNotSentError('The provider quoted a different payment. Nothing was sent.');
+      if (error instanceof ProviderRefusedError && error.kind === 'conflict') {
+        throw new PaymentNotSentError(`${provider.name} already holds a price for this invoice. Wait a few minutes or ask for a fresh invoice. Nothing was sent.`);
       }
-      if (spend > quote.totalSat!) {
-        throw new PaymentNotSentError(`${provider.name} now asks ${spend.toLocaleString('en-US')} sats, more than the ${quote.totalSat!.toLocaleString('en-US')} you approved. Nothing was sent.`);
+      if (message.includes('invoice_cltv_too_large') || /invoice cltv too large/i.test(message)) {
+        throw new PaymentNotSentError('This Lightning invoice requires a longer payment window than the provider supports. Ask for a different invoice or choose another provider. Nothing was sent.');
       }
-      if (prepared.summary.validUntil <= now + 5) {
+      if (/invoice(?:[ _-]has)?[ _-]expired|expired[ _-]invoice/i.test(message)) {
+        throw new PaymentNotSentError('The provider reported that this Lightning invoice expired. Ask for a fresh invoice.', 'replace-invoice');
+      }
+      if (/(?:quote|price)(?:[ _-]has)?[ _-]expired|expired[ _-](?:quote|price)/i.test(message)) {
         throw new PaymentNotSentError('The provider price expired before paying. Refresh the price to try again.', 'retry-price');
       }
-      const balance = await opts.balance().catch(() => null);
-      if (balance === null || spend > balance) throw new PaymentNotSentError('Insufficient Arkade balance. Nothing was sent.');
-
-      const checkFundingDeadline = () => {
-        const now = Math.floor(Date.now() / 1000);
-        if (facts.expiresAt <= now + INVOICE_MARGIN_S) {
-          throw new PaymentNotSentError('The Lightning invoice has expired or expires too soon. Ask for a fresh invoice.', 'replace-invoice');
-        }
-        // The estimate was valid when authorized. The binding quote now owns the funding deadline.
-        if (prepared.summary.validUntil <= now + 5) {
-          throw new PaymentNotSentError('The Arkade price expired before paying. Refresh the price to try again.', 'retry-price');
-        }
-      };
-      checkFundingDeadline();
-      // Recovery data first: the venue record is already stored; link it to this attempt.
-      const ref: AttemptRef = { rfqId: prepared.record.id, providerId: provider.id, fundAmountSats: prepared.fundAmountSats };
-      await AsyncStorage.setItem(attemptKey(attemptId), JSON.stringify(ref));
-      checkFundingDeadline();
-      // Funding is the acceptance. Past this point a failure may have moved funds: it is not "not sent".
-      const txid: string = await wallet.send({ address: prepared.address, amount: prepared.fundAmountSats });
-      if (!txid) return { status: 'unknown', reference: prepared.record.id };
-      await AsyncStorage.setItem(attemptKey(attemptId), JSON.stringify({ ...ref, fundingTxid: txid }));
-      // A lost notify self-heals: reconcile finds the funded lockup from chain evidence.
-      await venue.notifyFunded(prepared.record.id, txid).catch(() => undefined);
-      return { status: 'pending', reference: prepared.record.id };
-    } finally {
-      void transport.close().catch(() => undefined);
+      throw new PaymentNotSentError(`${provider.name} did not give a usable quote (${message}). Choose another way to pay.`);
     }
+    const spend = binding.giveSats + approval.fundingFee;
+    if (binding.takeSats !== quote.recipientSat || binding.giveSats < binding.takeSats) {
+      throw new PaymentNotSentError('The provider quoted a different payment. Nothing was sent.');
+    }
+    if (spend > quote.totalSat!) {
+      throw new PaymentNotSentError(`${provider.name} now asks ${spend.toLocaleString('en-US')} sats, more than the ${quote.totalSat!.toLocaleString('en-US')} you approved. Nothing was sent.`);
+    }
+    const checkFundingDeadline = () => {
+      const now = Math.floor(Date.now() / 1000);
+      if (facts.expiresAt <= now + INVOICE_MARGIN_S) {
+        throw new PaymentNotSentError('The Lightning invoice has expired or expires too soon. Ask for a fresh invoice.', 'replace-invoice');
+      }
+      // The estimate was valid when authorized. The binding quote now owns the funding deadline.
+      if (binding.expiresAt <= now + 5) {
+        throw new PaymentNotSentError('The Arkade price expired before paying. Refresh the price to try again.', 'retry-price');
+      }
+    };
+    checkFundingDeadline();
+    const balance = await opts.balance().catch(() => null);
+    if (balance === null || spend > balance) throw new PaymentNotSentError('Insufficient Arkade balance. Nothing was sent.');
+    checkFundingDeadline();
+
+    // Recovery data first: link this attempt to the swap the client is about to store.
+    const ref: AttemptRef = { rfqId: binding.swapId, providerId: provider.id, fundAmountSats: binding.giveSats };
+    await AsyncStorage.setItem(attemptKey(attemptId), JSON.stringify(ref));
+    // Accepting stores the swap and its secrets, then funds the lockup. Past the client's own
+    // refusals a failure may have moved funds: it is not "not sent".
+    let accepted: ArkadeSwapState;
+    try { accepted = await acceptLightningSend(client, binding); }
+    catch (error) {
+      if (sentNothing(error)) {
+        await AsyncStorage.removeItem(attemptKey(attemptId));
+        const name = (error as { name?: string }).name;
+        throw new PaymentNotSentError(name === 'InsufficientFunds' ? 'Insufficient Arkade balance. Nothing was sent.'
+          : name === 'QuoteExpired' ? 'The Arkade price expired before paying. Refresh the price to try again.'
+            : `The swap could not start (${error instanceof Error ? error.message : 'unknown error'}). Nothing was sent.`,
+        name === 'QuoteExpired' ? 'retry-price' : undefined);
+      }
+      return { status: 'unknown', reference: binding.swapId, detail: 'The payment could not be confirmed. Do not pay again until this one is resolved.' };
+    }
+    if (accepted.fundingTxid) await AsyncStorage.setItem(attemptKey(attemptId), JSON.stringify({ ...ref, fundingTxid: accepted.fundingTxid }));
+    return resultOfSwap(accepted, binding.swapId);
   }
 
   async function status(attemptId: string): Promise<PaymentResult> {
@@ -528,6 +559,13 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
     if (!raw) return { status: 'unknown' };
     let ref: AttemptRef;
     try { ref = JSON.parse(raw); } catch { return { status: 'unknown' }; }
+    if (isSwapClientId(ref.rfqId)) {
+      let wallet: Wallet | null = null;
+      try { wallet = opts.wallet(); } catch { /* not connected */ }
+      if (!wallet) return { status: 'unknown', reference: ref.rfqId };
+      const state = await clientOptions(wallet).then(o => arkadeSwapState(o, ref.rfqId)).catch(() => undefined);
+      return resultOfSwap(state, ref.rfqId);
+    }
     let record = await store.get(ref.rfqId);
     if (record && (record.phase === 'prepared' || record.phase === 'funded')) {
       await reconcile();
@@ -609,74 +647,85 @@ function receiveProviders(opts: ArkadeLightningReceiveOptions) {
   return source;
 }
 
-/** Whether the installed swap package still has the request functions the venue's Lightning swaps call. */
-const venueRequestsLightning = (request: 'requestLightningReceive' | 'requestLightningSend' = 'requestLightningReceive'): boolean =>
-  typeof (load().protocol as Record<string, unknown>)[request] === 'function';
+// The KaleidoSwap maker's signed solver card, which lets the swap client ask it too.
+const makerCards = new Map<string, Promise<unknown>>();
+function makerCard(makerRoot: string | null, fetchImpl?: typeof fetch): Promise<unknown> {
+  if (!makerRoot) return Promise.resolve(undefined);
+  const read = () => withPartnerKey(timedFetch(fetchImpl ?? fetch), makerRoot, makerPartnerKey(makerRoot))(`${makerRoot}/v1/card`, { method: 'GET' })
+    .then(async res => (res.ok ? await res.json() : undefined)).catch(() => undefined);
+  if (fetchImpl) return read(); // an injected fetch (tests) is never cached
+  let card = makerCards.get(makerRoot);
+  if (!card) {
+    card = read();
+    makerCards.set(makerRoot, card);
+    void card.then(value => { if (!value) makerCards.delete(makerRoot); }); // ask again next time
+  }
+  return card;
+}
 
-const swapClientOptions = (opts: Pick<ArkadeLightningReceiveOptions, 'wallet' | 'network' | 'arkNetwork' | 'fetchImpl'>): ArkadeSwapClientOptions => ({
-  wallet: opts.wallet, mainnet: registryNetwork(opts.arkNetwork, opts.network) === 'bitcoin', fetchImpl: opts.fetchImpl,
-});
+async function swapClientOptions(
+  opts: Pick<ArkadeLightningReceiveOptions, 'wallet' | 'network' | 'arkNetwork' | 'makerUrl' | 'fetchImpl'>,
+): Promise<ArkadeSwapClientOptions> {
+  const card = await makerCard(makerCorridorRoot(opts.makerUrl), opts.fetchImpl);
+  return { wallet: opts.wallet, network: registryNetwork(opts.arkNetwork, opts.network), ...(card ? { makerCard: card } : {}), fetchImpl: opts.fetchImpl };
+}
 
-/** Headroom over the card estimate a binding quote may use before it is refused. */
-const receiveFeeCap = (estimate: number, amountSats: number) => estimate + Math.ceil(amountSats * 0.005) + 10;
+const providerKey = (provider: IntentsProvider): string => provider.market.discovery_pubkey?.toLowerCase() ?? '';
+
+// Providers that answered that they do not speak the swap client's contract. Kept for a day,
+// so a payment is not offered through one of them again right away.
+const UNSUPPORTED_KEY = 'kaleidopay-arkade-unsupported-providers';
+const UNSUPPORTED_TTL_MS = 24 * 60 * 60 * 1000;
+let unsupported: Map<string, number> | null = null;
+async function unsupportedProviders(): Promise<Set<string>> {
+  if (!unsupported) {
+    unsupported = new Map();
+    try {
+      const saved = JSON.parse((await AsyncStorage.getItem(UNSUPPORTED_KEY)) ?? '{}');
+      for (const [key, until] of Object.entries(saved)) if (typeof until === 'number') unsupported.set(key, until);
+    } catch { /* start empty */ }
+  }
+  const now = Date.now();
+  return new Set([...unsupported].filter(([, until]) => until > now).map(([key]) => key));
+}
+async function rememberUnsupported(key: string): Promise<void> {
+  await unsupportedProviders();
+  unsupported!.set(key, Date.now() + UNSUPPORTED_TTL_MS);
+  await AsyncStorage.setItem(UNSUPPORTED_KEY, JSON.stringify(Object.fromEntries(unsupported!))).catch(() => undefined);
+}
+/** Test seam: forget which providers refused. */
+export function forgetUnsupportedProviders(): void { unsupported = null; }
 
 /**
- * Ask the providers in order (KaleidoSwap first) for a Lightning invoice that pays
- * `amountSats` into this Arkade wallet. Each attempt is a real RFQ; the first provider
- * that quotes within its published fee wins. Nothing is spent by the wallet.
+ * Ask for a Lightning invoice that pays `amountSats` into this Arkade wallet, through
+ * Arkade's swap client. Without a chosen provider the client asks the solvers in its own
+ * order (the KaleidoSwap maker among them) and moves on when one refuses; with one, only
+ * that provider is asked. Nothing is spent by the wallet.
  */
 export async function createArkadeLightningReceive(opts: ArkadeLightningReceiveOptions, amountSats: number): Promise<ArkadeLightningReceive> {
   if (!Number.isSafeInteger(amountSats) || amountSats <= 0) throw new Error('Set an amount: Lightning into Arkade needs one.');
   if (!opts.wallet || !opts.arkServerUrl) throw new Error('Arkade is not connected.');
-  // The venue asks a chosen provider (KaleidoSwap first) through request functions that
-  // @arkade-os/swap removed in 0.1.24. Without them, Arkade's own swap client asks the
-  // network's solvers and keeps the swap's record itself; it cannot be pointed at one provider.
-  if (!venueRequestsLightning()) {
-    if (opts.providerId) throw new Error('This provider cannot be asked on its own in this version of the app. Use Receive › Lightning into Arkade instead.');
-    const receive = await receiveLightningIntoArkade(swapClientOptions(opts), amountSats);
-    return { rfqId: receive.id, invoice: receive.invoice, amountSats, payAmountSats: receive.payAmountSats, provider: receive.provider, expiresAt: receive.expiresAt };
+  let chosen: IntentsProvider | undefined;
+  if (opts.providerId) {
+    // Explicit route selection must never fall back to another provider.
+    const listed = (await receiveProviders(opts)()).find(p => p.id === opts.providerId);
+    if (!listed) throw new Error('No swap provider receives Lightning into Arkade on this network right now.');
+    if (!('market' in listed)) throw new Error(`${listed.name}: ${listed.unavailable}`);
+    const estimate = estimateLightningReceive(listed.market, amountSats);
+    if ('unavailable' in estimate) throw new Error(`${listed.name}: ${estimate.unavailable}`);
+    if (!providerKey(listed)) throw new Error(`${listed.name} cannot be reached for this swap.`);
+    chosen = listed;
   }
-  const available = await receiveProviders(opts)();
-  const list = opts.providerId ? available.filter(p => p.id === opts.providerId) : available;
-  const reasons: string[] = [];
-  for (const provider of list) {
-    if (!('market' in provider)) { reasons.push(`${provider.name}: ${provider.unavailable}`); continue; }
-    const estimate = estimateLightningReceive(provider.market, amountSats);
-    if ('unavailable' in estimate) { reasons.push(`${provider.name}: ${estimate.unavailable}`); continue; }
-    const transport = provider.transport();
-    try {
-      const venue = new (load().venue.ArkadeIntentsVenue)({
-        wallet: opts.wallet, arkServerUrl: opts.arkServerUrl, store: opts.store ?? arkadeIntentsStore, transport,
-      });
-      const prepared = await venue.prepareLightningReceive({
-        amountSats,
-        decodeInvoice: invoiceFacts,
-        maxPayAmountSats: receiveFeeCap(estimate.payAmountSat, amountSats),
-      });
-      if (prepared.summary.toAmountSats !== amountSats) {
-        reasons.push(`${provider.name}: quoted a different amount`);
-        continue;
-      }
-      // The SDK calls min(quote deadline, BOLT11 expiry) "invoiceExpiresAt".
-      // Keep that short deadline for UI, but recovery must observe the real invoice
-      // lifetime: an already shared invoice can still be paid after the quote closes.
-      const invoiceExpiry = invoiceFacts(prepared.invoice).expiresAt;
-      if (invoiceExpiry > (prepared.record.invoiceExpiresAt ?? 0)) {
-        await (opts.store ?? arkadeIntentsStore).put({ ...prepared.record, invoiceExpiresAt: invoiceExpiry });
-      }
-      return {
-        rfqId: prepared.record.id, invoice: prepared.invoice, amountSats,
-        payAmountSats: prepared.payAmountSats, provider: provider.name, expiresAt: prepared.invoiceExpiresAt,
-      };
-    } catch (error) {
-      reasons.push(`${provider.name}: ${error instanceof Error ? error.message : 'no answer'}`);
-    } finally {
-      void transport.close().catch(() => undefined);
-    }
+  try {
+    const receive = await receiveLightningIntoArkade(await swapClientOptions(opts), amountSats, chosen ? providerKey(chosen) : undefined);
+    return {
+      rfqId: receive.id, invoice: receive.invoice, amountSats, payAmountSats: receive.payAmountSats,
+      provider: chosen?.name ?? receive.provider, expiresAt: receive.expiresAt,
+    };
+  } catch (error) {
+    if (chosen && error instanceof ProviderRefusedError) throw new Error(`${chosen.name}: ${error.message}`, { cause: error });
+    throw error;
   }
-  throw new Error(list.length
-    ? `No swap provider could give a Lightning invoice into Arkade. ${reasons.join(' · ')}`
-    : 'No swap provider receives Lightning into Arkade on this network right now.');
 }
 
 interface ClaimContext { venue: ArkadeIntentsVenue; flight?: Promise<ArkadeSwapPhase | undefined> }

@@ -94,16 +94,22 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Fixed
-- **Lightning into Arkade creates its invoice again.** The swap venue asked
-  providers through functions the Arkade swap package removed, so Receive ›
-  Lightning › Arkade could not create an invoice. Receive now uses Arkade's
-  own swap client: it asks the network's solvers (and the official Lightning
-  solver on mainnet), stores the swap in the wallet's database before the
-  invoice is shown, and claims the payment into the wallet. An invoice whose
-  fee is above 2% plus 100 sats is refused. Asking one chosen provider (the
-  KaleidoSwap maker route) and paying Lightning *from* Arkade still need the
-  venue's move to the new client; Send now says so before the review instead
-  of failing at the last step.
+- **Lightning in and out of Arkade works again.** The Arkade swap package
+  dropped the functions these swaps were built on, so Receive › Lightning ›
+  Arkade created no invoice and paying Lightning from Arkade failed at the
+  last step. Both now run on Arkade's own swap client:
+  - *Receiving:* the client asks the network's solvers (the official Lightning
+    solver on mainnet, the KaleidoSwap maker's card where it publishes one),
+    stores the swap in the wallet's database before the invoice is shown, and
+    claims the payment into the wallet. A fee above 2% plus 100 sats is refused.
+  - *Paying:* the review still prices from each provider's published card; on
+    confirm the chosen provider gives one binding quote, which is refused when
+    it exceeds the reviewed total, and the client funds the swap, follows it
+    and brings the sats back when the provider does not pay.
+  - A provider that does not support the client's swap contract is refused
+    once with "does not support this kind of swap yet", then shown as
+    unavailable for a day. The KaleidoSwap maker is in that state today.
+  - Swaps made before this change are still finished by the earlier code.
 - **Paying a contact uses the account that has the money.** A zap or a
   payment to a contact was paid from whichever account connected first at
   startup, so an empty Arkade account could be picked while Spark held the

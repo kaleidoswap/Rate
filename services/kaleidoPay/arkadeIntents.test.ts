@@ -2,6 +2,7 @@ const mockStorage = new Map<string, string>();
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(async (k: string) => mockStorage.get(k) ?? null),
   setItem: jest.fn(async (k: string, v: string) => { mockStorage.set(k, v); }),
+  removeItem: jest.fn(async (k: string) => { mockStorage.delete(k); }),
   getAllKeys: jest.fn(async () => [...mockStorage.keys()]),
 }));
 
@@ -17,67 +18,41 @@ jest.mock('light-bolt11-decoder', () => ({
   }),
 }));
 
-// Venue fake: records go to the store it was given, like the real one.
+// Venue fake, for swaps made before the swap client: only reconcile and claim remain in use.
 const mockVenue = {
   instances: [] as any[],
-  binding: { from: 10_100 },
-  prepare: jest.fn(),
   reconcile: jest.fn(),
-  receive: jest.fn(),
   claim: jest.fn(),
 };
 jest.mock('kaleidoswap/arkade', () => ({
   ArkadeIntentsVenue: class {
     opts: any;
     constructor(opts: any) { this.opts = opts; mockVenue.instances.push(this); }
-    async prepareLightningSend(params: any) {
-      mockVenue.prepare(params, this.opts.transport);
-      const id = `rfq-${mockVenue.instances.length}`;
-      const record = { id, route: 'arkade:BTC->lightning:BTC', phase: 'prepared', quote: { valid_until: Math.floor(Date.now() / 1000) + 60 } };
-      await this.opts.store.put(record);
-      return { record, address: 'tark1lockup', fundAmountSats: mockVenue.binding.from,
-        summary: { fromAmountSats: mockVenue.binding.from, toAmountSats: params.invoice.amountSats, feeSats: mockVenue.binding.from - params.invoice.amountSats, validUntil: Math.floor(Date.now() / 1000) + 60 } };
-    }
-    async notifyFunded(id: string, txid: string) {
-      const r = await this.opts.store.get(id);
-      await this.opts.store.put({ ...r, phase: 'funded', fundingTxid: txid });
-      return r;
-    }
     async reconcile() { return mockVenue.reconcile(this.opts.store); }
-    async prepareLightningReceive(params: any) {
-      const fee = mockVenue.receive(params, this.opts.transport);
-      const id = `rfq-recv-${mockVenue.instances.length}`;
-      const record = { id, route: 'lightning:BTC->arkade:BTC', phase: 'prepared', invoice: 'lntbs1hold', invoiceExpiresAt: Math.floor(Date.now()/1000)+120 };
-      await this.opts.store.put(record);
-      return { record, invoice: 'lntbs1hold', payAmountSats: params.amountSats + fee, invoiceExpiresAt: 2_000_000_000,
-        summary: { fromAmountSats: params.amountSats + fee, toAmountSats: params.amountSats } };
-    }
     async claimReceive(id: string, options: any) { mockVenue.claim(id, options); return { id, phase: 'settled' }; }
   },
 }));
-const mockHttpTransport = jest.fn((root: string) => ({ kind: 'http', root, close: jest.fn(async () => {}) }));
-const mockMarkets: any[] = [];
-// Present in @arkade-os/swap < 0.1.24 only; the tests below turn it off to reach the swap client.
-let mockVenueRequests = true;
-const mockSwapClientReceive = jest.fn();
-const mockSwapClientPhase = jest.fn();
+// Arkade's swap client, faked at the module the venue code calls.
+const mockClient = {
+  binding: { give: 10_100 },
+  quote: jest.fn(), accept: jest.fn(), state: jest.fn(), receive: jest.fn(), phase: jest.fn(), resume: jest.fn(async (_o: unknown) => {}),
+};
 jest.mock('./arkadeSwapClient', () => ({
-  isSwapClientId: (id: string) => id.startsWith('rfq:'),
-  receiveLightningIntoArkade: (...args: unknown[]) => mockSwapClientReceive(...args),
-  lightningReceivePhase: (...args: unknown[]) => mockSwapClientPhase(...args),
-  resumeArkadeSwaps: jest.fn(async () => {}),
+  ...jest.requireActual('./arkadeSwapClient'),
+  quoteLightningSend: (...args: unknown[]) => mockClient.quote(...args),
+  acceptLightningSend: (...args: unknown[]) => mockClient.accept(...args),
+  arkadeSwapState: (...args: unknown[]) => mockClient.state(...args),
+  receiveLightningIntoArkade: (...args: unknown[]) => mockClient.receive(...args),
+  lightningReceivePhase: (...args: unknown[]) => mockClient.phase(...args),
+  resumeArkadeSwaps: (o: unknown) => mockClient.resume(o),
 }));
+const mockMarkets: any[] = [];
 jest.mock('@arkade-os/swap/protocol', () => ({
-  get requestLightningReceive() { return mockVenueRequests ? jest.fn() : undefined; },
-  get requestLightningSend() { return mockVenueRequests ? jest.fn() : undefined; },
-  httpTransport: (root: string) => mockHttpTransport(root),
   discoverMarkets: jest.fn(async (options: any) => [...mockMarkets, ...(options.localCards ?? []).flatMap(({ card }: any) => card.markets.map((m: any) => ({ ...m, solver: card.name, discovery_pubkey: card.discovery_pubkey, transports: card.transports })))]),
 }));
-const mockNostrTransport = jest.fn((o: any) => ({ kind: 'nostr', ...o, close: jest.fn(async () => {}) }));
-jest.mock('@arkade-os/swap/nostr', () => ({ nostrRfqTransport: (o: any) => mockNostrTransport(o) }));
 
 import {
-  claimArkadeLightningReceive, createArkadeLightningReceive, estimateLightningReceive,
+  claimArkadeLightningReceive, createArkadeLightningReceive, estimateLightningReceive, forgetUnsupportedProviders, resultOfSwap,
   createArkadeIntentsSwap, createAsyncStorageArkadeSwapStore, estimateLightningSend, makerCorridorRoot,
   registryNetwork, resultOfPhase,
   makerPartnerKey, withPartnerKey,
@@ -85,6 +60,7 @@ import {
 import type { Wallet } from '@arkade-os/sdk';
 import { createArkadeAccount } from './arkadePay';
 import { executePaymentOffer, previewTarget, quotePaymentOffers, registerKaleidoPayAccount, checkPaymentStatus, PaymentNotSentError } from './index';
+import { ProviderRefusedError } from './arkadeSwapClient';
 
 const SOLVER = '3f'.repeat(32);
 const MAKER = '21'.repeat(32);
@@ -113,12 +89,17 @@ beforeEach(() => {
     { ...lnMarket({ quote_corridor: 'onchain' }), solver: 'x', discovery_pubkey: 'cd'.repeat(32), transports: { nostr: { relays: ['wss://r'] } } },
   );
   mockVenue.instances.length = 0;
-  mockVenue.binding.from = 10_100;
-  mockVenue.prepare.mockReset();
   mockVenue.reconcile.mockReset();
+  forgetUnsupportedProviders();
+  mockClient.binding.give = 10_100;
+  mockClient.quote.mockReset().mockImplementation(async () => ({
+    swapId: 'rfq:q1', quote: { id: 'q1' }, giveSats: mockClient.binding.give, takeSats: 10_000, expiresAt: Math.floor(Date.now() / 1000) + 60,
+  }));
+  mockClient.accept.mockReset().mockResolvedValue({ id: 'rfq:q1', outcome: 'funded', fundingTxid: 'fundtx' });
+  mockClient.state.mockReset().mockResolvedValue({ outcome: 'funded', fundingTxid: 'fundtx' });
+  mockClient.receive.mockReset();
+  mockClient.phase.mockReset();
   send.mockClear();
-  mockHttpTransport.mockClear();
-  mockNostrTransport.mockClear();
 });
 
 function connect() {
@@ -144,18 +125,6 @@ test('estimates', () => {
   expect(resultOfPhase('funded').status).toBe('pending');
 });
 
-test('without the venue\'s request functions, Arkade is shown as unable to pay Lightning before the review', async () => {
-  const { off } = connect();
-  mockVenueRequests = false;
-  try {
-    const offers = (await quotePaymentOffers(previewTarget(invoiceTarget(), undefined, 'r0'))).filter(o => o.route.sourceId === 'arkade');
-    expect(offers).toHaveLength(1);
-    expect(offers[0].quote).toBeUndefined();
-    expect(offers[0].unavailable).toMatch(/not available in this version of the app/);
-    expect(mockVenue.prepare).not.toHaveBeenCalled();
-  } finally { mockVenueRequests = true; off(); }
-});
-
 test('reviewing lists every provider with card estimates and never sends an RFQ', async () => {
   const { off } = connect();
   try {
@@ -168,34 +137,49 @@ test('reviewing lists every provider with card estimates and never sends an RFQ'
     expect(maker.quote).toMatchObject({ recipientSat: 10_000, feeSat: 102, totalSat: 10_102 });
     expect(solver.quote).toMatchObject({ feeSat: 31, totalSat: 10_031 });
     expect(solver.providerDetail).toContain('estimated');
-    expect(mockVenue.prepare).not.toHaveBeenCalled();
-    expect(mockHttpTransport).not.toHaveBeenCalled();
-    expect(mockNostrTransport).not.toHaveBeenCalled();
+    expect(mockClient.quote).not.toHaveBeenCalled();
     expect(fetchImpl).toHaveBeenCalledWith('https://maker.signet.kaleidoswap.com/v1/card', expect.anything());
   } finally { off(); }
 });
 
-test('pays through the chosen provider only, funds the lockup and follows the swap', async () => {
+test('pays through the chosen provider only: one binding quote, then the swap client funds and follows the swap', async () => {
   const { off } = connect();
   try {
     const preview = previewTarget(invoiceTarget(), undefined, 'r2');
     const offers = (await quotePaymentOffers(preview)).filter(o => o.route.sourceId === 'arkade');
     const maker = offers.find(o => o.id.endsWith(':kaleidoswap'))!;
     const result = await executePaymentOffer(preview, maker, 'pay-1');
-    expect(result).toEqual({ status: 'pending', reference: 'rfq-1' });
-    expect(mockVenue.prepare).toHaveBeenCalledTimes(1);
-    expect(mockVenue.prepare.mock.calls[0][0]).toEqual({ invoice: expect.objectContaining({ paymentHash: HASH, amountSats: 10_000 }) });
-    expect(mockHttpTransport).toHaveBeenCalledWith('https://maker.signet.kaleidoswap.com');
-    expect(mockNostrTransport).not.toHaveBeenCalled();
-    expect(send).toHaveBeenCalledWith({ address: 'tark1lockup', amount: 10_100 });
+    expect(result).toEqual({ status: 'pending', reference: 'rfq:q1' });
+    expect(mockClient.quote).toHaveBeenCalledTimes(1);
+    const [options, invoice, providerKey] = mockClient.quote.mock.calls[0];
+    expect(invoice).toBe('lntb100u1x');
+    expect(providerKey).toBe(MAKER);
+    // The client is given the wallet, the registry's network name and the maker's own card.
+    expect(options).toMatchObject({ wallet, network: 'mutinynet', makerCard });
+    expect(mockClient.accept).toHaveBeenCalledWith(options, expect.objectContaining({ swapId: 'rfq:q1' }));
+    expect(send).not.toHaveBeenCalled(); // funding is the swap client's, not a second send of ours
 
-    mockVenue.reconcile.mockImplementation(async () => ({ pending: ['rfq-1'] }));
-    expect(await checkPaymentStatus('arkade', 'pay-1')).toEqual({ status: 'pending', reference: 'rfq-1' });
+    expect(await checkPaymentStatus('arkade', 'pay-1')).toEqual({ status: 'pending', reference: 'rfq:q1' });
+    expect(mockClient.state).toHaveBeenLastCalledWith(expect.objectContaining({ wallet }), 'rfq:q1');
+    mockClient.state.mockResolvedValue({ outcome: 'paid', fundingTxid: 'fundtx' });
+    expect(await checkPaymentStatus('arkade', 'pay-1')).toEqual({ status: 'completed', reference: 'fundtx' });
+  } finally { off(); }
+});
+
+test('a swap made before the swap client is still followed through the venue', async () => {
+  const { off } = connect();
+  try {
+    const { arkadeIntentsStore } = require('./arkadeIntents');
+    await arkadeIntentsStore.put({ id: 'old-rfq', route: 'arkade:BTC->lightning:BTC', phase: 'funded' });
+    mockStorage.set('kaleidopay-arkade-ln-arkade-old-pay', JSON.stringify({ rfqId: 'old-rfq', providerId: 'kaleidoswap', fundAmountSats: 10_100, fundingTxid: 'fundtx' }));
+    mockVenue.reconcile.mockImplementation(async () => ({ pending: ['old-rfq'] }));
+    expect(await checkPaymentStatus('arkade', 'old-pay')).toEqual({ status: 'pending', reference: 'old-rfq' });
     mockVenue.reconcile.mockImplementation(async (store: any) => {
-      await store.put({ ...(await store.get('rfq-1')), phase: 'settled', resolvedTxid: 'claimtx' });
-      return { settled: ['rfq-1'] };
+      await store.put({ ...(await store.get('old-rfq')), phase: 'settled', resolvedTxid: 'claimtx' });
+      return { settled: ['old-rfq'] };
     });
-    expect(await checkPaymentStatus('arkade', 'pay-1')).toEqual({ status: 'completed', reference: 'claimtx' });
+    expect(await checkPaymentStatus('arkade', 'old-pay')).toEqual({ status: 'completed', reference: 'claimtx' });
+    expect(mockClient.state).not.toHaveBeenCalled();
   } finally { off(); }
 });
 
@@ -204,10 +188,21 @@ test('a binding quote above the approved total is refused before anything is fun
   try {
     const preview = previewTarget(invoiceTarget(), undefined, 'r3');
     const solver = (await quotePaymentOffers(preview)).find(o => o.route.sourceId === 'arkade' && o.id.endsWith(SOLVER))!;
-    mockVenue.binding.from = 10_200;
+    mockClient.binding.give = 10_200;
     await expect(executePaymentOffer(preview, solver, 'pay-2')).rejects.toBeInstanceOf(PaymentNotSentError);
-    expect(mockNostrTransport).toHaveBeenCalledWith({ relays: ['wss://nostr.arkade.sh'], solverPubkey: SOLVER });
-    expect(send).not.toHaveBeenCalled();
+    expect(mockClient.quote.mock.calls[0][2]).toBe(SOLVER);
+    expect(mockClient.accept).not.toHaveBeenCalled();
+  } finally { off(); }
+});
+
+test('a quote that delivers another amount is refused before anything is funded', async () => {
+  const { off } = connect();
+  try {
+    const preview = previewTarget(invoiceTarget(), undefined, 'r3b');
+    const solver = (await quotePaymentOffers(preview)).find(o => o.route.sourceId === 'arkade' && o.id.endsWith(SOLVER))!;
+    mockClient.quote.mockResolvedValueOnce({ swapId: 'rfq:q1', quote: {}, giveSats: 10_020, takeSats: 9_999, expiresAt: Math.floor(Date.now() / 1000) + 60 });
+    await expect(executePaymentOffer(preview, solver, 'pay-2b')).rejects.toThrow('quoted a different payment');
+    expect(mockClient.accept).not.toHaveBeenCalled();
   } finally { off(); }
 });
 
@@ -219,11 +214,13 @@ test('a fresh binding quote within the reviewed total can outlive the estimate',
     const preview = previewTarget(invoiceTarget(), undefined, 'slow-rfq');
     const maker = (await quotePaymentOffers(preview)).find(o => o.id.endsWith(':kaleidoswap'))!;
     const estimateExpiry = maker.quote!.expiresAt;
-    mockVenue.prepare.mockImplementationOnce(() => { now = (estimateExpiry + 1) * 1_000; });
+    mockClient.quote.mockImplementationOnce(async () => {
+      now = (estimateExpiry + 1) * 1_000;
+      return { swapId: 'rfq:q1', quote: {}, giveSats: 10_100, takeSats: 10_000, expiresAt: estimateExpiry + 61 };
+    });
     await expect(executePaymentOffer(preview, maker, 'slow-rfq')).resolves.toMatchObject({ status: 'pending' });
     expect(Date.now()).toBeGreaterThan(estimateExpiry * 1_000);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith({ address: 'tark1lockup', amount: 10_100 });
+    expect(mockClient.accept).toHaveBeenCalledTimes(1);
   } finally { clock.mockRestore(); off(); }
 });
 
@@ -236,37 +233,80 @@ test('the binding quote can expire while Arkade checks the funding balance', asy
     const maker = (await quotePaymentOffers(preview)).find(o => o.id.endsWith(':kaleidoswap'))!;
     adapter.getBtcBalance.mockImplementationOnce(async () => { now += 60_000; return { confirmed: 100_000 }; });
     await expect(executePaymentOffer(preview, maker, 'expired-rfq')).rejects.toMatchObject({ recovery: 'retry-price' });
-    expect(mockVenue.prepare).toHaveBeenCalledTimes(1);
-    expect(send).not.toHaveBeenCalled();
+    expect(mockClient.quote).toHaveBeenCalledTimes(1);
+    expect(mockClient.accept).not.toHaveBeenCalled();
   } finally { clock.mockRestore(); off(); }
 });
 
 test.each([
-  ['quote_expired', 'retry-price'],
-  ['invoice_expired', 'replace-invoice'],
-] as const)('a provider %s refusal identifies the recovery before funding', async (reason, recovery) => {
+  ['The provider refused: quote expired.', 'retry-price'],
+  ['The provider refused: invoice expired.', 'replace-invoice'],
+] as const)('a refusal reading "%s" identifies the recovery before funding', async (message, recovery) => {
   const { off } = connect();
   try {
     const preview = previewTarget(invoiceTarget(), undefined, 'expired-terms');
     const maker = (await quotePaymentOffers(preview)).find(o => o.id.endsWith(':kaleidoswap'))!;
-    mockVenue.prepare.mockImplementationOnce(() => { throw new Error(reason); });
+    mockClient.quote.mockRejectedValueOnce(new ProviderRefusedError('other', message));
     await expect(executePaymentOffer(preview, maker, 'expired-terms')).rejects.toMatchObject({ recovery });
-    expect(send).not.toHaveBeenCalled();
+    expect(mockClient.accept).not.toHaveBeenCalled();
   } finally { off(); }
 });
 
-test.each([
-  ['quote_expired', 'invoice expired', 'retry-price'],
-  ['invoice_expired', 'quote expired', 'replace-invoice'],
-] as const)('a structural SDK error reason %s takes priority over its message', async (reason, message, recovery) => {
+test('a provider that does not speak the swap contract is refused once, then shown as unavailable', async () => {
   const { off } = connect();
   try {
-    const preview = previewTarget(invoiceTarget(), undefined, 'sdk-expiry');
+    const preview = previewTarget(invoiceTarget(), undefined, 'protocol');
     const maker = (await quotePaymentOffers(preview)).find(o => o.id.endsWith(':kaleidoswap'))!;
-    mockVenue.prepare.mockImplementationOnce(() => { throw Object.assign(new Error(message), { reason }); });
-    await expect(executePaymentOffer(preview, maker, 'sdk-expiry')).rejects.toMatchObject({ recovery });
-    expect(send).not.toHaveBeenCalled();
+    mockClient.quote.mockRejectedValueOnce(new ProviderRefusedError('protocol', 'This provider does not support this kind of swap yet.'));
+    await expect(executePaymentOffer(preview, maker, 'protocol')).rejects.toMatchObject({
+      recovery: 'retry-price', message: expect.stringContaining('KaleidoSwap does not support this kind of swap yet'),
+    });
+    expect(mockClient.accept).not.toHaveBeenCalled();
+    const again = (await quotePaymentOffers(previewTarget(invoiceTarget(), undefined, 'protocol-2'))).filter(o => o.route.sourceId === 'arkade');
+    expect(again.find(o => o.id.endsWith(':kaleidoswap'))).toMatchObject({ quote: undefined, unavailable: 'KaleidoSwap does not support this kind of swap yet.' });
+    expect(again.find(o => o.id.endsWith(SOLVER))?.quote).toBeDefined();
   } finally { off(); }
+});
+
+test('a provider that already holds a price for the invoice says to wait or ask for a fresh one', async () => {
+  const { off } = connect();
+  try {
+    const preview = previewTarget(invoiceTarget(), undefined, 'conflict');
+    const solver = (await quotePaymentOffers(preview)).find(o => o.route.sourceId === 'arkade' && o.id.endsWith(SOLVER))!;
+    mockClient.quote.mockRejectedValueOnce(new ProviderRefusedError('conflict', 'x'));
+    await expect(executePaymentOffer(preview, solver, 'conflict')).rejects.toThrow(/already holds a price for this invoice/);
+    expect(mockClient.accept).not.toHaveBeenCalled();
+  } finally { off(); }
+});
+
+test('the swap client refusing to start is "not sent" and leaves no attempt behind; any other failure is unknown', async () => {
+  const { off } = connect();
+  try {
+    const preview = previewTarget(invoiceTarget(), undefined, 'accept');
+    const offer = async () => (await quotePaymentOffers(preview)).find(o => o.id.endsWith(':kaleidoswap'))!;
+    mockClient.accept.mockRejectedValueOnce(Object.assign(new Error('not enough'), { name: 'InsufficientFunds' }));
+    await expect(executePaymentOffer(preview, await offer(), 'refused')).rejects.toThrow('Insufficient Arkade balance. Nothing was sent.');
+    expect(await checkPaymentStatus('arkade', 'refused')).toEqual({ status: 'unknown' });
+
+    mockClient.accept.mockRejectedValueOnce(new Error('socket closed'));
+    expect(await executePaymentOffer(preview, await offer(), 'unsure')).toMatchObject({ status: 'unknown', reference: 'rfq:q1' });
+    // The attempt stays linked to the swap, so its real state is read later and it is never paid twice.
+    mockClient.state.mockResolvedValue({ outcome: 'funded', fundingTxid: 'fundtx' });
+    expect(await executePaymentOffer(preview, await offer(), 'unsure')).toEqual({ status: 'unknown' });
+    expect(await checkPaymentStatus('arkade', 'unsure')).toEqual({ status: 'pending', reference: 'rfq:q1' });
+    expect(mockClient.accept).toHaveBeenCalledTimes(2); // once per attempt, never again for 'unsure'
+  } finally { off(); }
+});
+
+test('swap states read as payment results', () => {
+  expect(resultOfSwap(undefined, 'rfq:1')).toEqual({ status: 'unknown', reference: 'rfq:1' });
+  expect(resultOfSwap({ outcome: 'accepted' }, 'rfq:1')).toEqual({ status: 'pending', reference: 'rfq:1' });
+  expect(resultOfSwap({ outcome: 'paid', fundingTxid: 'tx' }, 'rfq:1')).toEqual({ status: 'completed', reference: 'tx' });
+  expect(resultOfSwap({ outcome: 'refunded', fundingTxid: 'tx' }, 'rfq:1')).toMatchObject({ status: 'failed', resolution: 'refunded' });
+  expect(resultOfSwap({ outcome: 'refunding', fundingTxid: 'tx' }, 'rfq:1')).toMatchObject({ status: 'unknown', detail: expect.stringContaining('returning to your Arkade wallet') });
+  expect(resultOfSwap({ outcome: 'failed' }, 'rfq:1')).toMatchObject({ status: 'failed', detail: expect.stringContaining('Nothing was sent') });
+  expect(resultOfSwap({ outcome: 'failed', fundingTxid: 'tx', refundLocktime: 1_800_000_000 }, 'rfq:1')).toMatchObject({ status: 'unknown', detail: expect.stringContaining('return to your Arkade wallet after') });
+  expect(resultOfSwap({ outcome: 'needs_recovery', blockedReason: 'operator offline' }, 'rfq:1')).toMatchObject({ status: 'unknown', detail: expect.stringContaining('operator offline') });
 });
 
 test('an unknown Ark transaction fee makes every provider unavailable instead of free', async () => {
@@ -292,74 +332,51 @@ test('the AsyncStorage store lists only pending records', async () => {
 describe('Lightning into Arkade', () => {
   const base = { network: 'mutinynet' as const, wallet, arkServerUrl: 'https://mutinynet.arkade.sh', arkNetwork: 'mutinynet', makerUrl: 'https://maker.signet.kaleidoswap.com', fetchImpl };
 
-  describe('when the swap package no longer has the venue\'s request functions', () => {
-    beforeEach(() => { mockVenueRequests = false; mockSwapClientReceive.mockReset(); mockSwapClientPhase.mockReset(); });
-    afterEach(() => { mockVenueRequests = true; });
-
-    test('Arkade\'s swap client gets the invoice, and no provider is asked through the venue', async () => {
-      mockVenue.receive.mockReset();
-      mockSwapClientReceive.mockResolvedValue({ id: 'rfq:abc', invoice: 'lntbs1new', amountSats: 10_000, payAmountSats: 10_060, provider: 'ln-solver', expiresAt: 1_900 });
-      await expect(createArkadeLightningReceive(base, 10_000)).resolves.toEqual({
-        rfqId: 'rfq:abc', invoice: 'lntbs1new', amountSats: 10_000, payAmountSats: 10_060, provider: 'ln-solver', expiresAt: 1_900,
-      });
-      expect(mockSwapClientReceive).toHaveBeenCalledWith({ wallet, mainnet: false, fetchImpl }, 10_000);
-      expect(mockVenue.receive).not.toHaveBeenCalled();
-      mockSwapClientReceive.mockClear();
-      await createArkadeLightningReceive({ ...base, network: 'mainnet' as const, arkNetwork: 'bitcoin' }, 10_000);
-      expect(mockSwapClientReceive.mock.calls[0][0].mainnet).toBe(true);
-    });
-
-    test('a chosen provider is refused in plain words instead of being swapped for another', async () => {
-      await expect(createArkadeLightningReceive({ ...base, providerId: 'kaleidoswap' }, 10_000)).rejects.toThrow(/cannot be asked on its own/);
-      expect(mockSwapClientReceive).not.toHaveBeenCalled();
-    });
-
-    test('a receive made by the swap client is followed there', async () => {
-      mockSwapClientPhase.mockResolvedValue('settled');
-      await expect(claimArkadeLightningReceive(wallet, base.arkServerUrl, 'rfq:abc')).resolves.toBe('settled');
-      expect(mockSwapClientPhase).toHaveBeenCalledWith(wallet, 'rfq:abc');
-    });
-  });
-
   test('estimates what the sender pays', () => {
     expect(estimateLightningReceive(lnMarket({ fee_bps: 100 }), 10_000)).toEqual({ payAmountSat: 10_102 });
     expect(estimateLightningReceive(lnMarket(), 100)).toEqual({ unavailable: "Below this provider's minimum of 1,000 sats." });
     expect(estimateLightningReceive({ ...lnMarket(), quote_asset: { id: 'usdt' } }, 10_000)).toEqual({ unavailable: 'This provider does not pay out on Arkade.' });
   });
 
-  test('gets the invoice from KaleidoSwap first, capped near its published fee', async () => {
-    mockVenue.receive.mockReset().mockReturnValue(101);
-    const receive = await createArkadeLightningReceive(base, 10_000);
-    expect(receive).toMatchObject({ invoice: 'lntbs1hold', amountSats: 10_000, payAmountSats: 10_101, provider: 'KaleidoSwap' });
-    expect(mockVenue.receive).toHaveBeenCalledTimes(1);
-    const [params, transport] = mockVenue.receive.mock.calls[0];
-    expect(transport.kind).toBe('http');
-    expect(params.maxPayAmountSats).toBe(10_102 + 50 + 10);
+  const received = { id: 'rfq:abc', invoice: 'lntbs1new', amountSats: 10_000, payAmountSats: 10_060, provider: 'ln-solver', expiresAt: 1_900 };
+
+  test('the swap client gets the invoice, choosing among the solvers itself (the maker\'s card included)', async () => {
+    mockClient.receive.mockResolvedValue(received);
+    await expect(createArkadeLightningReceive(base, 10_000)).resolves.toEqual({
+      rfqId: 'rfq:abc', invoice: 'lntbs1new', amountSats: 10_000, payAmountSats: 10_060, provider: 'ln-solver', expiresAt: 1_900,
+    });
+    expect(mockClient.receive).toHaveBeenCalledWith({ wallet, network: 'mutinynet', makerCard, fetchImpl }, 10_000, undefined);
+    mockClient.receive.mockClear();
+    await createArkadeLightningReceive({ ...base, network: 'mainnet' as const, arkNetwork: 'bitcoin', makerUrl: null }, 10_000);
+    expect(mockClient.receive.mock.calls[0][0]).toEqual({ wallet, network: 'bitcoin', fetchImpl });
   });
 
-  test('never switches provider when a maker route is explicitly selected', async () => {
-    mockMarkets.splice(0, mockMarkets.length, { ...lnMarket(), solver: 'Solver A', discovery_pubkey: SOLVER, transports: { nostr: { relays: ['wss://relay.example'] } } });
-    mockVenue.receive.mockReset().mockImplementationOnce(() => { throw new Error('no liquidity'); }).mockReturnValue(31);
-    try {
-      await expect(createArkadeLightningReceive({ ...base, providerId: 'kaleidoswap' }, 10_000)).rejects.toThrow('no liquidity');
-      expect(mockVenue.receive).toHaveBeenCalledTimes(1);
-      expect(mockVenue.receive.mock.calls[0][1].kind).toBe('http');
-    } finally { mockMarkets.splice(0, mockMarkets.length); }
+  test('a chosen provider is the only one asked, and its refusal is never swapped for another provider', async () => {
+    mockClient.receive.mockResolvedValue(received);
+    await expect(createArkadeLightningReceive({ ...base, providerId: 'kaleidoswap' }, 10_000)).resolves.toMatchObject({ provider: 'KaleidoSwap', invoice: 'lntbs1new' });
+    expect(mockClient.receive).toHaveBeenLastCalledWith(expect.anything(), 10_000, MAKER);
+
+    mockClient.receive.mockReset().mockRejectedValue(new ProviderRefusedError('protocol', 'This provider does not support this kind of swap yet.'));
+    await expect(createArkadeLightningReceive({ ...base, providerId: 'kaleidoswap' }, 10_000))
+      .rejects.toThrow('KaleidoSwap: This provider does not support this kind of swap yet.');
+    expect(mockClient.receive).toHaveBeenCalledTimes(1);
   });
 
-  test('falls back to a registry solver when KaleidoSwap cannot quote', async () => {
-    mockMarkets.splice(0, mockMarkets.length, { ...lnMarket(), solver: 'Solver A', discovery_pubkey: SOLVER, transports: { nostr: { relays: ['wss://relay.example'] } } });
-    mockVenue.receive.mockReset().mockImplementationOnce(() => { throw new Error('no liquidity'); }).mockReturnValue(31);
-    const receive = await createArkadeLightningReceive(base, 10_000);
-    expect(receive.provider).toBe('Solver A');
-    expect(mockVenue.receive.mock.calls[1][1].kind).toBe('nostr');
-    mockMarkets.splice(0, mockMarkets.length);
+  test('a chosen provider outside its published limits is not asked at all', async () => {
+    await expect(createArkadeLightningReceive({ ...base, providerId: 'kaleidoswap' }, 5_000)).rejects.toThrow("KaleidoSwap: Below this provider's minimum of 10,000 sats.");
+    expect(mockClient.receive).not.toHaveBeenCalled();
   });
 
-  test('refuses without an amount and explains when nobody can quote', async () => {
+  test('refuses without an amount and passes on why nobody could quote', async () => {
     await expect(createArkadeLightningReceive(base, 0)).rejects.toThrow('needs one');
-    mockVenue.receive.mockReset().mockImplementation(() => { throw new Error('no liquidity'); });
-    await expect(createArkadeLightningReceive(base, 10_000)).rejects.toThrow('KaleidoSwap: no liquidity');
+    mockClient.receive.mockRejectedValue(new Error('unsupported route: no market serves lightning:btc -> arkade:btc'));
+    await expect(createArkadeLightningReceive(base, 10_000)).rejects.toThrow('no market serves');
+  });
+
+  test('a receive made by the swap client is followed there', async () => {
+    mockClient.phase.mockResolvedValue('settled');
+    await expect(claimArkadeLightningReceive(wallet, base.arkServerUrl, 'rfq:abc')).resolves.toBe('settled');
+    expect(mockClient.phase).toHaveBeenCalledWith(wallet, 'rfq:abc');
   });
 
   test('claims a receive without waiting', async () => {
@@ -404,24 +421,24 @@ describe('restart, offline and expiry guards', () => {
   test('explains the live maker CLTV refusal without funding', async () => {
     const { swap, preview, route } = fixture();
     const q = (await swap.quoteOptions(preview, route))[0].quote!;
-    mockVenue.prepare.mockImplementationOnce(() => { throw Error('unsupported_payload (invoice_cltv_too_large at profile.invoice: 80 blocks, limit 48)'); });
+    mockClient.quote.mockRejectedValueOnce(Error('unsupported_payload (invoice_cltv_too_large at profile.invoice: 80 blocks, limit 48)'));
     await expect(swap.execute(preview, route, q, 'cltv')).rejects.toThrow('longer payment window');
-    expect(send).not.toHaveBeenCalled();
+    expect(mockClient.accept).not.toHaveBeenCalled();
   });
   test('concurrent double tap creates and funds exactly one RFQ', async () => {
     const { swap, preview, route } = fixture();
     const q = (await swap.quoteOptions(preview, route))[0].quote!;
     const results = await Promise.all([swap.execute(preview, route, q, 'double'), swap.execute(preview, route, q, 'double')]);
     expect(results[0]).toEqual(results[1]);
-    expect(mockVenue.prepare).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(mockClient.quote).toHaveBeenCalledTimes(1);
+    expect(mockClient.accept).toHaveBeenCalledTimes(1);
   });
   test('one approval cannot fund two different attempt IDs', async () => {
     const { swap, preview, route } = fixture();
     const q = (await swap.quoteOptions(preview, route))[0].quote!;
     const results = await Promise.allSettled([swap.execute(preview, route, q, 'one'), swap.execute(preview, route, q, 'two')]);
     expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(mockClient.accept).toHaveBeenCalledTimes(1);
   });
   test('expiry during the balance lookup blocks funding', async () => {
     const { swap, preview, route, balance } = fixture();
@@ -431,21 +448,19 @@ describe('restart, offline and expiry guards', () => {
     balance.mockImplementationOnce(async () => { clock.mockReturnValue(now + 70_000); return 100_000; });
     try { await expect(swap.execute(preview, route, q, 'late')).rejects.toThrow('expired'); }
     finally { clock.mockRestore(); }
-    expect(send).not.toHaveBeenCalled();
+    expect(mockClient.accept).not.toHaveBeenCalled();
   });
-  test('restart after uncertain funding recovers the same receipt without resending', async () => {
+  test('restart after uncertain funding recovers the same swap without funding again', async () => {
     const { swap, preview, route } = fixture();
     const q = (await swap.quoteOptions(preview, route))[0].quote!;
-    send.mockRejectedValueOnce(new Error('offline after broadcast'));
-    await expect(swap.execute(preview, route, q, 'lost')).rejects.toThrow('offline');
+    mockClient.accept.mockRejectedValueOnce(new Error('offline after broadcast'));
+    expect(await swap.execute(preview, route, q, 'lost')).toMatchObject({ status: 'unknown', reference: 'rfq:q1' });
     const restarted = fixture().swap;
-    expect(await restarted.execute(preview, route, q, 'lost')).toMatchObject({ status: 'unknown' });
-    mockVenue.reconcile.mockImplementation(async (store: any) => {
-      const records = await store.listPending();
-      await store.put({ ...records[0], phase: 'settled', resolvedTxid: 'recovered' });
-    });
-    expect(await restarted.status('lost')).toEqual({ status: 'completed', reference: 'recovered' });
-    expect(send).toHaveBeenCalledTimes(1);
+    mockClient.state.mockResolvedValue({ outcome: 'funded', fundingTxid: 'fundtx' });
+    expect(await restarted.execute(preview, route, q, 'lost')).toEqual({ status: 'pending', reference: 'rfq:q1' });
+    mockClient.state.mockResolvedValue({ outcome: 'paid', fundingTxid: 'fundtx' });
+    expect(await restarted.status('lost')).toEqual({ status: 'completed', reference: 'fundtx' });
+    expect(mockClient.accept).toHaveBeenCalledTimes(1);
   });
   test('restored receive uses actual invoice expiry, not the shorter quote deadline', async () => {
     const store = createAsyncStorageArkadeSwapStore('real-expiry:');
