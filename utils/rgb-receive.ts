@@ -77,7 +77,7 @@ export function rgbReceiveSupport(adapter: unknown): RgbReceiveSupport {
 }
 
 /** The createRgbInvoice params for an on-chain RGB receive. Defaults match the invoice Receive always made. */
-export function rgbInvoiceParams({ assetId, amount, expirySeconds, options = DEFAULT_RGB_RECEIVE_OPTIONS, support = NO_RGB_RECEIVE_SUPPORT, proxyV1 = false }: {
+export function rgbInvoiceParams({ assetId, amount, expirySeconds, options = DEFAULT_RGB_RECEIVE_OPTIONS, support = NO_RGB_RECEIVE_SUPPORT, proxyV1 = false, allowOpenAssetAmount = false }: {
   assetId: string;
   /** Exact amount in the asset's smallest units. Omit for an open invoice. */
   amount?: number;
@@ -85,14 +85,18 @@ export function rgbInvoiceParams({ assetId, amount, expirySeconds, options = DEF
   options?: RgbReceiveOptions;
   support?: RgbReceiveSupport;
   proxyV1?: boolean;
+  /** Allow encoding a fungible amount even without asset_id (e.g. preinstalled USDT before first receipt). */
+  allowOpenAssetAmount?: boolean;
 }): Record<string, unknown> {
   const specificAsset = assetId !== ANY_RGB_ASSET_ID;
-  if (specificAsset && amount !== undefined && (!Number.isSafeInteger(amount) || amount <= 0)) {
+  const includeAmount = (specificAsset || allowOpenAssetAmount) && amount !== undefined;
+  if (includeAmount && (!Number.isSafeInteger(amount) || amount <= 0)) {
     throw new Error('The RGB invoice amount must be a positive integer in asset units.');
   }
   const durationSeconds = support.expiry && options.durationSeconds ? options.durationSeconds : expirySeconds;
   return {
-    ...(specificAsset ? { asset_id: assetId, ...(amount !== undefined ? { amount } : {}) } : {}),
+    ...(specificAsset ? { asset_id: assetId } : {}),
+    ...(includeAmount ? { amount } : {}),
     min_confirmations: support.minConfirmations ? options.minConfirmations : 1,
     duration_seconds: rgbReceiveExpiry(durationSeconds, proxyV1),
     ...(support.invoiceKind && options.kind === 'blinded' ? { witness: false } : {}),

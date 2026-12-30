@@ -54,6 +54,7 @@ describe('rgbInvoiceParams', () => {
     const invoice = { amount: 1_250_000, expirySeconds: 3600 };
     expect(rgbInvoiceParams({ ...invoice, assetId: 'rgb:abc' })).toMatchObject({ asset_id: 'rgb:abc', amount: 1_250_000 });
     expect(rgbInvoiceParams({ ...invoice, assetId: ANY_RGB_ASSET_ID })).toEqual({ min_confirmations: 1, duration_seconds: 3600 });
+    expect(rgbInvoiceParams({ ...invoice, assetId: ANY_RGB_ASSET_ID, allowOpenAssetAmount: true })).toEqual({ amount: 1_250_000, min_confirmations: 1, duration_seconds: 3600 });
   });
   it('rejects invalid fixed amounts before creating the invoice', () => {
     expect(() => rgbInvoiceParams({ assetId: 'rgb:abc', amount: 1.25, expirySeconds: 3600 })).toThrow('positive integer');

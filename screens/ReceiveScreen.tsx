@@ -540,7 +540,10 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   const canChooseRgb = rgbConnected && rgbCanReceiveOnchain(caps);
   const rgbAmount = rgbAmountDraft?.text ?? '';
   // Keep units stable while a holding refreshes in the background.
-  const rgbPrecision = rgbAmountDraft?.precision ?? heldRgbAsset?.precision;
+  // Preinstalled USDT contracts also have known precision (6) before first receipt.
+  const rgbPrecision = rgbAmountDraft?.precision
+    ?? heldRgbAsset?.precision
+    ?? (isKnownRgbUsdtAsset(selectedAsset.asset_id) ? 6 : undefined);
   const parsedRgbAmount = rgbPrecision === undefined ? { kind: 'open' } as const : parseRgbReceiveAmount(rgbAmount, rgbPrecision);
   const rgbAmountError = parsedRgbAmount.kind === 'invalid' ? parsedRgbAmount.message
     : error === RGB_COLLECTIBLE_RECEIVE_AMOUNT_ERROR ? error : undefined;
@@ -905,6 +908,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
           const unheldPreinstalledUsdt = isKnownRgbUsdtAsset(selectedAsset.asset_id) && !rgbAssets.some((a) => a.asset_id === selectedAsset.asset_id);
           const params = rgbInvoiceParams({
             assetId: unheldPreinstalledUsdt ? NEW_RGB_ASSET_ID : selectedAsset.asset_id,
+            allowOpenAssetAmount: unheldPreinstalledUsdt,
             expirySeconds,
             options: rgbOptions,
             amount: rgbAmountUnits,
@@ -1998,7 +2002,18 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
             {!hideControlsForOutcome && !awaitingPrefilledAsset && renderOptionsPill()}
             {!hideControlsForOutcome && showRgbInvoiceOptions && <PaymentNetworkLabel request={address} network={routeTarget?.chain} />}
             {!hideControlsForOutcome && showRgbInvoiceOptions && (rgbPrecision === undefined
-              ? <Text style={styles.rgbOpenAmount}>Any amount</Text>
+              ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Any amount. Select an RGB asset to request a specific amount"
+                  onPress={() => { feedback.select(); setShowRgbAssets(true); }}
+                  activeOpacity={0.7}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: theme.spacing[2] }}
+                >
+                  <Text style={[styles.rgbOpenAmount, { marginBottom: 0 }]}>Any amount</Text>
+                  <Text style={[styles.rgbOpenAmount, { marginBottom: 0, color: theme.colors.primary[500], fontWeight: '600' }]}> · Pick an asset to set amount</Text>
+                </TouchableOpacity>
+              )
               : <Input
                   label={`Amount (${selectedAsset.ticker || selectedAsset.name})`}
                   accessibilityHint="Leave blank to accept any amount."
