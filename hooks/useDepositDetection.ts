@@ -167,6 +167,16 @@ export function bolt11PaymentHash(invoice: string): string | null {
   }
 }
 
+/** Amount in sats encoded in a BOLT11 invoice, or undefined for an open-amount invoice. */
+function bolt11AmountSats(invoice: string): number | undefined {
+  try {
+    const section = decode(invoice.trim()).sections.find((x: any) => x.name === 'amount') as any;
+    const msat = Number(section?.value);
+    if (Number.isFinite(msat) && msat > 0) return Math.round(msat / 1000);
+  } catch { /* ignore */ }
+  return undefined;
+}
+
 async function readInvoiceStatus(
   method: ReceiveMethod,
   parentSignal?: AbortSignal,
@@ -195,6 +205,10 @@ async function readInvoiceStatus(
     );
     const rawStatus = result?.state ?? result?.status;
     const status = normalizeDepositStatus(rawStatus);
+    const reportedAmount = Number(result?.amount ?? result?.amountSat ?? result?.receivedSat);
+    const amount = Number.isFinite(reportedAmount) && reportedAmount > 0
+      ? reportedAmount
+      : (!method.assetId || method.assetId === 'BTC') ? bolt11AmountSats(method.value) : undefined;
     return status
       ? {
           layer: method.layer,
@@ -202,6 +216,7 @@ async function readInvoiceStatus(
           protocol: method.protocol,
           rawStatus: String(rawStatus ?? ''),
           assetId: method.assetId ?? 'BTC',
+          ...(amount !== undefined ? { amount, amountSource: 'payment' as const } : {}),
         }
       : null;
   } catch {

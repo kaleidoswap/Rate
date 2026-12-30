@@ -58,21 +58,35 @@ export async function listRgbTransfers(adapter: any, assetId: string | null): Pr
 
 /**
  * The transfer behind an invoice, with the asset it moves once that is known. Without an
- * asset id the invoice takes any asset: look among receives of unknown assets, then in
- * each asset the account holds (where it moves once the sender's transfer is accepted).
+ * asset id (or when the invoice was opened for a preinstalled contract not yet held in
+ * rgb-lib), look among receives of unknown assets, then in each asset the account holds
+ * (where it moves once the sender's transfer is accepted).
  */
 export async function findRgbReceive(adapter: any, { recipientId, assetId }: { recipientId: string; assetId: string | null }): Promise<(RgbTransfer & { assetId?: string }) | undefined> {
   if (assetId) {
-    const found = findRgbTransfer(await listRgbTransfers(adapter, assetId), recipientId);
-    return found && { ...found, assetId };
+    try {
+      const found = findRgbTransfer(await listRgbTransfers(adapter, assetId), recipientId);
+      if (found) return { ...found, assetId };
+    } catch {
+      // Asset may not exist in rgb-lib yet (e.g. preinstalled USDT before first receipt).
+    }
   }
-  const unknown = findRgbTransfer(await listRgbTransfers(adapter, null), recipientId);
-  if (unknown) return unknown;
-  const assets: any[] = (await adapter.listAssets?.()) ?? [];
+  try {
+    const unknown = findRgbTransfer(await listRgbTransfers(adapter, null), recipientId);
+    if (unknown) return unknown;
+  } catch { /* continue to held assets scan */ }
+  let assets: any[] = [];
+  try {
+    assets = (await adapter.listAssets?.()) ?? [];
+  } catch {
+    return undefined;
+  }
   for (const asset of assets) {
-    if (!asset?.id || asset.id === 'BTC') continue;
-    const found = findRgbTransfer(await listRgbTransfers(adapter, asset.id), recipientId);
-    if (found) return { ...found, assetId: asset.id };
+    if (!asset?.id || asset.id === 'BTC' || asset.id === assetId) continue;
+    try {
+      const found = findRgbTransfer(await listRgbTransfers(adapter, asset.id), recipientId);
+      if (found) return { ...found, assetId: asset.id };
+    } catch { /* ignore per-asset lookup failure so other assets still check */ }
   }
   return undefined;
 }
