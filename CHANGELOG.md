@@ -114,6 +114,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Fixed
+- **A maker swap's lockup can be funded from the wallet.** "Fund lockup from
+  on-chain wallet" called a method the wallet does not have and always
+  answered that the wallet was not connected. It now sends the amount the
+  maker asked for and shows the transaction.
 - **Lightning in and out of Arkade works again.** The Arkade swap package
   dropped the functions these swaps were built on, so Receive › Lightning ›
   Arkade created no invoice and paying Lightning from Arkade failed at the

@@ -108,6 +108,23 @@ describe('a swap into Lightning opened from the Swap screen', () => {
     expect(v.queryByText('Swap to Bitcoin · Lightning')).toBeNull();
   });
 
+  test('the lockup is funded from the on-chain wallet with the amount the maker asked for', async () => {
+    const sendBtcOnchain = jest.fn(async () => ({ ok: true, txid: 'fundtx' }));
+    const { rgbAccountAdapter } = require('../services/protocols');
+    (rgbAccountAdapter as jest.Mock).mockReturnValue({ isConnected: () => true, sendBtcOnchain });
+    (protocolManager.getAdapterIfAvailable as jest.Mock).mockReturnValue({ isConnected: () => true, createInvoice: jest.fn(async () => ({ invoice: 'lntbs800u1spark' })) });
+    (createMakerV2SubmarineSwap as jest.Mock).mockResolvedValue({
+      id: 'sw1', kind: 'submarine', makerUrl: 'https://maker.signet.kaleidoswap.com/v2', from: 'BTC', to: 'BTC', invoice: 'lntbs800u1spark',
+      address: 'tb1plockup', expectedAmount: 81_325, timeoutBlockHeight: 100, refundPublicKey: '02ab', keyIndex: 1, status: 'invoice.set', createdAt: 1,
+    });
+    const v = render(<MakerRoutesScreen navigation={{ navigate: jest.fn() }} route={{ params: { initialRouteId: 'sub', initialAmount: '80000' } }} />);
+    await act(async () => {});
+    await act(async () => { fireEvent.press(v.getByText('Create swap')); });
+    await act(async () => { fireEvent.press(v.getByText('Fund lockup from on-chain wallet')); });
+    expect(sendBtcOnchain).toHaveBeenCalledWith({ address: 'tb1plockup', amount: 81_325 });
+    expect(v.getByText('Txid: fundtx')).toBeTruthy();
+  });
+
   test('lands in Arkade when Spark is on another network', async () => {
     mockSparkChain = 'regtest';
     const createInvoice = jest.fn();

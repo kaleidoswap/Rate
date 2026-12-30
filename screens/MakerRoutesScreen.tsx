@@ -219,13 +219,15 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, initialAmo
       return;
     }
     const rgb: any = rgbAccountAdapter();
-    if (!rgb?.isConnected?.() || typeof rgb.sendTransaction !== 'function') {
+    if (!rgb?.isConnected?.() || typeof rgb.sendBtcOnchain !== 'function') {
       setError('RGB on-chain wallet is not connected. Fund the lockup address from any on-chain wallet.');
       return;
     }
     setFundingSubmarine(true); setError('');
     try {
-      const txid = await rgb.sendTransaction({ to: makerSwap.address, value: makerSwap.expectedAmount });
+      // The wallet adapters send bitcoin with sendBtcOnchain; sendTransaction is the native account's, one layer below.
+      const sent = await rgb.sendBtcOnchain({ address: makerSwap.address, amount: makerSwap.expectedAmount });
+      const txid = typeof sent === 'string' ? sent : sent?.txid;
       if (alive.current && typeof txid === 'string' && txid) {
         setMakerSwap((prev) => (prev && prev.id === makerSwap.id ? { ...prev, txid, status: 'transaction.mempool' } : prev));
         await updateMakerV2SwapStatus(makerSwap.id, 'transaction.mempool', txid);
