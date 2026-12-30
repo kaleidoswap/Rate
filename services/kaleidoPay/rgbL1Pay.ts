@@ -102,6 +102,24 @@ export function rgbL1PayAdapter(l1: any, feeRate: () => number | undefined = () 
         if (has('ERR_RGB_ASSET_NOT_FOUND')) {
           throw new PaymentNotSentError('This RGB asset was not found in your local wallet. Sync your RGB wallet and try again.');
         }
+        if (has('ERR_RGB_RECIPIENT_ID_ALREADY_USED') || has('ERR_RGB_RECIPIENT_ID_DUPLICATED')) {
+          throw new PaymentNotSentError('This RGB invoice has already been used. Ask the recipient for a fresh invoice.');
+        }
+        if (has('ERR_RGB_INVALID_FEE_RATE')) {
+          throw new PaymentNotSentError('The fee rate is too low for the network right now. Choose a faster fee speed and try again.');
+        }
+        if (has('ERR_RGB_INVALID_AMOUNT_ZERO')) {
+          throw new PaymentNotSentError('Enter an amount greater than 0.');
+        }
+        if (has('ERR_RGB_MIN_CONFIRMATIONS')) {
+          throw new PaymentNotSentError('This invoice’s confirmation requirement is invalid. Ask the recipient for a fresh invoice.');
+        }
+        if (has('ERR_RGB_INCOMPLETE_SEND')) {
+          throw new PaymentNotSentError('A previous RGB transfer is still finishing. Sync your wallet and check Activity before sending again.');
+        }
+        if (has('ERR_RGB_PROXY') || has('ERR_RGB_INDEXER')) {
+          throw new PaymentUncertainError('Could not reach the RGB delivery service or Bitcoin indexer. Check your connection and verify this payment in Activity before trying again.');
+        }
         // The ERR_RGB_* code belongs to the diagnostics report, not to the user.
         throw new PaymentUncertainError(`The RGB wallet could not confirm submission. Check your connection and verify this payment in Activity. Don’t pay this twice until its status is known.`);
       }

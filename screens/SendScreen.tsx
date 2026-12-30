@@ -1280,7 +1280,9 @@ export default function SendScreen({ navigation, route }: Props) {
             <Text style={{ ...muted, color: t.colors.warning[500], flex: 1, fontSize: t.typography.fontSize.sm }}>Demo build: quotes are live, the payment step is simulated. No funds move.</Text>
           </View>}
           {!attempt && (error && !recovery
-            ? <ActionableError message={error} context="send" />
+            ? (target?.kind === 'rgb' && !/ERR_|Error:|undefined is not|Cannot read/i.test(error)
+              ? <Callout tone="warning" icon="alert-circle-outline" title="Transfer could not be sent" message={error} style={{ marginBottom: t.spacing[3] }} />
+              : <ActionableError message={error} context="send" />)
             : renderSendBlocker())}
           {journalUnreadable && !attempt && <Button title="Start a new payment" variant="secondary" onPress={startNewPayment} style={{ marginBottom: t.spacing[4] }} />}
           {attempt ? renderResult(attempt) : preview ? renderReview() : renderInput()}
