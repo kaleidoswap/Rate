@@ -1974,35 +1974,42 @@ export default function SwapScreen({ navigation, route }: Props) {
                   invoiceAmount: sats,
                   pairHash: pickedRoute.pairHash,
                   mnemonic,
+                  network: swapNetwork,
                 });
                 const spark: any = protocolManager.getAdapterIfAvailable('SPARK');
-                if (spark?.isConnected?.() && typeof spark.payInvoice === 'function') {
+                // Spark can pay this invoice only when it is on the swap's own network.
+                if (spark?.isConnected?.() && typeof spark.payInvoice === 'function' && safeReceiveChain('SPARK') === swapNetwork) {
                   await spark.payInvoice({ invoice: created.invoice });
                   feedback.swap();
                   setMakerDone({
                     title: 'Swap submitted',
-                    subtitle: `${payText} → ${receiveText} via KaleidoSwap. Your swap is settling now.`,
+                    subtitle: `${payText} → ${receiveText} via KaleidoSwap. The wallet claims the bitcoin once the maker's lockup has confirmed.`,
                     txid: created.id,
                   });
                 } else {
                   feedback.swap();
                   setMakerDone({
                     title: 'Pay Lightning invoice',
-                    subtitle: 'Spark is offline. Copy and pay this invoice from any Lightning wallet to complete the swap.',
+                    subtitle: 'Pay this invoice from any Lightning wallet. The wallet then claims the bitcoin once the maker\'s lockup has confirmed.',
                     invoice: created.invoice,
                   });
                 }
               } else if (pickedRoute.action === 'submarine-v2') {
+                // Where the Lightning side lands: Spark when it is on the swap's network, else Arkade.
                 const spark: any = protocolManager.getAdapterIfAvailable('SPARK');
-                if (!spark?.isConnected?.() || typeof spark.createInvoice !== 'function') {
-                  throw new Error('Connect Spark to receive the Lightning side of this swap.');
+                let invoice = '';
+                if (spark?.isConnected?.() && typeof spark.createInvoice === 'function' && safeReceiveChain('SPARK') === swapNetwork) {
+                  const invResult = await spark.createInvoice({
+                    layer: 'BTC_LN',
+                    amount: sats,
+                    description: `KaleidoSwap ${pickedRoute.from} → ${pickedRoute.to}`,
+                  });
+                  invoice = typeof invResult === 'string' ? invResult : (invResult?.invoice ?? invResult?.paymentRequest ?? '');
+                } else {
+                  const arkade = arkadeReceiveOptions();
+                  if (!arkade || arkade.network !== swapNetwork) throw new Error('This swap pays out over Lightning, and no account on this network can receive it. Connect Arkade first.');
+                  invoice = (await createArkadeLightningReceive(arkade, sats)).invoice;
                 }
-                const invResult = await spark.createInvoice({
-                  layer: 'BTC_LN',
-                  amount: sats,
-                  description: `KaleidoSwap ${pickedRoute.from} → ${pickedRoute.to}`,
-                });
-                const invoice = typeof invResult === 'string' ? invResult : (invResult?.invoice ?? invResult?.paymentRequest ?? '');
                 if (!invoice || !/^(lnbc|lntbs|lntb|lnbcrt)/i.test(invoice.trim())) {
                   throw new Error('Could not generate a Lightning invoice for this swap.');
                 }
@@ -2013,10 +2020,12 @@ export default function SwapScreen({ navigation, route }: Props) {
                   invoice,
                   pairHash: pickedRoute.pairHash,
                   mnemonic,
+                  network: swapNetwork,
                 });
                 const rgb: any = rgbAccountAdapter();
-                if (pickedRoute.rawFrom === 'BTC' && rgb?.isConnected?.() && typeof rgb.sendTransaction === 'function') {
-                  const txid = await rgb.sendTransaction({ to: created.address, value: created.expectedAmount });
+                if (pickedRoute.rawFrom === 'BTC' && rgb?.isConnected?.() && typeof rgb.sendBtcOnchain === 'function') {
+                  const sent = await rgb.sendBtcOnchain({ address: created.address, amount: created.expectedAmount });
+                  const txid = typeof sent === 'string' ? sent : sent?.txid;
                   if (typeof txid === 'string' && txid) {
                     await updateMakerV2SwapStatus(created.id, 'transaction.mempool', txid).catch(() => {});
                   }

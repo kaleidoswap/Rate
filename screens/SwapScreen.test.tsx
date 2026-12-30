@@ -23,9 +23,16 @@ jest.mock('../utils/feedback', () => ({ feedback: { tap: jest.fn(), error: jest.
 jest.mock('../services/protocols', () => ({
   protocolManager: { getAdapterIfAvailable: (p: string) => p === 'RGB_LN' ? { isConnected: (): boolean => true, network: 'mainnet', listChannels: async () => [] as unknown[] }
     : p === 'SPARK' && mockUseFlashnet ? { isConnected: (): boolean => true, network: 'mainnet' } : null },
+  rgbAccountAdapter: () => mockOnchainWallet,
   kaleidoClientManager: { isInitialized: () => true, getClient: () => ({ maker: { listPairs: mockPairs, getQuote: mockMakerQuote } }) },
   flashnetClientManager: { isInitialized: () => mockUseFlashnet, getClient: () => mockFlashnetClient },
 }));
+let mockOnchainWallet: any = null;
+const mockCreateSubmarine = jest.fn();
+const mockArkadeInvoice = jest.fn();
+jest.mock('../services/makerV2', () => ({ ...jest.requireActual('../services/makerV2'), createMakerV2SubmarineSwap: (...args: unknown[]) => mockCreateSubmarine(...args) }));
+jest.mock('../services/kaleidoPay/arkadeIntents', () => ({ ...jest.requireActual('../services/kaleidoPay/arkadeIntents'), createArkadeLightningReceive: (...args: unknown[]) => mockArkadeInvoice(...args) }));
+jest.mock('../services/DatabaseService', () => ({ __esModule: true, default: { getInstance: () => ({ getActiveWallet: async () => ({ id: 1, encrypted_mnemonic: 'seed words' }) }) } }));
 const mockLoadMakerCatalog = jest.fn();
 jest.mock('../services/makerRoutes', () => ({ ...jest.requireActual('../services/makerRoutes'), loadMakerCatalog: (...args: unknown[]) => mockLoadMakerCatalog(...args) }));
 jest.mock('../components/HoldToConfirm', () => ({
@@ -86,6 +93,28 @@ describe('the KaleidoSwap maker\'s routes', () => {
     fireEvent.press(view.getByText('Review swap'));
     expect(navigate).not.toHaveBeenCalledWith('MakerRoutes', expect.anything());
     expect(view.getByText('Swap ≈ 17,640 sats')).toBeTruthy();
+  });
+
+  test('a swap into Lightning without Spark on the network lands in Arkade and is funded from the on-chain wallet', async () => {
+    const submarine = { ...route, id: 'submarine:BTC:BTC', kind: 'submarine', from: 'Bitcoin · on-chain', to: 'Bitcoin · Lightning', min: 77_500, minerFee: 930, action: 'submarine-v2' };
+    mockLoadMakerCatalog.mockResolvedValue({ url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0, routes: [submarine] });
+    const connect = require('../services/kaleidoPay/connect');
+    const arkade = jest.spyOn(connect, 'arkadeReceiveOptions').mockReturnValue({ network: 'mainnet', wallet: {}, arkServerUrl: 'https://ark' });
+    mockArkadeInvoice.mockResolvedValue({ invoice: 'lnbc800u1arkade' });
+    mockCreateSubmarine.mockResolvedValue({ id: 'sw1', address: 'bc1plockup', expectedAmount: 81_170 });
+    const sendBtcOnchain = jest.fn(async () => ({ ok: true, txid: 'fundtx' }));
+    mockOnchainWallet = { isConnected: () => true, sendBtcOnchain };
+    try {
+      const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
+      await waitFor(() => expect(view.getByLabelText('Amount to receive in sats')).toBeTruthy(), { timeout: 3000 });
+      fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '80000');
+      fireEvent.press(view.getByText('Review swap'));
+      await act(async () => { fireEvent.press(view.getByText(/^Swap 80,000/)); });
+      expect(mockArkadeInvoice).toHaveBeenCalledWith(expect.objectContaining({ network: 'mainnet' }), 80_000);
+      expect(mockCreateSubmarine).toHaveBeenCalledWith(expect.objectContaining({ invoice: 'lnbc800u1arkade', mnemonic: 'seed words', network: 'mainnet' }));
+      expect(sendBtcOnchain).toHaveBeenCalledWith({ address: 'bc1plockup', amount: 81_170 });
+      expect(view.getByText('Swap submitted')).toBeTruthy();
+    } finally { arkade.mockRestore(); mockOnchainWallet = null; }
   });
 
   test('an amount outside the limits says which limit and does not continue', async () => {

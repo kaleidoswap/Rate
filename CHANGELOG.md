@@ -114,6 +114,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Fixed
+- **Swapping with the maker from the Swap screen's review.** The review
+  funded a swap into Lightning through a method the wallet does not have, so
+  it always fell back to "Fund swap address"; it now sends the bitcoin
+  itself. It also asked Spark for the Lightning side whatever network Spark
+  was on: Spark is used only on the swap's network, and otherwise the
+  payment lands in Arkade. The swap's network is saved with it, which the
+  wallet needs to claim or refund it.
 - **Bitcoin swaps with the KaleidoSwap maker are finished by the wallet.**
   The app created these swaps but had no code to end them. Now:
   - *Lightning to on-chain:* once the maker's lockup has 3 confirmations the
