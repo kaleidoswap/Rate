@@ -14,10 +14,38 @@ import {
   requestCooperativeSubmarineRefund,
   resumePendingMakerV2Swaps,
 } from './makerV2';
+import { secp256k1 } from '@noble/curves/secp256k1';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
+import { makerSwapTree, TEST_NETWORK } from './makerV2Settle';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
+
+// An invoice here is `lntbs1<payment hash>`: enough for the code under test, which only reads the hash.
+jest.mock('light-bolt11-decoder', () => ({
+  decode: (invoice: string) => ({ sections: [{ name: 'payment_hash', value: invoice.replace(/^lntbs1/, '') }] }),
+}));
+
+const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const MAKER_PUB = bytesToHex(secp256k1.getPublicKey(hexToBytes('07'.repeat(32)), true));
+const HASH = 'ab'.repeat(32);
+/** A maker that answers a create request the way the real one does: a lockup for exactly the keys it was sent. */
+function fakeMaker(over: Record<string, unknown> = {}) {
+  return jest.fn(async (url: string, init: any) => {
+    const body = JSON.parse(init.body);
+    const reverse = url.endsWith('/swap/reverse');
+    const paymentHash = reverse ? body.preimageHash : String(body.invoice).replace(/^lntbs1/, '');
+    const tree = makerSwapTree({
+      kind: reverse ? 'reverse' : 'submarine', makerPublicKey: MAKER_PUB, ourPublicKey: reverse ? body.claimPublicKey : body.refundPublicKey,
+      paymentHash, timeoutBlockHeight: 250_000, network: TEST_NETWORK,
+    });
+    const answer = reverse
+      ? { id: 'rev-123', invoice: `lntbs1${paymentHash}`, lockupAddress: tree.address, refundPublicKey: MAKER_PUB, onchainAmount: 99_500, timeoutBlockHeight: 250_000, status: 'swap.created', swapAuth: 'auth-1' }
+      : { id: 'sub-456', address: tree.address, claimPublicKey: MAKER_PUB, expectedAmount: 101_200, timeoutBlockHeight: 250_000, swapAuth: 'auth-2' };
+    return { ok: true, text: async () => JSON.stringify({ ...answer, ...over }) };
+  });
+}
 
 describe('makerV2 service', () => {
   beforeEach(async () => {
@@ -30,51 +58,53 @@ describe('makerV2 service', () => {
     expect(() => normalizeMakerV2Url('http://maker.signet.kaleidoswap.com')).toThrow(/HTTPS/);
   });
 
-  it('creates and persists a reverse swap against /v2/swap/reverse', async () => {
-    const mockFetch = jest.fn().mockResolvedValue({
-      ok: true,
-      text: async () => JSON.stringify({
-        id: 'rev-123',
-        invoice: 'lntbs100u1test',
-        lockupAddress: 'tb1p_lockup',
-        onchainAmount: 99500,
-        timeoutBlockHeight: 250000,
-        status: 'swap.created',
-      }),
-    });
-
+  it('creates and persists a reverse swap, with what a later claim needs', async () => {
+    const maker = fakeMaker();
     const quote = await createMakerV2ReverseSwap(
-      { makerUrl: 'https://maker.signet.kaleidoswap.com', to: 'USDT-RGB', invoiceAmount: 100000, pairHash: 'abc' },
-      mockFetch as any,
+      { makerUrl: 'https://maker.signet.kaleidoswap.com', to: 'BTC', invoiceAmount: 100000, pairHash: 'abc', mnemonic: MNEMONIC, network: 'mutinynet' },
+      maker as any,
     );
-
-    expect(quote.id).toBe('rev-123');
-    expect(quote.invoice).toBe('lntbs100u1test');
-    expect(quote.lockupAddress).toBe('tb1p_lockup');
+    expect(quote).toMatchObject({ id: 'rev-123', makerPublicKey: MAKER_PUB, network: 'mutinynet', swapAuth: 'auth-1', keyIndex: 1 });
+    expect(quote.preimageNonce).toMatch(/^[0-9a-f]{32}$/);
+    expect(quote.invoice).toBe(`lntbs1${quote.preimageHash}`);
     const saved = await loadMakerV2Swaps();
     expect(saved).toHaveLength(1);
-    expect(saved[0].id).toBe('rev-123');
+    expect(saved[0]).toEqual(quote);
   });
 
-  it('creates and persists a submarine swap against /v2/swap/submarine', async () => {
-    const mockFetch = jest.fn().mockResolvedValue({
-      ok: true,
-      text: async () => JSON.stringify({
-        id: 'sub-456',
-        address: 'tb1p_sub_lockup',
-        expectedAmount: 101200,
-        timeoutBlockHeight: 250100,
-      }),
-    });
+  it('never repeats a preimage, even when the key counter starts again', async () => {
+    const first = await createMakerV2ReverseSwap({ makerUrl: 'https://maker.signet.kaleidoswap.com', to: 'BTC', invoiceAmount: 100000, mnemonic: MNEMONIC }, fakeMaker() as any);
+    await AsyncStorage.clear(); // a reinstall: the counter is back at 1
+    const second = await createMakerV2ReverseSwap({ makerUrl: 'https://maker.signet.kaleidoswap.com', to: 'BTC', invoiceAmount: 100000, mnemonic: MNEMONIC }, fakeMaker() as any);
+    expect(second.keyIndex).toBe(first.keyIndex);
+    expect(second.preimageHash).not.toBe(first.preimageHash);
+  });
 
+  it('refuses a lockup address or an invoice that is not this swap\'s own, before anything is saved', async () => {
+    const other = makerSwapTree({ kind: 'reverse', makerPublicKey: MAKER_PUB, ourPublicKey: MAKER_PUB, paymentHash: HASH, timeoutBlockHeight: 250_000, network: TEST_NETWORK }).address;
+    await expect(createMakerV2ReverseSwap({ makerUrl: 'https://maker.signet.kaleidoswap.com', to: 'BTC', invoiceAmount: 100000, mnemonic: MNEMONIC }, fakeMaker({ lockupAddress: other }) as any))
+      .rejects.toThrow('does not match this swap');
+    await expect(createMakerV2ReverseSwap({ makerUrl: 'https://maker.signet.kaleidoswap.com', to: 'BTC', invoiceAmount: 100000, mnemonic: MNEMONIC }, fakeMaker({ invoice: `lntbs1${HASH}` }) as any))
+      .rejects.toThrow('another payment hash');
+    await expect(createMakerV2SubmarineSwap({ makerUrl: 'https://maker.signet.kaleidoswap.com', from: 'BTC', to: 'BTC', invoice: `lntbs1${HASH}`, mnemonic: MNEMONIC }, fakeMaker({ address: other }) as any))
+      .rejects.toThrow('does not match this swap');
+    expect(await loadMakerV2Swaps()).toHaveLength(0);
+  });
+
+  it('refuses to start a swap without the wallet\'s seed: its keys could never be rebuilt', async () => {
+    const maker = fakeMaker();
+    await expect(createMakerV2ReverseSwap({ makerUrl: 'https://maker.signet.kaleidoswap.com', to: 'BTC', invoiceAmount: 100000 }, maker as any)).rejects.toThrow('Unlock your wallet');
+    await expect(createMakerV2SubmarineSwap({ makerUrl: 'https://maker.signet.kaleidoswap.com', from: 'BTC', to: 'BTC', invoice: `lntbs1${HASH}`, mnemonic: null }, maker as any)).rejects.toThrow('Unlock your wallet');
+    expect(maker).not.toHaveBeenCalled();
+  });
+
+  it('creates and persists a submarine swap, with what a later refund needs', async () => {
     const quote = await createMakerV2SubmarineSwap(
-      { makerUrl: 'https://maker.signet.kaleidoswap.com', from: 'BTC', to: 'BTC', invoice: 'lntbs100u1sub' },
-      mockFetch as any,
+      { makerUrl: 'https://maker.signet.kaleidoswap.com', from: 'BTC', to: 'BTC', invoice: `lntbs1${HASH}`, mnemonic: MNEMONIC },
+      fakeMaker() as any,
     );
-
-    expect(quote.id).toBe('sub-456');
-    expect(quote.address).toBe('tb1p_sub_lockup');
-    expect(quote.expectedAmount).toBe(101200);
+    expect(quote).toMatchObject({ id: 'sub-456', expectedAmount: 101200, makerPublicKey: MAKER_PUB, network: 'mutinynet', swapAuth: 'auth-2' });
+    expect(quote.address).toMatch(/^tb1p/);
   });
 
   it('keeps the maker rejection detail when a submarine invoice is refused', async () => {
@@ -87,7 +117,7 @@ describe('makerV2 service', () => {
       }),
     });
     await expect(createMakerV2SubmarineSwap(
-      { makerUrl: 'https://maker.signet.kaleidoswap.com', from: 'BTC', to: 'BTC', invoice: 'lnbcrt775u1test' },
+      { makerUrl: 'https://maker.signet.kaleidoswap.com', from: 'BTC', to: 'BTC', invoice: `lntbs1${HASH}`, mnemonic: MNEMONIC },
       mockFetch as any,
     )).rejects.toThrow(/invoice_no_route: no route to the invoice's payee/);
   });
@@ -143,21 +173,10 @@ describe('makerV2 service', () => {
   });
 
   it('recovers verified reverse preimage from seed and auto-resumes pending swaps', async () => {
-    const testMnemonic = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
-    const createFetch = jest.fn().mockResolvedValue({
-      ok: true,
-      text: async () => JSON.stringify({
-        id: 'rev-seed-1',
-        invoice: 'lntbs100u1seed',
-        lockupAddress: 'tb1p_seed',
-        onchainAmount: 99000,
-        timeoutBlockHeight: 250500,
-        status: 'swap.created',
-      }),
-    });
+    const testMnemonic = MNEMONIC;
     const quote = await createMakerV2ReverseSwap(
       { makerUrl: 'https://maker.signet.kaleidoswap.com', to: 'BTC', invoiceAmount: 100000, mnemonic: testMnemonic },
-      createFetch as any,
+      fakeMaker() as any,
     );
     const preimage = recoverReversePreimage(testMnemonic, quote);
     expect(preimage).toMatch(/^[0-9a-f]{64}$/);

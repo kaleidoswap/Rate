@@ -65,6 +65,16 @@ describe('routes as asset selector entries', () => {
     reverse: { BTC: { BTC: pair, 'USDT-RGB': pair } }, chain: {},
   }, null);
 
+  test('bitcoin swaps can be done here; swaps of an RGB asset are listed with the reason they cannot', () => {
+    const action = (id: string) => c.routes.find(r => r.id === id)!;
+    expect(action('submarine:BTC:BTC').action).toBe('submarine-v2');
+    expect(action('reverse:BTC:BTC').action).toBe('reverse-v2');
+    for (const id of ['submarine:USDT-RGB:BTC', 'reverse:BTC:USDT-RGB']) {
+      expect(action(id).action).toBeUndefined();
+      expect(action(id).reason).toBe('Swaps of RGB assets cannot be completed in this version of the app yet.');
+    }
+  });
+
   test('every source appears once, as an asset on a network', () => {
     expect(makerRouteSources(c.routes)).toEqual([
       { key: 'Bitcoin · on-chain', ticker: 'BTC', name: 'Bitcoin', network: 'On-chain' },

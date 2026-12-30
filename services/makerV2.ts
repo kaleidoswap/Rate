@@ -11,6 +11,8 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
+import { decode as decodeBolt11Raw } from 'light-bolt11-decoder';
+import { btcNetworkOf, makerSwapTree } from './makerV2Settle';
 import type { Network } from './kaleidoPay';
 
 const NEXT_ORIGIN_ALIAS = 'https://maker-next.mutinynet.kaleidoswap.com';
@@ -86,6 +88,17 @@ export interface MakerV2SubmarineQuote {
   txid?: string;
   swapTree?: unknown;
   redeemScript?: string;
+  /** The maker's key in the lockup (it claims), for rebuilding the swap's script. */
+  makerPublicKey?: string;
+  network?: Network;
+  /** The maker's token for a cooperative refund of this swap. */
+  swapAuth?: string;
+  /** The refund this wallet signed, kept before it is broadcast so it can be sent again. */
+  refundTxid?: string;
+  refundHex?: string;
+  settleError?: string;
+  /** When the refund was seen confirmed: nothing is left to do for this swap. */
+  settledAt?: number;
 }
 
 export interface MakerV2ReverseQuote {
@@ -107,6 +120,18 @@ export interface MakerV2ReverseQuote {
   txid?: string;
   swapTree?: unknown;
   redeemScript?: string;
+  /** The maker's key in the lockup (it refunds), for rebuilding the swap's script. */
+  makerPublicKey?: string;
+  network?: Network;
+  swapAuth?: string;
+  /** Random part of this swap's preimage derivation, so a reinstall can never repeat a preimage. */
+  preimageNonce?: string;
+  /** The claim this wallet signed, kept before it is broadcast so it can be sent again. */
+  claimTxid?: string;
+  claimHex?: string;
+  settleError?: string;
+  /** When the claim was seen confirmed: nothing is left to do for this swap. */
+  settledAt?: number;
 }
 
 export type MakerV2SwapRecord = MakerV2SubmarineQuote | MakerV2ReverseQuote;
@@ -148,19 +173,48 @@ export function deriveSwapPublicKey(mnemonic: string, index: number): string {
   return bytesToHex(secp256k1.getPublicKey(child.privateKey, true));
 }
 
-/** Deterministic 32-byte reverse preimage + SHA-256 hash so claims remain recoverable from seed + index. */
-export function deriveReversePreimage(mnemonic: string, index: number): { preimageHex: string; hashHex: string } {
+/** The private key behind `deriveSwapPublicKey`, for signing this swap's claim or refund. */
+export function deriveSwapPrivateKey(mnemonic: string, index: number): string {
+  const child = HDKey.fromMasterSeed(mnemonicToSeedSync(mnemonic)).derive(`m/9145'/1'/0'/0/${index}`);
+  if (!child.privateKey) throw new Error('Could not derive swap key.');
+  return bytesToHex(child.privateKey);
+}
+
+/**
+ * Deterministic 32-byte reverse preimage + SHA-256 hash, so a claim can be rebuilt from the seed
+ * and the swap's record. The nonce is random per swap: the key counter restarts on a reinstall,
+ * and a preimage must never be used for two invoices.
+ */
+export function deriveReversePreimage(mnemonic: string, index: number, nonce?: string): { preimageHex: string; hashHex: string } {
   const seed = mnemonicToSeedSync(mnemonic);
-  const preimage = hmac(sha256, seed, utf8ToBytes(`kaleidoswap-maker-v2-preimage:${index}`));
+  const preimage = hmac(sha256, seed, utf8ToBytes(`kaleidoswap-maker-v2-preimage:${index}${nonce ? `:${nonce}` : ''}`));
   return {
     preimageHex: bytesToHex(preimage),
     hashHex: bytesToHex(sha256(preimage)),
   };
 }
 
-/** Fallback ephemeral key/preimage when testing without a mnemonic in memory (e.g. read-only / demo). */
-function ephemeralSwapKey(): string {
-  return bytesToHex(secp256k1.getPublicKey(randomBytes(32), true));
+/** A swap's keys come from the wallet's seed, or the swap could never be claimed or refunded. */
+function requireMnemonic(mnemonic: string | null | undefined): string {
+  if (!mnemonic?.trim()) throw new Error('Unlock your wallet to start a swap.');
+  return mnemonic;
+}
+
+/** Which Bitcoin network an address of a lockup is on, for records saved before the network was. */
+export function networkOfAddress(address: string): Network | undefined {
+  if (address.startsWith('bc1')) return 'mainnet';
+  if (address.startsWith('bcrt1')) return 'regtest';
+  return address.startsWith('tb1') ? 'mutinynet' : undefined;
+}
+
+/**
+ * The maker's lockup address must be the one this swap's own keys, hash and timeout produce.
+ * Anything else is an output this wallet could not spend: refuse before any money moves.
+ */
+function assertLockupAddress(tree: Parameters<typeof makerSwapTree>[0], address: string): void {
+  if (makerSwapTree(tree).address !== address) {
+    throw new Error('The maker returned a lockup address that does not match this swap. Nothing was paid.');
+  }
 }
 
 async function nextKeyIndex(): Promise<number> {
@@ -207,12 +261,14 @@ export async function createMakerV2SubmarineSwap(
     invoice: string;
     pairHash?: string;
     mnemonic?: string | null;
+    network?: Network;
   },
   fetcher: typeof fetch = fetch,
 ): Promise<MakerV2SubmarineQuote> {
   const makerV2Url = normalizeMakerV2Url(params.makerUrl);
+  const mnemonic = requireMnemonic(params.mnemonic);
   const keyIndex = await nextKeyIndex();
-  const refundPublicKey = params.mnemonic ? deriveSwapPublicKey(params.mnemonic, keyIndex) : ephemeralSwapKey();
+  const refundPublicKey = deriveSwapPublicKey(mnemonic, keyIndex);
 
   const created = await makerPost<Record<string, any>>(
     makerV2Url,
@@ -232,6 +288,14 @@ export async function createMakerV2SubmarineSwap(
   if (!id || !address) {
     throw new Error('The maker response did not include a swap id or lockup address.');
   }
+  const network = params.network ?? networkOfAddress(address);
+  const makerPublicKey = typeof created.claimPublicKey === 'string' ? created.claimPublicKey : undefined;
+  // A bitcoin lockup is checked against the swap's own script. (An RGB lockup carries more than this script.)
+  if (params.from === 'BTC') {
+    const paymentHash = String((decodeBolt11Raw(params.invoice.trim()) as any).sections?.find((x: any) => x.name === 'payment_hash')?.value ?? '');
+    if (!makerPublicKey || !network || !/^[0-9a-f]{64}$/i.test(paymentHash)) throw new Error('The maker response is missing what is needed to check the lockup address. Nothing was paid.');
+    assertLockupAddress({ kind: 'submarine', makerPublicKey, ourPublicKey: refundPublicKey, paymentHash, timeoutBlockHeight: Number(created.timeoutBlockHeight ?? 0), network: btcNetworkOf(network) }, address);
+  }
 
   const record: MakerV2SubmarineQuote = {
     id,
@@ -249,6 +313,9 @@ export async function createMakerV2SubmarineSwap(
     createdAt: Date.now(),
     ...(created.swapTree ? { swapTree: created.swapTree } : {}),
     ...(typeof created.redeemScript === 'string' ? { redeemScript: created.redeemScript } : {}),
+    ...(makerPublicKey ? { makerPublicKey } : {}),
+    ...(network ? { network } : {}),
+    ...(typeof created.swapAuth === 'string' ? { swapAuth: created.swapAuth } : {}),
   };
   await saveMakerV2Swap(record);
   return record;
@@ -262,6 +329,7 @@ export async function createMakerV2ReverseSwap(
     invoiceAmount: number;
     pairHash?: string;
     mnemonic?: string | null;
+    network?: Network;
   },
   fetcher: typeof fetch = fetch,
 ): Promise<MakerV2ReverseQuote> {
@@ -269,14 +337,11 @@ export async function createMakerV2ReverseSwap(
   if (!Number.isSafeInteger(params.invoiceAmount) || params.invoiceAmount <= 0) {
     throw new Error('Enter a valid whole-satoshi amount.');
   }
+  const mnemonic = requireMnemonic(params.mnemonic);
   const keyIndex = await nextKeyIndex();
-  const claimPublicKey = params.mnemonic ? deriveSwapPublicKey(params.mnemonic, keyIndex) : ephemeralSwapKey();
-  const preimage = params.mnemonic
-    ? deriveReversePreimage(params.mnemonic, keyIndex)
-    : (() => {
-        const raw = randomBytes(32);
-        return { preimageHex: bytesToHex(raw), hashHex: bytesToHex(sha256(raw)) };
-      })();
+  const claimPublicKey = deriveSwapPublicKey(mnemonic, keyIndex);
+  const preimageNonce = bytesToHex(randomBytes(16));
+  const preimage = deriveReversePreimage(mnemonic, keyIndex, preimageNonce);
 
   const created = await makerPost<Record<string, any>>(
     makerV2Url,
@@ -298,6 +363,15 @@ export async function createMakerV2ReverseSwap(
   if (!id || !invoice || !lockupAddress) {
     throw new Error('The maker response did not include a swap id, invoice, or lockup address.');
   }
+  const network = params.network ?? networkOfAddress(lockupAddress);
+  const makerPublicKey = typeof created.refundPublicKey === 'string' ? created.refundPublicKey : undefined;
+  // The invoice must be locked to this wallet's preimage, and a bitcoin lockup to this swap's own script.
+  const invoiceHash = String((decodeBolt11Raw(invoice) as any).sections?.find((x: any) => x.name === 'payment_hash')?.value ?? '');
+  if (invoiceHash.toLowerCase() !== preimage.hashHex) throw new Error('The maker returned an invoice for another payment hash. Nothing was paid.');
+  if (params.to === 'BTC') {
+    if (!makerPublicKey || !network) throw new Error('The maker response is missing what is needed to check the lockup address. Nothing was paid.');
+    assertLockupAddress({ kind: 'reverse', makerPublicKey, ourPublicKey: claimPublicKey, paymentHash: preimage.hashHex, timeoutBlockHeight: Number(created.timeoutBlockHeight ?? 0), network: btcNetworkOf(network) }, lockupAddress);
+  }
 
   const record: MakerV2ReverseQuote = {
     id,
@@ -317,6 +391,10 @@ export async function createMakerV2ReverseSwap(
     createdAt: Date.now(),
     ...(created.swapTree ? { swapTree: created.swapTree } : {}),
     ...(typeof created.redeemScript === 'string' ? { redeemScript: created.redeemScript } : {}),
+    ...(makerPublicKey ? { makerPublicKey } : {}),
+    ...(network ? { network } : {}),
+    ...(typeof created.swapAuth === 'string' ? { swapAuth: created.swapAuth } : {}),
+    preimageNonce,
   };
   await saveMakerV2Swap(record);
   return record;
@@ -469,7 +547,14 @@ export async function requestCooperativeSubmarineRefund(
   };
 }
 
-const ESPLORA_BY_NETWORK: Record<Network, string> = {
+/** Change a saved swap. Fields set to undefined are removed. */
+export async function patchMakerV2Swap(id: string, patch: Partial<MakerV2SubmarineQuote> & Partial<MakerV2ReverseQuote>): Promise<void> {
+  const current = await loadMakerV2Swaps();
+  const next = current.map(item => (item.id === id ? ({ ...item, ...patch } as MakerV2SwapRecord) : item));
+  await AsyncStorage.setItem(SWAPS_STORAGE_KEY, JSON.stringify(next));
+}
+
+export const ESPLORA_BY_NETWORK: Record<Network, string> = {
   mainnet: 'https://blockstream.info/api',
   mutinynet: 'https://mutinynet.com/api',
   signet: 'https://mempool.space/signet/api',
@@ -521,7 +606,7 @@ export async function fetchSubmarineRefundInfo(
  * Throws if the derived preimage does not hash to the swap's committed `preimageHash`.
  */
 export function recoverReversePreimage(mnemonic: string, record: MakerV2ReverseQuote): string {
-  const { preimageHex, hashHex } = deriveReversePreimage(mnemonic, record.keyIndex);
+  const { preimageHex, hashHex } = deriveReversePreimage(mnemonic, record.keyIndex, record.preimageNonce);
   if (hashHex !== record.preimageHash) {
     throw new Error('Derived preimage does not match this swap’s payment hash.');
   }
