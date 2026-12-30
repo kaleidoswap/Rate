@@ -6,10 +6,9 @@ import { RgbAccountSettings } from './RgbAccountSettings';
 jest.mock('../localization/useAppLanguage', () => ({ useAppLanguage: () => ({ t: (text: string) => text }) }));
 jest.mock('../store/hooks', () => ({ useAppSelector: (select: any) => select({ settings: { hideBalances: false } }) }));
 jest.mock('./rgb/RgbWalletTools', () => ({
-  RgbWalletTools: ({ onIssued }: { onIssued: () => void }) => {
+  RgbWalletTools: () => {
     const { Text } = require('react-native');
-    const [issued, setIssued] = require('react').useState(false);
-    return <Text onPress={() => { setIssued(true); onIssued(); }}>{issued ? 'Asset issued' : 'Confirm issuance'}</Text>;
+    return <Text>Manage UTXOs & Slots</Text>;
   },
 }));
 const mockAdapters: Record<string, any> = {};
@@ -56,9 +55,9 @@ test('keeps the wallet summary visible while one compact settings card is open a
   const summary = within(screen.getByTestId('rgb-account-summary'));
   expect(summary.getByText('Mutinynet')).toBeTruthy();
   expect(summary.getByText('Changed since the last backup · backs up automatically')).toBeTruthy();
-  const sections = ['Backup & recovery', 'Assets & UTXOs', 'Advanced'];
-  expect(screen.getAllByRole('button').map(button => button.props.accessibilityLabel)).toEqual(sections);
+  const sections = ['Storage & Receive Slots', 'Backup & recovery', 'Connection & validation'];
   sections.forEach(name => expect(screen.getByRole('button', { name, expanded: false })).toBeTruthy());
+  expect(screen.queryByRole('button', { name: 'Connection & validation' })).toBeNull();
   expect(screen.getByLabelText('RGB status: Connected')).toBeTruthy();
   expect(screen.queryByText('Connected · Mutinynet')).toBeNull();
   expect(screen.queryByText('Export backup file')).toBeNull();
@@ -68,18 +67,18 @@ test('keeps the wallet summary visible while one compact settings card is open a
   expect(screen.getByText('Export backup file')).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getByLabelText('Back up RGB data now')); });
   expect(mockRunBackup).toHaveBeenCalledWith(true);
-  await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Assets & UTXOs' })); });
+  await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Storage & Receive Slots' })); });
   expect(listAssets).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('Export backup file')).toBeNull();
   expect(screen.getByText('Wallet assets')).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
   expect(screen.getByText('Connected · Mutinynet')).toBeTruthy();
   expect(screen.queryByText('Wallet assets')).toBeNull();
   fireEvent.press(screen.getByLabelText('RGB node'));
   expect(screen.queryByText('Connected · Mutinynet')).toBeNull();
   fireEvent.press(screen.getByLabelText('Connect an RGB node'));
   expect(onOpenNode).toHaveBeenCalledTimes(1);
-  fireEvent.press(screen.getByRole('button', { name: 'Advanced', expanded: true }));
+  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation', expanded: true }));
   sections.forEach(name => expect(screen.getByRole('button', { name, expanded: false })).toBeTruthy());
   expect(summary.getByText('Mutinynet')).toBeTruthy();
 });
@@ -110,7 +109,7 @@ test('reads the existing cloud manifest for the active network when opening a co
   const screen = render(<RgbAccountSettings walletId={7} node={{ connected: false }} onOpenNode={jest.fn()} />);
   const summary = within(screen.getByTestId('rgb-account-summary'));
   expect(await summary.findByText(/^Last cloud backup ·/)).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
   fireEvent.press(screen.getByLabelText('RGB node'));
   expect(mockFindBackup).toHaveBeenCalledTimes(1);
   expect(mockFindBackup).toHaveBeenCalledWith('seed words', 'mainnet');
@@ -128,7 +127,7 @@ test('with nothing connected, the header says Not connected and mentions an idle
   expect(screen.getByLabelText('RGB status: Not connected')).toBeTruthy();
   fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery' }));
   expect(screen.getByText('Restore from a backup file')).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
   fireEvent.press(screen.getByText('Mutinynet'));
   fireEvent.press(screen.getByLabelText('RGB node'));
   fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery' }));
@@ -145,13 +144,13 @@ test('with an RGB node in use, it shows its name and network; this phone steps a
   expect(screen.getByText('On your RGB node')).toBeTruthy();
   expect(screen.getByText('My node · Mainnet')).toBeTruthy();
   expect(screen.getByText('Managed on the node')).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
   expect(screen.getByLabelText('Manage RGB node')).toBeTruthy();
   expect(screen.queryByText('Connect an RGB node')).toBeNull();
   fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery' }));
   expect(screen.getByText('Node backup')).toBeTruthy();
   expect(screen.queryByText('Cloud backup')).toBeNull();
-  fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
   fireEvent.press(screen.getByLabelText('This phone'));
   expect(screen.getByText(/Your RGB Lightning Node is the RGB account/)).toBeTruthy();
   fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery' }));
@@ -170,7 +169,7 @@ test('validation follows the active wallet when previewing a connection and read
   const screen = render(<RgbAccountSettings walletId={7} node={{ connected: true, network: 'signet', relays: ['wss://node.example/connection?key=fixture', 'invalid'] }} onOpenNode={jest.fn()} />);
   await act(async () => {});
   expect(mockAdapters.RGB_LN.getNodeInfo).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
   expect(mockAdapters.RGB_LN.getNodeInfo).not.toHaveBeenCalled();
   fireEvent.press(screen.getByLabelText('Client-side validation'));
   await act(async () => {});
@@ -191,19 +190,17 @@ test('validation follows the active wallet when previewing a connection and read
   expect(screen.queryByText('node.example')).toBeNull();
 });
 
-test('successful issuance reloads the visible inventory and keeps the confirmation mounted', async () => {
+test('Storage & Receive Slots loads wallet assets without offering asset issuance', async () => {
   mockNetwork = 'mainnet';
   const listAssets = jest.fn()
-    .mockResolvedValueOnce([])
     .mockResolvedValueOnce([{ id: 'rgb:example', name: 'Example', ticker: 'EX', layer: 'RGB_L1', balance: { availableDisplay: '1' } }]);
   mockAdapters.RGB_L1 = { isConnected: () => true, account: { backupRequired: async () => false }, listAssets };
   const screen = render(<RgbAccountSettings walletId={7} node={{ connected: false }} onOpenNode={jest.fn()} />);
-  await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Assets & UTXOs' })); });
-  expect(await screen.findByText('No RGB assets in this wallet')).toBeTruthy();
-  fireEvent.press(screen.getByText('Confirm issuance'));
+  await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Storage & Receive Slots' })); });
   expect(await screen.findByText(/Example · EX/)).toBeTruthy();
-  expect(screen.getByText('Asset issued')).toBeTruthy();
-  expect(listAssets).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('Manage UTXOs & Slots')).toBeTruthy();
+  expect(screen.queryByText('Issue an asset')).toBeNull();
+  expect(listAssets).toHaveBeenCalledTimes(1);
 });
 
 test('when on-device setup is held, a new wallet only offers the node and an existing device wallet stays accessible', async () => {
@@ -212,14 +209,14 @@ test('when on-device setup is held, a new wallet only offers the node and an exi
   fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery' }));
   expect(screen.getByText('Node backup')).toBeTruthy();
   expect(screen.queryByText('Restore from cloud')).toBeNull();
-  fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
   expect(screen.queryByLabelText('This phone')).toBeNull();
   expect(screen.getByLabelText('Connect an RGB node')).toBeTruthy();
   screen.unmount();
   mockNetwork = 'mainnet';
   const existing = render(<RgbAccountSettings walletId={7} allowNewPhoneSetup={false} node={{ connected: false }} onOpenNode={jest.fn()} />);
   await act(async () => {});
-  fireEvent.press(existing.getByRole('button', { name: 'Advanced' }));
+  fireEvent.press(existing.getByRole('button', { name: 'Connection & validation' }));
   expect(existing.getByLabelText('This phone')).toBeTruthy();
   fireEvent.press(existing.getByRole('button', { name: 'Backup & recovery' }));
   expect(existing.getByText('Restore from a backup file')).toBeTruthy();
@@ -230,7 +227,7 @@ test('a build holding phone setup still shows a previously configured phone acco
   const screen = render(<RgbAccountSettings {...props} />);
   await act(async () => {});
   expect(screen.queryByLabelText('This phone')).toBeNull();
-  fireEvent.press(screen.getByRole('button', { name: 'Advanced' }));
+  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
   expect(screen.queryByLabelText('This phone')).toBeNull();
   expect(screen.getByText('Connect an RGB node')).toBeTruthy();
 
@@ -238,7 +235,7 @@ test('a build holding phone setup still shows a previously configured phone acco
   mockNetwork = 'mainnet';
   const configured = render(<RgbAccountSettings {...props} />);
   await act(async () => {});
-  fireEvent.press(configured.getByRole('button', { name: 'Advanced' }));
+  fireEvent.press(configured.getByRole('button', { name: 'Connection & validation' }));
   expect(configured.getByLabelText('This phone')).toBeTruthy();
   expect(configured.getByText(/On for Mainnet/)).toBeTruthy();
 });

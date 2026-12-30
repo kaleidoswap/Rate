@@ -55,18 +55,7 @@ export default function AssetsScreen({ navigation, route }: Props) {
   const { format: formatDisplayAmount, cycle: cycleDenomination } = useDisplayAmount();
   const policy = usePolicy();
   const isLite = policy.level === 'lite';
-  // Issuing RGB assets is an Advanced surface, offered only where the RGB account can issue.
-  const canIssue = policy.showExperimental && rgbWalletSupport(rgbAccountAdapter()).issue.length > 0;
-  const rgbSheets = useRgbWalletSheets({
-    onViewAsset: (a) => navigation.navigate('AssetDetail', {
-      asset: { asset_id: a.assetId, ticker: a.ticker, name: a.name, precision: a.precision, issued_supply: a.supply, isRGB: true, protocol: 'RGB', balance: { settled: a.supply, future: a.supply, spendable: a.supply } },
-    }),
-  });
-  // "Issue asset" elsewhere in the app opens this screen with the issue form up.
-  useEffect(() => {
-    if (route?.params?.issue && canIssue) rgbSheets.openIssue();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route?.params?.issue]);
+  const rgbSheets = useRgbWalletSheets();
   const [refreshing, setRefreshing] = useState(false);
   const [refreshResult, setRefreshResult] = useState<BalanceRefreshResult>();
   const refreshRequest = useRef<Promise<BalanceRefreshResult> | undefined>(undefined);
@@ -139,12 +128,6 @@ export default function AssetsScreen({ navigation, route }: Props) {
         rightAction={(
           <View style={styles.headerActions}>
             <AssetListSettingsButton onPress={assetList.openSettings} filtered={assetList.filtered} />
-            {canIssue && (
-              <TouchableOpacity style={styles.addButton} onPress={rgbSheets.openIssue}
-                accessibilityRole="button" accessibilityLabel="Issue a new asset">
-                <Ionicons name="add" size={22} color={theme.colors.text.primary} />
-              </TouchableOpacity>
-            )}
           </View>
         )}
       />

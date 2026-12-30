@@ -180,14 +180,12 @@ test('every row can be hidden and the empty state still opens settings', () => {
   expect(screen.getByLabelText('Show asset Bitcoin, Bitcoin, Spark').props.value).toBe(false);
 });
 
-test('one add button in Advanced; pull to refresh waits for the actual result', async () => {
+test('issuance button is removed; pull to refresh waits for the actual result', async () => {
   let finish!: (result: BalanceRefreshResult) => void;
   const refresh = jest.fn(() => new Promise<BalanceRefreshResult>(resolve => { finish = resolve; }));
   const off = registerBalanceRefresh('3:1', refresh);
   const screen = render(<AssetsScreen navigation={navigation()} />);
-  expect(screen.getAllByLabelText('Issue a new asset')).toHaveLength(1);
-  fireEvent.press(screen.getByLabelText('Issue a new asset'));
-  expect(mockOpenIssue).toHaveBeenCalled();
+  expect(screen.queryByLabelText('Issue a new asset')).toBeNull();
   const control = () => screen.UNSAFE_getAllByType(require('react-native').ScrollView)[0].props.refreshControl.props;
   act(() => { void control().onRefresh(); });
   expect(refresh).toHaveBeenCalledTimes(1);

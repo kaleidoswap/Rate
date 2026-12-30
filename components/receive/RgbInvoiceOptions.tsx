@@ -44,7 +44,7 @@ export function RgbInvoiceOptions({ support, options, onChange, requestExpirySec
     support.expiry && (expiryPresets.find(preset => preset.seconds === expiry)?.label ?? `${expiry} sec`),
     support.minConfirmations && (options.minConfirmations === 1 ? '1 confirmation' : `${options.minConfirmations} confirmations`),
   ].filter(Boolean);
-  const counts = expanded && utxos?.list ? utxoCounts(utxos.list) : null;
+  const counts = utxos?.list ? utxoCounts(utxos.list) : null;
   const selectKind = (kind: RgbInvoiceKind) => {
     if (kind === options.kind) return;
     onChange({ ...options, kind });
@@ -66,6 +66,19 @@ export function RgbInvoiceOptions({ support, options, onChange, requestExpirySec
           <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700' }}>Invoice options</Text>
           <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>{summary.join(' · ')}</Text>
         </View>
+        {counts && (
+          <View style={{
+            flexDirection: 'row', alignItems: 'center', gap: 5,
+            paddingHorizontal: t.spacing[2], paddingVertical: 3,
+            borderRadius: t.borderRadius.full,
+            backgroundColor: (counts.free > 0 ? t.colors.success[500] : t.colors.warning[500]) + '1F',
+          }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: counts.free > 0 ? t.colors.success[500] : t.colors.warning[500] }} />
+            <Text style={{ fontSize: 11, fontWeight: '700', color: counts.free > 0 ? t.colors.success[500] : t.colors.warning[500] }}>
+              {`${counts.free} slot${counts.free === 1 ? '' : 's'}`}
+            </Text>
+          </View>
+        )}
         <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={17} color={t.colors.text.secondary} />
       </TouchableOpacity>
       {expanded && <View style={{ gap: t.spacing[3], paddingHorizontal: t.spacing[4], paddingTop: t.spacing[2], paddingBottom: t.spacing[4] }}>
