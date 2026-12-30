@@ -30,6 +30,7 @@ export function RgbInvoiceOptions({ support, options, onChange, requestExpirySec
 }) {
   const t = useAppTheme();
   const [modalVisible, setModalVisible] = useState(false);
+  const [showTypeInfo, setShowTypeInfo] = useState(false);
   if (!support.invoiceKind && !support.expiry && !support.minConfirmations) return null;
 
   const caption = (text: string) => (
@@ -104,82 +105,99 @@ export function RgbInvoiceOptions({ support, options, onChange, requestExpirySec
         <ScrollView contentContainerStyle={{ gap: t.spacing[4], paddingBottom: t.spacing[4] }} showsVerticalScrollIndicator={false}>
           {support.invoiceKind && (
             <View style={{ gap: t.spacing[2.5] }}>
-              {caption('Invoice type')}
-              {([
-                {
-                  key: 'witness' as const,
-                  title: 'Standard',
-                  badge: 'Witness · No slot needed',
-                  detail: 'The sender funds the receiving output. Best when you have no free slots.',
-                },
-                {
-                  key: 'blinded' as const,
-                  title: 'Private',
-                  badge: 'Blinded · Higher privacy',
-                  detail: 'Hides your receiving UTXO from the sender. Requires 1 free receive slot.',
-                },
-              ]).map((opt) => {
-                const selected = options.kind === opt.key;
-                return (
-                  <TouchableOpacity
-                    key={opt.key}
-                    accessibilityRole="radio"
-                    accessibilityLabel={opt.title}
-                    accessibilityState={{ selected, checked: selected }}
-                    onPress={() => selectKind(opt.key)}
-                    activeOpacity={0.75}
-                    style={{
-                      padding: t.spacing[3],
-                      borderRadius: t.borderRadius.lg,
-                      backgroundColor: selected ? t.colors.primary[500] + '14' : t.colors.background.primary,
-                      borderWidth: 1,
-                      borderColor: selected ? t.colors.primary[500] : t.colors.border.light,
-                      gap: 4,
-                    }}
-                  >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[2] }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[2], flex: 1 }}>
-                        <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700' }}>
-                          {opt.title}
-                        </Text>
-                        <Text style={{ color: selected ? t.colors.primary[500] : t.colors.text.tertiary, fontSize: 11, fontWeight: '600' }}>
-                          {opt.badge}
-                        </Text>
-                      </View>
-                      <Ionicons
-                        name={selected ? 'radio-button-on' : 'radio-button-off'}
-                        size={18}
-                        color={selected ? t.colors.primary[500] : t.colors.text.tertiary}
-                      />
-                    </View>
-                    <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, lineHeight: 17 }}>
-                      {opt.detail}
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                {caption('Invoice type')}
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Compare Standard and Private invoices"
+                  accessibilityState={{ expanded: showTypeInfo }}
+                  onPress={() => setShowTypeInfo(v => !v)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                >
+                  <Ionicons name="information-circle-outline" size={16} color={showTypeInfo ? t.colors.primary[500] : t.colors.text.secondary} />
+                  <Text style={{ color: showTypeInfo ? t.colors.primary[500] : t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>
+                    Difference
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <SegmentedTabs<RgbInvoiceKind>
+                scrollable={false}
+                fill
+                options={[
+                  { key: 'witness', label: 'Standard' },
+                  { key: 'blinded', label: 'Private' },
+                ]}
+                value={options.kind}
+                onChange={selectKind}
+              />
+
+              {hint(options.kind === 'witness'
+                ? 'Witness invoice · No free slot needed. Sender funds the receiving output.'
+                : 'Blinded invoice · Hides your receiving UTXO for privacy. Uses a receive slot.')}
+
+              {showTypeInfo && (
+                <View style={{
+                  padding: t.spacing[3],
+                  borderRadius: t.borderRadius.lg,
+                  backgroundColor: t.colors.background.primary,
+                  borderWidth: 1,
+                  borderColor: t.colors.border.light,
+                  gap: t.spacing[2.5],
+                }}>
+                  <View style={{ gap: 2 }}>
+                    <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.xs, fontWeight: '700' }}>
+                      Standard (Witness)
                     </Text>
-                  </TouchableOpacity>
-                );
-              })}
+                    <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, lineHeight: 17 }}>
+                      Works immediately with zero slots. The sender creates the receiving Bitcoin output, so your BTC address is visible to them.
+                    </Text>
+                  </View>
+                  <View style={{ gap: 2 }}>
+                    <Text style={{ color: t.colors.primary[500], fontSize: t.typography.fontSize.xs, fontWeight: '700' }}>
+                      Private (Blinded)
+                    </Text>
+                    <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, lineHeight: 17 }}>
+                      Blinds your receiving UTXO so the sender cannot see which Bitcoin output holds your RGB assets. Uses a free slot (or reuses an existing one).
+                    </Text>
+                  </View>
+                </View>
+              )}
+
               {options.kind === 'blinded' && counts?.free === 0 && (
                 <View style={{ gap: t.spacing[2] }}>
                   <Callout
                     tone="warning"
-                    title="Free slot required for Private invoice"
+                    title="No free receive slot"
                     message={support.createUtxos
                       ? 'No free receive slot. Create some below, or switch to Standard.'
                       : 'No free receive slot. Switch to Standard, or create slots on your node.'}
                   />
-                  {support.createUtxos && onCreateUtxos && (
-                    <Button
-                      title="Create receive slots"
-                      variant="primary"
-                      size="sm"
-                      fullWidth
-                      onPress={() => {
-                        setModalVisible(false);
-                        onCreateUtxos();
-                      }}
-                      icon={<Ionicons name="add-circle-outline" size={16} color={t.colors.text.inverse} />}
-                    />
-                  )}
+                  <View style={{ flexDirection: 'row', gap: t.spacing[2] }}>
+                    {counts.colorable > 0 && (
+                      <Button
+                        title="Use existing slot"
+                        variant="secondary"
+                        size="sm"
+                        style={{ flex: 1 }}
+                        onPress={() => setModalVisible(false)}
+                      />
+                    )}
+                    {support.createUtxos && onCreateUtxos && (
+                      <Button
+                        title="Create receive slots"
+                        variant="primary"
+                        size="sm"
+                        style={{ flex: 1 }}
+                        onPress={() => {
+                          setModalVisible(false);
+                          onCreateUtxos();
+                        }}
+                        icon={<Ionicons name="add-circle-outline" size={16} color={t.colors.text.inverse} />}
+                      />
+                    )}
+                  </View>
                 </View>
               )}
             </View>

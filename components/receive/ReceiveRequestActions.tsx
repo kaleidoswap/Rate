@@ -157,37 +157,50 @@ export function ReceiveRequestActions({
           activeOpacity={0.7}
           onPress={() => setExpanded(v => !v)}
           hitSlop={{ top: 8, bottom: 8 }}
-          // Closed it is a caption under the code; it gets a frame only once opened.
+          // Closed it is a caption under the code; it gets a full-width frame once opened.
           style={expanded ? addressBox : { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: t.spacing[1.5], paddingVertical: t.spacing[1] }}
         >
-          <AddressGroups value={value} collapsed={!expanded} />
-          <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={14} color={t.colors.text.tertiary} />
+          <View style={expanded ? { flex: 1, minWidth: 0 } : undefined}>
+            <AddressGroups value={value} collapsed={!expanded} />
+          </View>
+          <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={t.colors.text.tertiary} />
         </TouchableOpacity>
       )}
 
       {details && buttons && !showValue && !!value && (
-        <PressableScale
-          scaleTo={0.98}
-          onPress={() => void copy()}
-          accessibilityRole="button"
-          accessibilityLabel={`Tap to copy ${label}`}
-          style={[addressBox, copied && { borderColor: t.colors.primary[500] }]}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            {copied ? (
-              <Text style={{ color: t.colors.primary[500], fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>
-                Copied to clipboard
-              </Text>
-            ) : (
-              <AddressChunks value={value} head={14} tail={10} />
-            )}
-          </View>
-          <Ionicons
-            name={copied ? 'checkmark' : 'copy-outline'}
-            size={15}
-            color={copied ? t.colors.primary[500] : t.colors.text.tertiary}
-          />
-        </PressableScale>
+        <View style={{ width: '100%' }}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`${expanded ? 'Hide' : 'Show'} full ${label}`}
+            accessibilityState={{ expanded }}
+            activeOpacity={0.75}
+            onPress={() => setExpanded(v => !v)}
+            style={addressBox}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              {expanded ? (
+                <Text
+                  selectable
+                  style={{
+                    color: t.colors.text.primary,
+                    fontSize: t.typography.fontSize.xs,
+                    fontFamily: t.typography.fontFamily.mono,
+                    lineHeight: 18,
+                  }}
+                >
+                  {value}
+                </Text>
+              ) : (
+                <AddressChunks value={value} head={14} tail={10} />
+              )}
+            </View>
+            <Ionicons
+              name={expanded ? 'chevron-up' : 'chevron-down'}
+              size={16}
+              color={t.colors.text.tertiary}
+            />
+          </TouchableOpacity>
+        </View>
       )}
 
       {buttons && <View style={{ flexDirection: fontScale > 1.3 ? 'column' : 'row', gap: t.spacing[2.5] }}>

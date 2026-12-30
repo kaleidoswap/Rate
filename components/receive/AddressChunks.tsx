@@ -50,26 +50,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 0.2,
   },
-  // A left-aligned block, itself centred: the rows share their column edges.
+  // Full-width wrapping flex container so 4-char groups fill the box horizontally.
   groupRows: {
-    alignSelf: 'center',
-    alignItems: 'flex-start',
-    gap: 2,
-  },
-  groupRow: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
-    gap: 8,
+    flexWrap: 'wrap',
+    columnGap: 8,
+    rowGap: 4,
   },
   closed: {
     fontSize: 12,
     lineHeight: 18,
     letterSpacing: 0.2,
   },
-  // Four monospace characters at 12px, so groups sit in columns.
+  // Four monospace characters at 12px.
   group: {
     fontSize: 12,
     lineHeight: 18,
-    width: 30,
   },
 });
 
@@ -78,8 +76,6 @@ export function addressOf(value: string): string {
   return value.replace(/^[a-z][a-z0-9+.-]*:/i, '').split('?')[0];
 }
 
-/** Groups per row when the address is open: rows line up as a block. */
-const GROUPS_PER_ROW = 4;
 /** Characters kept at each end when it is closed. */
 const EDGE_CHARS = 8;
 
@@ -101,21 +97,16 @@ export function AddressGroups({ value, collapsed = false }: { value: string; col
     );
   }
   const groups = address.match(/.{1,4}/g) ?? [];
-  const rows = Array.from({ length: Math.ceil(groups.length / GROUPS_PER_ROW) }, (_, r) => groups.slice(r * GROUPS_PER_ROW, (r + 1) * GROUPS_PER_ROW));
   return (
     <View accessible accessibilityLabel={address} style={styles.groupRows}>
-      {rows.map((row, r) => (
-        <View key={r} style={styles.groupRow}>
-          {row.map((group, i) => {
-            const edge = r * GROUPS_PER_ROW + i === 0 || r * GROUPS_PER_ROW + i === groups.length - 1;
-            return (
-              <Text key={i} style={[styles.group, { fontFamily: mono, color: edge ? theme.colors.text.primary : theme.colors.text.secondary }]}>
-                {group}
-              </Text>
-            );
-          })}
-        </View>
-      ))}
+      {groups.map((group, i) => {
+        const edge = i === 0 || i === groups.length - 1;
+        return (
+          <Text key={i} style={[styles.group, { fontFamily: mono, color: edge ? theme.colors.text.primary : theme.colors.text.secondary }]}>
+            {group}
+          </Text>
+        );
+      })}
     </View>
   );
 }
