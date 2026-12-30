@@ -21,6 +21,9 @@
 
 import { protocolManager, rgbAccountAdapter, rgbAccountIsOnDevice } from './protocols';
 import { loadCrossChainHistory, refreshCrossChainHistory } from './crosschainHistory';
+import { arkadeSwapHistory } from './kaleidoPay/arkadeIntents';
+import { arkadeReceiveOptions } from './kaleidoPay/connect';
+import { tellArkadeSwaps } from '../utils/activity-story';
 import {
   activityStatusOf,
   formatRecordAmount,
@@ -679,7 +682,12 @@ export function streamActivity(
       load: async () => {
         // Missing connection metadata must not hide otherwise readable history.
         const info = await adapter.getConnectionInfo?.().catch(() => null);
-        return protocolItems(proto, await adapter.listTransactions({ limit: 50 }), info?.network);
+        const items = protocolItems(proto, await adapter.listTransactions({ limit: 50 }), info?.network);
+        if (proto !== 'ARKADE') return items;
+        // Name the rows that were Lightning swaps. History stays readable when the swap records are not.
+        const options = arkadeReceiveOptions();
+        const swaps = options ? await arkadeSwapHistory(options).catch(() => []) : [];
+        return tellArkadeSwaps(items, swaps);
       },
     });
   }

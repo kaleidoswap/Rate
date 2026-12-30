@@ -16,7 +16,7 @@ import lightningPreviewCard from './arkadeLightningSolver.json';
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  acceptLightningSend, arkadeSwapState, isSwapClientId, lightningReceivePhase, ProviderRefusedError, quoteLightningSend,
+  acceptLightningSend, arkadeSwapState, arkadeSwapSummaries, isSwapClientId, lightningReceivePhase, ProviderRefusedError, quoteLightningSend,
   receiveLightningIntoArkade, resumeArkadeSwaps, sentNothing,
   type ArkadeSwapClientOptions, type ArkadeSwapState, type LightningSendTerms,
 } from './arkadeSwapClient';
@@ -668,6 +668,13 @@ async function swapClientOptions(
 ): Promise<ArkadeSwapClientOptions> {
   const card = await makerCard(makerCorridorRoot(opts.makerUrl), opts.fetchImpl);
   return { wallet: opts.wallet, network: registryNetwork(opts.arkNetwork, opts.network), ...(card ? { makerCard: card } : {}), fetchImpl: opts.fetchImpl };
+}
+
+/** The Lightning swaps behind this wallet's Arkade history, for naming its rows. */
+export async function arkadeSwapHistory(
+  opts: Pick<ArkadeLightningReceiveOptions, 'wallet' | 'network' | 'arkNetwork' | 'makerUrl' | 'fetchImpl'>,
+): Promise<Awaited<ReturnType<typeof arkadeSwapSummaries>>> {
+  return arkadeSwapSummaries(await swapClientOptions(opts));
 }
 
 const providerKey = (provider: IntentsProvider): string => provider.market.discovery_pubkey?.toLowerCase() ?? '';

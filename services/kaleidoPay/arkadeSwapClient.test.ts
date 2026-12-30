@@ -1,6 +1,6 @@
 jest.mock('../protocols/arkadeStorage', () => ({ arkadeSqlExecutorOf: jest.fn(() => undefined) }));
 import {
-  acceptLightningSend, arkadeSwapClient, arkadeSwapState, isSwapClientId, lightningReceivePhase, ProviderRefusedError, quoteLightningSend,
+  acceptLightningSend, arkadeSwapClient, arkadeSwapState, arkadeSwapSummaries, isSwapClientId, lightningReceivePhase, ProviderRefusedError, quoteLightningSend,
   receiveFeeCeilingSats, receiveLightningIntoArkade, receivePhaseOf, resumeArkadeSwaps, sentNothing,
 } from './arkadeSwapClient';
 import card from './arkadeLightningSolver.json';
@@ -179,4 +179,18 @@ test('after a restart unfinished swaps are driven again; finished ones are left 
   await resumeArkadeSwaps(done.opts);
   expect(done.client.start).not.toHaveBeenCalled();
   await expect(resumeArkadeSwaps({ wallet: {} as any, network: 'mutinynet', swap: setup().module })).resolves.toBeUndefined(); // no database: quiet
+});
+
+test('swaps are summarised for the history: direction from the Lightning side, amounts in sats', async () => {
+  const listed = [
+    { id: 'rfq:s', outcome: 'paid', fundingTxid: 'fund', createdAt: 10, updatedAt: 40, give: { amount: 3_118n }, take: { amount: 3_058n }, route: { give: { corridor: 'arkade' }, take: { corridor: 'lightning' } } },
+    { id: 'rfq:r', outcome: 'claimed', createdAt: 5, updatedAt: 30, give: { amount: 3_058n }, take: { amount: 3_000n }, route: { give: { corridor: 'lightning' }, take: { corridor: 'arkade' } } },
+    { id: 'offer:x', outcome: 'filled', createdAt: 1, updatedAt: 2, give: { amount: 1n }, take: { amount: 1n }, route: { give: { corridor: 'arkade' }, take: { corridor: 'arkade' } } },
+  ];
+  const { opts, client } = setup(swapOf(), listed);
+  expect(await arkadeSwapSummaries(opts)).toEqual([
+    { id: 'rfq:s', direction: 'send', giveSats: 3_118, takeSats: 3_058, outcome: 'paid', fundingTxid: 'fund', createdAt: 10, updatedAt: 40 },
+    { id: 'rfq:r', direction: 'receive', giveSats: 3_058, takeSats: 3_000, outcome: 'claimed', createdAt: 5, updatedAt: 30 },
+  ]);
+  expect(client.start).not.toHaveBeenCalled(); // reading the history drives nothing
 });

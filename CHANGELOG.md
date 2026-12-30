@@ -26,6 +26,15 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   has labeled copy and share actions.
 
 ### Changed
+- **Activity names Lightning swaps through Arkade.** A payment through a
+  swap reads "Lightning payment" and a receipt "Received over Lightning",
+  instead of plain "Payment" and "Received". A refunded payment is one row,
+  "Lightning payment refunded", in place of a payment followed by an
+  unrelated receipt.
+- **Payment review says the price once.** The swap provider is named in the
+  fee box instead of twice on the account card, the account card says
+  "Lightning, through a swap", and the countdown shows only in the last 15
+  seconds of a price.
 - **Swap: the KaleidoSwap maker's routes are in the asset selectors.** The
   list of routes as text under the form is gone. "You pay" lists what the
   maker swaps from, "You receive" what that can become, each with its

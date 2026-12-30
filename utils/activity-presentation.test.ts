@@ -44,3 +44,10 @@ test('rows tell one compact age: now, minutes, hours, days, then a date', () => 
   const old = now - 30 * 86_400_000;
   expect(activityShortTime(old, now)).toBe(new Date(old).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
 });
+
+test('Arkade rows that were Lightning swaps are named for what they were', () => {
+  const item = (kind: string, type: 'send' | 'receive') => ({ type, source: 'payment', kind } as any);
+  expect(activityTypeLabel(item('arkade-lightning-payment', 'send'))).toBe('Lightning payment');
+  expect(activityTypeLabel(item('arkade-lightning-refunded', 'send'))).toBe('Lightning payment refunded');
+  expect(activityTypeLabel(item('arkade-lightning-receive', 'receive'))).toBe('Received over Lightning');
+});
