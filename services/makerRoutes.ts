@@ -51,14 +51,17 @@ export function parseMakerCatalog(url: string, network: Network, info: any, book
         let action: MakerRoute['action'];
         if (kind === 'submarine' && from === 'ARKD' && to === 'BTC' && markets.some(isLightningSendMarket)) action = 'send-arkade';
         else if (kind === 'reverse' && from === 'BTC' && to === 'ARKD' && markets.some(isLightningReceiveMarket)) action = 'receive-arkade';
-        else if (kind === 'submarine' && (from === 'BTC' || from === 'USDT-RGB') && to === 'BTC') action = 'submarine-v2';
-        else if (kind === 'reverse' && from === 'BTC' && (to === 'BTC' || to === 'USDT-RGB')) action = 'reverse-v2';
+        // Bitcoin swaps are created, claimed and refunded on this phone. A swap of an RGB asset also
+        // needs the wallet to lock and claim the asset inside the swap, which this build cannot do.
+        else if (kind === 'submarine' && from === 'BTC' && to === 'BTC') action = 'submarine-v2';
+        else if (kind === 'reverse' && from === 'BTC' && to === 'BTC') action = 'reverse-v2';
+        const rgbSwap = (kind === 'submarine' && from === 'USDT-RGB' && to === 'BTC') || (kind === 'reverse' && from === 'BTC' && to === 'USDT-RGB');
         routes.push({
           id: `${kind}:${from}:${to}`, kind, from: label(from, kind === 'reverse' ? 'Lightning' : 'on-chain'), to: label(to, kind === 'submarine' ? 'Lightning' : 'on-chain'),
           rawFrom: from, rawTo: to, pairId: p.pairId, pairHash: p.hash, rate: p.rate,
           min: p.limits.minimal, max: p.limits.maximal, feePercent: p.fees.percentage, minerFee: minerFeeOf(p.fees.minerFees),
           action: info.halted ? undefined : action,
-          reason: info.halted ? 'The maker has paused swaps.' : action ? undefined : (from === 'ARKD' || to === 'ARKD') ? 'The maker has not enabled this Intents direction.' : 'Native signing and refund recovery are not available for this route yet.',
+          reason: info.halted ? 'The maker has paused swaps.' : action ? undefined : rgbSwap ? 'Swaps of RGB assets cannot be completed in this version of the app yet.' : (from === 'ARKD' || to === 'ARKD') ? 'The maker has not enabled this Intents direction.' : 'Native signing and refund recovery are not available for this route yet.',
         });
       }
     }

@@ -114,6 +114,20 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Fixed
+- **Bitcoin swaps with the KaleidoSwap maker are finished by the wallet.**
+  The app created these swaps but had no code to end them. Now:
+  - *Lightning to on-chain:* once the maker's lockup has 3 confirmations the
+    wallet claims it to its on-chain address, which settles the payment.
+  - *On-chain to Lightning:* when the maker does not pay, the wallet takes the
+    bitcoin back by itself from the swap's timeout block.
+  - Both run in the background while the app is open, read the chain from the
+    wallet's own explorer, and keep the signed transaction before sending it,
+    so a restart sends the same one again.
+  - A swap is refused before anything is paid when the maker's lockup address
+    or invoice is not the one this swap's own keys and hash produce, and a
+    swap can no longer start without the wallet's seed.
+  - Swaps of an RGB asset (USDT) are listed as unavailable: finishing them
+    needs wallet functions this build does not have.
 - **One refused invoice no longer turns a swap provider off.** A provider
   refusing a single invoice (a payment window too long, no route) was taken
   for a provider that does not support swaps at all and hidden for a day,

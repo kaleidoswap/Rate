@@ -19,7 +19,6 @@ import {
   createMakerV2SubmarineSwap,
   estimateMakerRouteOutput,
   fetchMakerV2SwapStatus,
-  fetchReverseLockupTx,
   loadMakerV2Swaps,
   normalizeMakerV2Url,
   resolveDefaultMakerV2Url,
@@ -27,6 +26,8 @@ import {
   updateMakerV2SwapStatus,
   type MakerV2SwapRecord,
 } from '../services/makerV2';
+import { LOCKUP_CONFIRMATIONS } from '../services/makerV2Settlement';
+import { settleMakerSwapsNow } from '../services/makerV2SettlementLive';
 import { protocolManager, rgbAccountAdapter } from '../services/protocols';
 import DatabaseService from '../services/DatabaseService';
 import { Button } from '../components/Button';
@@ -138,6 +139,10 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, initialAmo
         if (stopped) return;
         setMakerSwap((prev) => (prev && prev.id === makerSwap.id ? { ...prev, status: res.status, txid: res.txid ?? prev.txid } : prev));
         await updateMakerV2SwapStatus(makerSwap.id, res.status, res.txid);
+        // Claiming and refunding happen in the wallet's own pass; show what it has done so far.
+        void settleMakerSwapsNow();
+        const saved = (await loadMakerV2Swaps()).find((sw) => sw.id === makerSwap.id);
+        if (saved && !stopped) setMakerSwap((prev) => (prev && prev.id === saved.id ? ({ ...prev, ...saved } as MakerV2SwapRecord) : prev));
         if (['transaction.claimed', 'invoice.settled', 'swap.expired', 'transaction.refunded', 'transaction.failed'].includes(res.status)) {
           stopped = true;
         }
@@ -167,6 +172,7 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, initialAmo
           invoiceAmount: rawAmt,
           pairHash: selection.pairHash,
           mnemonic,
+          network,
         });
         if (alive.current) setMakerSwap(created);
       } else if (selection.action === 'submarine-v2') {
@@ -201,6 +207,7 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, initialAmo
           invoice,
           pairHash: selection.pairHash,
           mnemonic,
+          network,
         });
         if (alive.current) setMakerSwap(created);
       }
@@ -374,16 +381,12 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, initialAmo
               <ReceiveRequestActions value={makerSwap.invoice} network={network} showValue />
               {swapPhase === 'pending' && receiveAccountChain('SPARK') === network && <Button title="Pay invoice with Spark" loading={payingSpark} onPress={() => void payReverseWithSpark()} />}
               {swapPhase === 'pending' && <Button title="Pay from this wallet" variant={receiveAccountChain('SPARK') === network ? 'secondary' : 'primary'} onPress={() => navigation.navigate('Send', { prefilledAddress: makerSwap.invoice })} />}
-              {swapPhase === 'ready_to_claim' && (
-                <Button title="Check lockup tx for claim" variant="secondary" onPress={() => {
-                  void fetchReverseLockupTx(makerSwap.makerUrl, makerSwap.id)
-                    .then((tx) => {
-                      setMakerSwap((prev) => (prev && prev.id === makerSwap.id ? { ...prev, txid: tx.id } : prev));
-                      return updateMakerV2SwapStatus(makerSwap.id, makerSwap.status, tx.id);
-                    })
-                    .catch((e) => setError(e instanceof Error ? e.message : 'Could not fetch lockup tx.'));
-                }} />
-              )}
+              {makerSwap.claimTxid
+                ? <Text style={{ color: t.colors.success[500] }}>Claimed to your on-chain wallet. It shows in your balance once confirmed.</Text>
+                : swapPhase === 'ready_to_claim'
+                  ? <Text style={{ color: t.colors.text.secondary }}>The maker locked the bitcoin. This wallet claims it after {LOCKUP_CONFIRMATIONS} confirmations; keep the app open or come back later.</Text>
+                  : null}
+              {!!makerSwap.claimTxid && <Text style={{ color: t.colors.text.secondary }}>Claim: {makerSwap.claimTxid}</Text>}
             </>
           ) : (
             <>
@@ -392,11 +395,17 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, initialAmo
               {makerSwap.from === 'BTC' && swapPhase === 'pending' && (
                 <Button title="Fund lockup from on-chain wallet" loading={fundingSubmarine} onPress={() => void fundSubmarineOnchain()} />
               )}
-              {swapPhase === 'refundable' && (
-                <Text style={{ color: t.colors.warning[500] }}>Swap expired/failed — eligible for refund after timeout height {makerSwap.timeoutBlockHeight || '—'}.</Text>
-              )}
+              {makerSwap.refundTxid
+                ? <Text style={{ color: t.colors.success[500] }}>Taken back to your on-chain wallet. It shows in your balance once confirmed.</Text>
+                : swapPhase === 'refundable' && !!makerSwap.txid
+                  ? <Text style={{ color: t.colors.warning[500] }}>The maker did not pay. This wallet takes the bitcoin back by itself from block {makerSwap.timeoutBlockHeight || '—'}.</Text>
+                  : swapPhase === 'refundable'
+                    ? <Text style={{ color: t.colors.text.secondary }}>This swap ended without a payment. Nothing was locked.</Text>
+                    : null}
+              {!!makerSwap.refundTxid && <Text style={{ color: t.colors.text.secondary }}>Refund: {makerSwap.refundTxid}</Text>}
             </>
           )}
+          {!!makerSwap.settleError && <Text accessibilityRole="alert" style={{ color: t.colors.error[500] }}>{makerSwap.settleError}</Text>}
           {!!makerSwap.txid && <Text style={{ color: t.colors.text.secondary }}>Txid: {makerSwap.txid}</Text>}
           <Button title="Close swap view" variant="secondary" onPress={() => { setMakerSwap(undefined); setSelection(undefined); setAmount(''); }} />
         </View>;
