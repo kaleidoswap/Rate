@@ -120,9 +120,11 @@ export const createReceiveStyles = (theme: ThemeType) => StyleSheet.create({
     flexShrink: 1,
   },
   btcAlternativeTab: {
+    flex: 0,
     flexGrow: 0,
+    flexShrink: 0,
     flexBasis: 'auto',
-    paddingHorizontal: theme.spacing[3],
+    paddingHorizontal: theme.spacing[3.5],
   },
   qrSection: {
     backgroundColor: 'transparent',

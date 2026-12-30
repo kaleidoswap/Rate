@@ -12,8 +12,9 @@ import { formatAssetAmount } from '../../utils/assetAmount';
 import { listRgbUtxos, summarizeUtxos, type RgbUtxo } from '../../utils/rgb-receive';
 import {
   RGB_UTXO_COUNTS, RGB_UTXO_SIZES, createUtxosEstimate, rgbWalletErrorMessage, rgbWalletSupport,
+  type RgbTransfer,
 } from '../../utils/rgb-wallet';
-import { DEFAULT_RGB_FEE_RATES, createRgbUtxos, rgbFeeRates, type RgbFeeRates } from '../../services/rgbWallet';
+import { DEFAULT_RGB_FEE_RATES, cancelRgbTransfer, createRgbUtxos, listRgbTransfers, rgbFeeRates, type RgbFeeRates } from '../../services/rgbWallet';
 import { rgbAccountAdapter } from '../../services/protocols';
 
 export interface RgbAssetLabel {
@@ -57,17 +58,63 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
   const [speed, setSpeed] = useState<Speed>('normal');
   const [fees, setFees] = useState<RgbFeeRates>(DEFAULT_RGB_FEE_RATES);
   const [creating, setCreating] = useState(false);
+  const [unpaidInvoices, setUnpaidInvoices] = useState<RgbTransfer[]>([]);
+  const [cancellingUnpaid, setCancellingUnpaid] = useState(false);
   const [result, setResult] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
 
   const load = useCallback(async () => {
     if (!support.listUtxos) return;
     setState(s => ({ ...s, loading: true, error: undefined }));
     try {
-      setState({ loading: false, list: await listRgbUtxos(adapter) });
+      const [list, transfers] = await Promise.all([
+        listRgbUtxos(adapter),
+        support.listTransfers && support.cancelTransfer
+          ? listRgbTransfers(adapter, null).catch(() => [] as RgbTransfer[])
+          : Promise.resolve([] as RgbTransfer[]),
+      ]);
+      setState({ loading: false, list });
+      setUnpaidInvoices(
+        transfers.filter(tr => tr.status === 'waiting-counterparty' && tr.direction === 'incoming' && tr.batchTransferIdx != null),
+      );
     } catch {
       setState({ loading: false, error: 'Couldn’t load your slots. Pull to try again.' });
     }
-  }, [adapter, support.listUtxos]);
+  }, [adapter, support.listUtxos, support.listTransfers, support.cancelTransfer]);
+
+  const cancelUnpaidInvoices = () => {
+    if (!unpaidInvoices.length || cancellingUnpaid) return;
+    feedback.select();
+    const count = unpaidInvoices.length;
+    Alert.alert(
+      `Cancel ${count} unpaid invoice${count === 1 ? '' : 's'}?`,
+      'This cancels unpaid RGB receive requests and frees their reserved slots so you can reuse them right away.',
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Free slots',
+          style: 'destructive',
+          onPress: async () => {
+            setCancellingUnpaid(true);
+            try {
+              const seen = new Set<number>();
+              for (const tr of unpaidInvoices) {
+                if (tr.batchTransferIdx == null || seen.has(tr.batchTransferIdx)) continue;
+                seen.add(tr.batchTransferIdx);
+                await cancelRgbTransfer(adapter, tr.batchTransferIdx);
+              }
+              feedback.success();
+              onCreated?.();
+              await load();
+            } catch (e) {
+              Alert.alert('Could not free slots', rgbWalletErrorMessage(e, 'cancel'));
+            } finally {
+              setCancellingUnpaid(false);
+            }
+          },
+        },
+      ],
+    );
+  };
 
   useEffect(() => {
     if (!visible) { setResult(null); setExpandedOutpoint(null); setShowCreateModal(false); return; }
@@ -141,7 +188,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
 
   return (
     <>
-      <Sheet visible={visible} onClose={onClose} tall title="RGB UTXOs & Slots" subtitle="Your asset containers, free receive slots and fee reserve">
+      <Sheet visible={visible} onClose={onClose} tall title="RGB UTXOs & Slots" subtitle="Your RGB asset slots, free receive slots and spendable Bitcoin">
         <ScrollView contentContainerStyle={{ gap: t.spacing[3.5], paddingBottom: t.spacing[6] }} showsVerticalScrollIndicator={false}>
           {!!reason && <Callout tone="warning" message={reason} />}
 
@@ -166,7 +213,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                       Ready to receive RGB assets
                     </Text>
                     <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, lineHeight: 17 }}>
-                      {`${summary.free.length} free slot${summary.free.length === 1 ? '' : 's'} · ${sats(feeBtcSats)} available for fees`}
+                      {`${summary.free.length} free slot${summary.free.length === 1 ? '' : 's'} · ${sats(feeBtcSats)} spendable BTC`}
                     </Text>
                   </View>
                 </View>
@@ -244,16 +291,41 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                   <View style={{ flex: 1, padding: t.spacing[2.5], borderRadius: t.borderRadius.md, backgroundColor: t.colors.background.primary, gap: 3 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: t.colors.warning[500] }} />
-                      <Text style={{ color: t.colors.text.secondary, fontSize: 11, fontWeight: '600' }}>Fee BTC</Text>
+                      <Text style={{ color: t.colors.text.secondary, fontSize: 11, fontWeight: '600' }}>Bitcoin</Text>
                     </View>
                     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
                       style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
                       {sats(feeBtcSats)}
                     </Text>
-                    <Text style={{ color: t.colors.text.tertiary, fontSize: 10 }}>Spendable</Text>
+                    <Text style={{ color: t.colors.text.tertiary, fontSize: 10 }}>Spendable BTC</Text>
                   </View>
                 </View>
               </View>
+
+              {/* Free unused slots held by unpaid invoices */}
+              {unpaidInvoices.length > 0 && (
+                <View style={{
+                  padding: t.spacing[3], borderRadius: t.borderRadius.lg,
+                  backgroundColor: t.colors.warning[500] + '14',
+                  borderWidth: 1, borderColor: t.colors.warning[500] + '33',
+                  gap: t.spacing[2],
+                }}>
+                  <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.xs, fontWeight: '700' }}>
+                    {`${unpaidInvoices.length} unpaid RGB invoice${unpaidInvoices.length === 1 ? '' : 's'} reserving slots`}
+                  </Text>
+                  <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, lineHeight: 17 }}>
+                    If a request was never paid, cancel it to free its slot and reuse it.
+                  </Text>
+                  <Button
+                    title={cancellingUnpaid ? 'Freeing slots…' : `Cancel unpaid invoice${unpaidInvoices.length === 1 ? '' : 's'} & free slot${unpaidInvoices.length === 1 ? '' : 's'}`}
+                    variant="secondary"
+                    size="sm"
+                    loading={cancellingUnpaid}
+                    disabled={cancellingUnpaid}
+                    onPress={cancelUnpaidInvoices}
+                  />
+                </View>
+              )}
 
               {/* Filter Pills */}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.spacing[2] }}>
@@ -261,7 +333,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                   { id: 'all' as const, label: `All (${summary.colored.length + summary.free.length + summary.bitcoin.length})` },
                   { id: 'asset' as const, label: `Assets (${summary.colored.length})` },
                   { id: 'free' as const, label: `Free (${summary.free.length})` },
-                  { id: 'fee' as const, label: `Fee BTC (${summary.bitcoin.length})` },
+                  { id: 'fee' as const, label: `Bitcoin (${summary.bitcoin.length})` },
                 ]).map((pill) => {
                   const active = filter === pill.id;
                   return (
@@ -316,14 +388,14 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                     ? allocationText(utxo)
                     : category === 'free'
                       ? `Free receive slot #${indexInCategory}`
-                      : indexInCategory === 1 ? 'Bitcoin fee reserve' : `Bitcoin change #${indexInCategory}`;
+                      : indexInCategory === 1 ? 'Spendable Bitcoin' : `Spendable Bitcoin #${indexInCategory}`;
                   const subtitle = isPendingEmpty
-                    ? 'Waiting for incoming transfer'
+                    ? 'Unpaid invoice · cancel to reuse slot'
                     : category === 'asset'
                       ? 'RGB asset container'
                       : category === 'free'
                         ? (utxo.pending ? 'Reserved for open invoice' : 'Ready for blinded invoice')
-                        : 'Pays network fees & new slots';
+                        : 'Regular on-chain BTC · sends, fees & new slots';
                   const statusBadge = isPendingEmpty
                     ? 'Reserved'
                     : category === 'asset'
@@ -453,7 +525,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
               gap: t.spacing[2.5],
             }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>From Fee BTC</Text>
+                <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>From spendable BTC</Text>
                 <Text style={{ color: t.colors.warning[500], fontSize: t.typography.fontSize.xs, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
                   {sats(feeBtcSats)}
                 </Text>
