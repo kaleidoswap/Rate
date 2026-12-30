@@ -92,6 +92,19 @@ test('one flow: decode, compare ways to pay, and pay only the reviewed total', a
   expect(mockDispatch).toHaveBeenCalledWith({ type: 'loadBtcBalance' });
 });
 
+test('the review states the total once and counts down only when the price is about to change', async () => {
+  (quotePaymentOffers as jest.Mock).mockResolvedValue([offer('Spark', 1010)]);
+  const calm = await reviewed();
+  expect(calm.getByText('Slide to pay 1010 sats')).toBeTruthy();
+  expect(calm.queryByText(/valid/)).toBeNull();
+  calm.unmount();
+
+  (quotePaymentOffers as jest.Mock).mockResolvedValue([offer('Spark', 1010, Math.floor(Date.now() / 1000) + 10)]);
+  const closing = await reviewed();
+  expect(closing.getByText(/^Price valid for \d+s$/)).toBeTruthy();
+  expect(closing.queryByText(/^Total 1010 sats · valid/)).toBeNull();
+});
+
 test('anything that is not payable cannot be reviewed', async () => {
   const screen = render(<SendScreen navigation={nav()} route={{ params: { prefilledAddress: 'hello' } }} />);
   await act(async () => {});

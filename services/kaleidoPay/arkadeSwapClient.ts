@@ -276,3 +276,20 @@ export async function resumeArkadeSwaps(opts: ArkadeSwapClientOptions): Promise<
     if ((await client.swaps()).some(swap => LIVE.includes(swap.outcome))) await client.start();
   } catch { /* No database or no network: the next pass tries again. */ }
 }
+
+/** What the wallet's swaps were, for naming its Arkade history. Reading them starts nothing and moves nothing. */
+export async function arkadeSwapSummaries(opts: ArkadeSwapClientOptions): Promise<Array<{
+  id: string; direction: 'send' | 'receive'; giveSats: number; takeSats: number; outcome: string; fundingTxid?: string; createdAt: number; updatedAt: number;
+}>> {
+  const client = arkadeSwapClient(opts);
+  await client.ready;
+  return (await client.swaps()).flatMap((swap: any) => {
+    const give = Number(swap.give?.amount); const take = Number(swap.take?.amount);
+    const lightningIn = swap.route?.give?.corridor === 'lightning'; const lightningOut = swap.route?.take?.corridor === 'lightning';
+    if (!Number.isSafeInteger(give) || !Number.isSafeInteger(take) || lightningIn === lightningOut) return [];
+    return [{
+      id: String(swap.id), direction: lightningIn ? 'receive' as const : 'send' as const, giveSats: give, takeSats: take, outcome: String(swap.outcome),
+      ...(swap.fundingTxid ? { fundingTxid: String(swap.fundingTxid) } : {}), createdAt: Number(swap.createdAt), updatedAt: Number(swap.updatedAt),
+    }];
+  });
+}

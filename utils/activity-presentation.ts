@@ -1,4 +1,5 @@
 import type { ActivityItem, ActivityItemType } from '../services/ActivityService';
+import { LIGHTNING_PAYMENT_KIND, LIGHTNING_RECEIVE_KIND, LIGHTNING_REFUNDED_KIND } from './activity-story';
 import { AGENT_ACTIVITY_KIND } from '../services/agentWallet/activity';
 import { rgbOnchainKindLabel } from './rgb-wallet';
 
@@ -40,6 +41,9 @@ export function activityTypeLabel(item: ActivityItem): string {
   if (item.crossChain) return item.crossChain.direction === 'deposit' ? 'Deposit from another chain' : 'Sent to another chain';
   if (item.kind === 'unilateral_exit') return 'Exit to Bitcoin';
   if (item.kind === AGENT_ACTIVITY_KIND && item.assetName) return item.assetName;
+  if (item.kind === LIGHTNING_PAYMENT_KIND) return 'Lightning payment';
+  if (item.kind === LIGHTNING_REFUNDED_KIND) return 'Lightning payment refunded';
+  if (item.kind === LIGHTNING_RECEIVE_KIND) return 'Received over Lightning';
   const onchainKind = item.source === 'onchain' ? rgbOnchainKindLabel(item.kind) : null;
   if (onchainKind) return onchainKind;
   switch (item.type) {

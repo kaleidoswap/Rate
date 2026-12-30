@@ -26,6 +26,26 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   has labeled copy and share actions.
 
 ### Changed
+- **Activity names Lightning swaps through Arkade.** A payment through a
+  swap reads "Lightning payment" and a receipt "Received over Lightning",
+  instead of plain "Payment" and "Received". A refunded payment is one row,
+  "Lightning payment refunded", in place of a payment followed by an
+  unrelated receipt.
+- **Payment review says the price once.** The swap provider is named in the
+  fee box instead of twice on the account card, the account card says
+  "Lightning, through a swap", and the countdown shows only in the last 15
+  seconds of a price.
+- **Swap: the KaleidoSwap maker's routes are in the asset selectors.** The
+  list of routes as text under the form is gone. "You pay" lists what the
+  maker swaps from, "You receive" what that can become, each with its
+  minimum and maximum. The two cards hold the amounts and the limits; a
+  "Fees and estimate" section under them gives the provider, the swap fee,
+  the network fee and what you pay or receive. The amount typed is the
+  Lightning side (what a swap into Lightning delivers, what a swap out of
+  Lightning costs). Continue opens the swap with the route and amount set.
+- **Maker swaps without Spark on the network.** A swap into Lightning lands
+  in Arkade when Spark is on another network, and a swap out of Lightning can
+  be paid from the wallet's own accounts.
 - **Arkade on the latest SDK.** `@arkade-os/sdk` 0.5.26 and `@arkade-os/swap`
   0.1.28. Arkade connects and keeps its addresses. Lightning through Arkade
   still needs the swap venue moved to the new swap client: the calls it used
@@ -94,6 +114,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Fixed
+- **A maker swap's lockup can be funded from the wallet.** "Fund lockup from
+  on-chain wallet" called a method the wallet does not have and always
+  answered that the wallet was not connected. It now sends the amount the
+  maker asked for and shows the transaction.
 - **Lightning in and out of Arkade works again.** The Arkade swap package
   dropped the functions these swaps were built on, so Receive › Lightning ›
   Arkade created no invoice and paying Lightning from Arkade failed at the

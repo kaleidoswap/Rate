@@ -5,6 +5,8 @@ export interface MakerRoute {
   id: string; kind: 'submarine' | 'reverse' | 'chain'; from: string; to: string;
   rawFrom: string; rawTo: string; pairId: string; pairHash: string; rate: number;
   min: number; max: number; feePercent: number;
+  /** On-chain fees the maker adds, in sats: its claim on a submarine swap, lockup plus claim on a reverse one. */
+  minerFee: number;
   action?: 'send-arkade' | 'receive-arkade' | 'submarine-v2' | 'reverse-v2'; reason?: string;
 }
 export interface MakerCatalog { url: string; network: Network; routes: MakerRoute[]; checkedAt: number; halted: boolean }
@@ -25,6 +27,10 @@ export function makerNetworkMatches(url: string, advertised: unknown, network: N
   return advertised === network || (network === 'mainnet' && advertised === 'bitcoin');
 }
 const integer = (n: unknown): n is number => Number.isSafeInteger(n) && Number(n) > 0;
+const minerFeeOf = (fees: unknown): number => {
+  const parts = typeof fees === 'number' ? [fees] : fees && typeof fees === 'object' ? Object.values(fees as Record<string, unknown>) : [];
+  return parts.reduce<number>((sum, part) => sum + (typeof part === 'number' && Number.isFinite(part) && part > 0 ? part : 0), 0);
+};
 const label = (asset: string, layer: string) => asset === 'ARKD' ? 'Bitcoin · Arkade' : asset === 'BTC' ? `Bitcoin · ${layer}` : asset === 'USDT-RGB' ? 'USDT · RGB' : `${asset} · Liquid`;
 export function parseMakerCatalog(url: string, network: Network, info: any, books: Record<string, any>, card: any): MakerCatalog {
   url = makerRoot(url);
@@ -50,7 +56,7 @@ export function parseMakerCatalog(url: string, network: Network, info: any, book
         routes.push({
           id: `${kind}:${from}:${to}`, kind, from: label(from, kind === 'reverse' ? 'Lightning' : 'on-chain'), to: label(to, kind === 'submarine' ? 'Lightning' : 'on-chain'),
           rawFrom: from, rawTo: to, pairId: p.pairId, pairHash: p.hash, rate: p.rate,
-          min: p.limits.minimal, max: p.limits.maximal, feePercent: p.fees.percentage,
+          min: p.limits.minimal, max: p.limits.maximal, feePercent: p.fees.percentage, minerFee: minerFeeOf(p.fees.minerFees),
           action: info.halted ? undefined : action,
           reason: info.halted ? 'The maker has paused swaps.' : action ? undefined : (from === 'ARKD' || to === 'ARKD') ? 'The maker has not enabled this Intents direction.' : 'Native signing and refund recovery are not available for this route yet.',
         });
@@ -59,6 +65,70 @@ export function parseMakerCatalog(url: string, network: Network, info: any, book
   }
   return { url, network, routes, checkedAt: Date.now(), halted: info.halted };
 }
+/** One side of a route as an asset selector shows it: an asset on a network. */
+export interface MakerRouteEnd { key: string; ticker: string; name: string; network: string }
+const END_TICKER: Record<string, { ticker: string; name: string; precision: number }> = {
+  'BTC': { ticker: 'BTC', name: 'Bitcoin', precision: 0 },
+  'ARKD': { ticker: 'BTC', name: 'Bitcoin', precision: 0 },
+  'L-BTC': { ticker: 'L-BTC', name: 'Liquid Bitcoin', precision: 0 },
+  'USDT-RGB': { ticker: 'USDT', name: 'Tether USD', precision: 6 },
+};
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+/** The source or destination of a route. Its key is unique per asset and network. */
+export function makerRouteEnd(route: MakerRoute, side: 'from' | 'to'): MakerRouteEnd {
+  const raw = side === 'from' ? route.rawFrom : route.rawTo;
+  const label = side === 'from' ? route.from : route.to;
+  const meta = END_TICKER[raw] ?? { ticker: raw, name: raw, precision: 0 };
+  return { key: label, ticker: meta.ticker, name: meta.name, network: capital(label.split(' · ')[1] ?? '') };
+}
+const distinct = (ends: MakerRouteEnd[]) => ends.filter((end, i) => ends.findIndex(e => e.key === end.key) === i);
+/** Every asset a route starts from, once. */
+export const makerRouteSources = (routes: MakerRoute[]): MakerRouteEnd[] => distinct(routes.map(r => makerRouteEnd(r, 'from')));
+/** What can be received for the source with this key. */
+export const makerRouteTargets = (routes: MakerRoute[], fromKey: string): MakerRouteEnd[] =>
+  distinct(routes.filter(r => r.from === fromKey).map(r => makerRouteEnd(r, 'to')));
+export const findMakerRoute = (routes: MakerRoute[], fromKey: string | undefined, toKey: string | undefined): MakerRoute | undefined =>
+  routes.find(r => r.from === fromKey && r.to === toKey);
+const bitcoinEnd = (raw: string) => (END_TICKER[raw]?.precision ?? 0) === 0;
+/**
+ * The amount a route is asked for is its Lightning side, in sats: what is paid on a reverse
+ * swap, what is received on a submarine one. The maker publishes limits in the source asset's
+ * smallest unit, so a submarine route's are converted at its rate.
+ */
+export function makerRouteAmount(route: MakerRoute): { side: 'from' | 'to'; min: number; max: number } {
+  if (route.kind === 'submarine') return { side: 'to', min: Math.ceil(route.min * route.rate), max: Math.floor(route.max * route.rate) };
+  return { side: 'from', min: route.min, max: route.max };
+}
+/** "Min 77,500 · Max 1,221,989 sats". */
+export function makerRouteRange(route: MakerRoute): string {
+  const { min, max } = makerRouteAmount(route);
+  return `Min ${min.toLocaleString('en-US')} · Max ${max.toLocaleString('en-US')} sats`;
+}
+/** Typed whole sats, or null. */
+export function makerRouteSats(typed: string): number | null {
+  const text = typed.trim();
+  if (!/^\d+$/.test(text)) return null;
+  const sats = Number(text);
+  return Number.isSafeInteger(sats) && sats > 0 ? sats : null;
+}
+/**
+ * An estimate of the other side for `sats` on the Lightning side: what a submarine swap
+ * costs, or what a reverse swap delivers, with the maker's percentage and on-chain fees.
+ * The maker's own figures at creation are what binds.
+ */
+export function makerRouteOtherSide(route: MakerRoute, sats: number): { amount: number; unit: string; decimals: number } {
+  const other = route.kind === 'submarine' ? route.rawFrom : route.rawTo;
+  const meta = END_TICKER[other] ?? { ticker: other, name: other, precision: 0 };
+  const miner = bitcoinEnd(other) ? route.minerFee : 0;
+  const smallest = route.kind === 'submarine'
+    ? (sats / route.rate) * (1 + route.feePercent / 100) + miner
+    : sats * route.rate * (1 - route.feePercent / 100) - miner;
+  return {
+    amount: Math.max(0, meta.precision ? smallest / 10 ** meta.precision : Math.round(smallest)),
+    unit: meta.precision ? meta.ticker : 'sats', decimals: meta.precision ? 2 : 0,
+  };
+}
+
 export async function loadMakerCatalog(url: string, network: Network, fetcher: typeof fetch = fetch): Promise<MakerCatalog> {
   const root = makerRoot(url);
   const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 12000);

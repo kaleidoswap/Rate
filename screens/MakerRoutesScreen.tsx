@@ -49,16 +49,16 @@ const PRESET_MAKERS = [
 ];
 
 
-export default function MakerRoutesScreen({ navigation, route }: { navigation: any; route?: { params?: { initialRouteId?: string; network?: MakerCatalog['network'] } } }) {
+export default function MakerRoutesScreen({ navigation, route }: { navigation: any; route?: { params?: { initialRouteId?: string; initialAmount?: string; network?: MakerCatalog['network'] } } }) {
   const walletId = useAppSelector(s => s.wallet.activeWallet?.id);
   const opts = arkadeReceiveOptions();
   const network = route?.params?.network ?? opts?.network ?? receiveAccountChain('RGB') ?? receiveAccountChain('SPARK') ?? 'mutinynet';
   const url = (opts && opts.network === network ? opts.makerUrl : undefined) ?? kaleidoswapMakerUrl(network, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(network);
   // Remount on account/network changes so an old invoice cannot appear for a new wallet.
-  return <MakerRoutesSession key={`${walletId}:${network}:${url}`} walletId={walletId} network={network} url={url ?? undefined} initialRouteId={route?.params?.initialRouteId} navigation={navigation} />;
+  return <MakerRoutesSession key={`${walletId}:${network}:${url}`} walletId={walletId} network={network} url={url ?? undefined} initialRouteId={route?.params?.initialRouteId} initialAmount={route?.params?.initialAmount} navigation={navigation} />;
 }
 
-function MakerRoutesSession({ walletId, network, url, initialRouteId, navigation }: { walletId?: number; network: MakerCatalog['network']; url?: string; initialRouteId?: string; navigation: any }) {
+function MakerRoutesSession({ walletId, network, url, initialRouteId, initialAmount, navigation }: { walletId?: number; network: MakerCatalog['network']; url?: string; initialRouteId?: string; initialAmount?: string; navigation: any }) {
   const t = useAppTheme(); const focused = useIsFocused();
   const now = useForegroundClock(focused);
   const [customMakerUrl, setCustomMakerUrl] = useState<string | null>(null);
@@ -67,7 +67,8 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, navigation
   const activeUrl = customMakerUrl ?? url;
   const [catalog, setCatalog] = useState<MakerCatalog>();
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
-  const [amount, setAmount] = useState(''); const [selection, setSelection] = useState<MakerRoute>();
+  // The Swap screen hands over the route and the amount already chosen there.
+  const [amount, setAmount] = useState(initialAmount && /^\d+$/.test(initialAmount) ? initialAmount : ''); const [selection, setSelection] = useState<MakerRoute>();
   const [receipt, setReceipt] = useState<ArkadeLightningReceive>(); const [phase, setPhase] = useState('');
   const [makerSwap, setMakerSwap] = useState<MakerV2SwapRecord>();
   const [savedSwaps, setSavedSwaps] = useState<MakerV2SwapRecord[]>([]);
@@ -169,21 +170,29 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, navigation
         });
         if (alive.current) setMakerSwap(created);
       } else if (selection.action === 'submarine-v2') {
+        // Where the Lightning side lands: Spark when it is on the maker's network, else Arkade
+        // (through a swap provider, whose invoice asks the maker for slightly more).
+        let invoice = '';
         const spark: any = protocolManager.getAdapterIfAvailable('SPARK');
-        if (!spark?.isConnected?.() || typeof spark.createInvoice !== 'function') {
-          throw new Error('Connect Spark to receive the Lightning leg of this submarine swap.');
+        if (spark?.isConnected?.() && typeof spark.createInvoice === 'function' && receiveAccountChain('SPARK') === network) {
+          // Spark's adapter treats a missing BTC_LN layer as a Spark address invoice.
+          // The maker only accepts a BOLT11 Lightning invoice.
+          const invResult = await spark.createInvoice({
+            layer: 'BTC_LN',
+            amount: rawAmt,
+            description: `KaleidoSwap ${selection.from} → ${selection.to}`,
+          });
+          invoice = typeof invResult === 'string' ? invResult : (invResult?.invoice ?? invResult?.paymentRequest ?? '');
+        } else {
+          const arkade = arkadeReceiveOptions();
+          if (!arkade || arkade.network !== network) {
+            throw new Error('This swap pays out over Lightning, and no account on this network can receive it. Connect Arkade first.');
+          }
+          invoice = (await createArkadeLightningReceive(arkade, rawAmt)).invoice;
         }
-        // Spark's adapter treats a missing BTC_LN layer as a Spark address invoice.
-        // The maker only accepts a BOLT11 Lightning invoice.
-        const invResult = await spark.createInvoice({
-          layer: 'BTC_LN',
-          amount: rawAmt,
-          description: `KaleidoSwap ${selection.from} → ${selection.to}`,
-        });
-        const invoice = typeof invResult === 'string' ? invResult : (invResult?.invoice ?? invResult?.paymentRequest ?? '');
-        if (!invoice) throw new Error('Could not generate a Spark Lightning invoice.');
+        if (!invoice) throw new Error('Could not create the Lightning invoice for this swap.');
         if (!/^(lnbc|lntbs|lntb|lnbcrt)/i.test(invoice.trim())) {
-          throw new Error('Spark did not return a Lightning invoice for this swap.');
+          throw new Error('The receiving account did not return a Lightning invoice for this swap.');
         }
         const created = await createMakerV2SubmarineSwap({
           makerUrl: activeUrl,
@@ -210,13 +219,15 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, navigation
       return;
     }
     const rgb: any = rgbAccountAdapter();
-    if (!rgb?.isConnected?.() || typeof rgb.sendTransaction !== 'function') {
+    if (!rgb?.isConnected?.() || typeof rgb.sendBtcOnchain !== 'function') {
       setError('RGB on-chain wallet is not connected. Fund the lockup address from any on-chain wallet.');
       return;
     }
     setFundingSubmarine(true); setError('');
     try {
-      const txid = await rgb.sendTransaction({ to: makerSwap.address, value: makerSwap.expectedAmount });
+      // The wallet adapters send bitcoin with sendBtcOnchain; sendTransaction is the native account's, one layer below.
+      const sent = await rgb.sendBtcOnchain({ address: makerSwap.address, amount: makerSwap.expectedAmount });
+      const txid = typeof sent === 'string' ? sent : sent?.txid;
       if (alive.current && typeof txid === 'string' && txid) {
         setMakerSwap((prev) => (prev && prev.id === makerSwap.id ? { ...prev, txid, status: 'transaction.mempool' } : prev));
         await updateMakerV2SwapStatus(makerSwap.id, 'transaction.mempool', txid);
@@ -319,7 +330,7 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, navigation
       )}
       {!!error && <Text accessibilityRole="alert" style={{ color: t.colors.error[500] }}>{error}</Text>}
       {busy && <ActivityIndicator accessibilityLabel="Loading maker" />}
-      {!receipt && !makerSwap && catalog && <MakerRouteList catalog={catalog} connected={connected} onChoose={choose} />}
+      {!receipt && !makerSwap && !selection && catalog && <MakerRouteList catalog={catalog} connected={connected} onChoose={choose} />}
       {!receipt && !makerSwap && selection && <View style={{ gap: t.spacing[3], padding: t.spacing[4], borderRadius: t.borderRadius.xl, backgroundColor: t.colors.surface.primary }}>
         <Text style={{ ...text, fontWeight: '700' }}>{selection.from} → {selection.to}</Text>
         <Text style={{ color: t.colors.text.secondary }}>
@@ -335,7 +346,7 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, navigation
           return <Text style={{ color: t.colors.text.secondary }}>Estimated receive: {est.receive.toFixed(selection.rawTo === 'USDT-RGB' ? 2 : 0)} {selection.rawTo === 'BTC' || selection.rawTo === 'ARKD' || selection.rawTo === 'L-BTC' ? 'sats' : selection.rawTo} · Maker fee {selection.feePercent}%</Text>;
         })()}
         <Button
-          title={selection.action === 'receive-arkade' ? 'Generate Lightning request' : 'Create Maker v2 swap'}
+          title={selection.action === 'receive-arkade' ? 'Generate Lightning request' : 'Create swap'}
           loading={busy}
           disabled={busy || (selection.action === 'receive-arkade' && !journalReady)}
           onPress={() => void (selection.action === 'receive-arkade' ? generate() : generateMakerV2())}
@@ -361,7 +372,8 @@ function MakerRoutesSession({ walletId, network, url, initialRouteId, navigation
             <>
               <Text style={text}>Pay {makerSwap.invoiceAmount.toLocaleString('en-US')} sats → receive {makerSwap.onchainAmount.toLocaleString('en-US')} ({makerSwap.to})</Text>
               <ReceiveRequestActions value={makerSwap.invoice} network={network} showValue />
-              {swapPhase === 'pending' && <Button title="Pay invoice with Spark" loading={payingSpark} onPress={() => void payReverseWithSpark()} />}
+              {swapPhase === 'pending' && receiveAccountChain('SPARK') === network && <Button title="Pay invoice with Spark" loading={payingSpark} onPress={() => void payReverseWithSpark()} />}
+              {swapPhase === 'pending' && <Button title="Pay from this wallet" variant={receiveAccountChain('SPARK') === network ? 'secondary' : 'primary'} onPress={() => navigation.navigate('Send', { prefilledAddress: makerSwap.invoice })} />}
               {swapPhase === 'ready_to_claim' && (
                 <Button title="Check lockup tx for claim" variant="secondary" onPress={() => {
                   void fetchReverseLockupTx(makerSwap.makerUrl, makerSwap.id)

@@ -69,6 +69,8 @@ interface ReviewedPrice { offerId: string; assetId: string; total: number; netwo
 const STATUS_POLL_DELAYS_MS = [3_000, 5_000, 10_000, 15_000];
 const STATUS_POLL_LIMIT_MS = 10 * 60_000;
 
+/** How long before a price expires the review starts counting down. */
+const PRICE_WARNING_MS = 15_000;
 // RGB on this phone pays on-chain from these accounts, at a speed chosen in the review.
 const RGB_ONCHAIN_SOURCES = new Set(['rgb-btc', 'rgb-asset']);
 const SPEED_LABEL: Record<RgbFeeSpeed, string> = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
@@ -1011,7 +1013,7 @@ export default function SendScreen({ navigation, route }: Props) {
                   {/* What actually happens: the rail the payment takes, and whether there's a swap. */}
                   {!!c.best && (
                     <Text style={{ ...small, color: t.colors.text.tertiary }} numberOfLines={1}>
-                      {c.best.route.kind === 'swap' ? `Swap via ${c.best.provider}` : `${railLabel(c.best.route.to)} direct`}
+                      {c.best.route.kind === 'swap' ? `${railLabel(c.best.route.to)}, through a swap` : `${railLabel(c.best.route.to)} direct`}
                     </Text>
                   )}
                   {balancesSat[c.account] !== undefined && <AmountText style={small}>{formatSats(balancesSat[c.account]!)}</AmountText>}
@@ -1020,7 +1022,6 @@ export default function SendScreen({ navigation, route }: Props) {
                   {s ? <AmountText style={{ ...text, fontWeight: '600', color: s.fee === 0 ? t.colors.success[500] : t.colors.text.primary }}>{feeText(s.fee, s.asset)}</AmountText>
                     : <Text style={{ ...small, color: t.colors.warning[500] }} numberOfLines={2}>{c.reason}</Text>}
                   {!!s && shown?.id === best?.id && <Text style={{ ...small, color: t.colors.primary[500] }}>Best price</Text>}
-                  {!!s && via && active && <Text style={small}>via {selected?.provider}</Text>}
                 </View>
                 {active && <Ionicons name="checkmark-circle" size={20} color={t.colors.primary[500]} />}
               </PressableScale>
@@ -1040,6 +1041,8 @@ export default function SendScreen({ navigation, route }: Props) {
       </View>}
 
       {spend && <View style={{ marginTop: t.spacing[3], gap: t.spacing[2], padding: t.spacing[4], backgroundColor: t.colors.surface.primary, borderRadius: t.borderRadius.lg }}>
+        {/* The provider is named once, here, with the price it sets. */}
+        {via && !!selected?.provider && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: t.spacing[3] }}><Text style={muted}>Swap provider</Text><Text style={{ ...text, flexShrink: 1 }} numberOfLines={1}>{selected.provider}</Text></View>}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={muted}>Fee</Text><AmountText style={text}>{displaySpend(spend.fee, spend.asset)}</AmountText></View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={text}>Total you pay</Text><AmountText style={{ ...text, fontWeight: '700' }}>{total}</AmountText></View>
       </View>}
@@ -1052,10 +1055,11 @@ export default function SendScreen({ navigation, route }: Props) {
       </View>}
 
       <View style={{ gap: t.spacing[2], marginTop: t.spacing[3], alignItems: 'center' }}>
-        {spend && quote && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        {/* The total is in the box above and on the button. The clock shows only when the price is about to change. */}
+        {spend && quote && (expired || quote.expiresAt * 1000 - now <= PRICE_WARNING_MS) && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Ionicons name="time-outline" size={14} color={expired ? t.colors.warning[500] : t.colors.text.secondary} />
           <Text accessibilityLiveRegion="polite" style={{ ...muted, fontSize: t.typography.fontSize.sm, color: expired ? t.colors.warning[500] : t.colors.text.secondary }}>
-            {expired ? (autoRefreshes.current < 3 ? 'Price expired. Updating…' : 'Price expired. Refresh before paying.') : `Total ${total} · valid ${Math.max(0, Math.ceil((quote.expiresAt * 1000 - now) / 1000))}s`}
+            {expired ? (autoRefreshes.current < 3 ? 'Price expired. Updating…' : 'Price expired. Refresh before paying.') : `Price valid for ${Math.max(0, Math.ceil((quote.expiresAt * 1000 - now) / 1000))}s`}
           </Text>
         </View>}
         {hasPayableOffer && !!selected?.unavailable && <Text accessibilityRole="alert" style={{ ...muted, color: t.colors.warning[500], textAlign: 'center' }}>{selected.unavailable}</Text>}

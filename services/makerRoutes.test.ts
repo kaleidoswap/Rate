@@ -1,4 +1,4 @@
-import { loadMakerCatalog, parseMakerCatalog, makerNetworkMatches, makerRoot, makerSendOffers, parseMakerReceiveReceipt } from './makerRoutes';
+import { loadMakerCatalog, parseMakerCatalog, makerNetworkMatches, makerRoot, makerSendOffers, parseMakerReceiveReceipt, findMakerRoute, makerRouteAmount, makerRouteOtherSide, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets } from './makerRoutes';
 const url = 'https://maker.signet.kaleidoswap.com';
 const pair = { pairId: 'BTC@ARKD/BTC@LN', hash: 'h', rate: 1, fees: { percentage: 0.5 }, limits: { minimal: 10000, maximal: 100000 } };
 const market = { base_asset: { id: 'btc' }, quote_asset: { id: 'btc' }, quote_corridor: 'lightning', fee_bps: 50, min_base_amount: '10000', max_base_amount: '100000', min_quote_amount: '10000', max_quote_amount: '100000' };
@@ -57,4 +57,60 @@ test('maker-only handoff excludes other sources, networks, providers and direct 
 
 test('rejects corrupt restored receipts instead of crashing or creating a replacement', () => {
   for (const raw of ['{', '{}', JSON.stringify({ rfqId: 'x', invoice: 'ln', provider: 'KaleidoSwap', amountSats: 1, payAmountSats: 0, expiresAt: 42 })]) expect(() => parseMakerReceiveReceipt(raw)).toThrow();
+});
+
+describe('routes as asset selector entries', () => {
+  const c = parseMakerCatalog(url, 'mutinynet', info, {
+    submarine: { BTC: { BTC: pair }, 'USDT-RGB': { BTC: { ...pair, limits: { minimal: 10_000_000, maximal: 598_006_589 } } } },
+    reverse: { BTC: { BTC: pair, 'USDT-RGB': pair } }, chain: {},
+  }, null);
+
+  test('every source appears once, as an asset on a network', () => {
+    expect(makerRouteSources(c.routes)).toEqual([
+      { key: 'Bitcoin · on-chain', ticker: 'BTC', name: 'Bitcoin', network: 'On-chain' },
+      { key: 'USDT · RGB', ticker: 'USDT', name: 'Tether USD', network: 'RGB' },
+      { key: 'Bitcoin · Lightning', ticker: 'BTC', name: 'Bitcoin', network: 'Lightning' },
+    ]);
+  });
+
+  test('a source lists only what it can be swapped for, and the pair resolves to its route', () => {
+    expect(makerRouteTargets(c.routes, 'Bitcoin · Lightning').map(e => e.key)).toEqual(['Bitcoin · on-chain', 'USDT · RGB']);
+    expect(makerRouteTargets(c.routes, 'Bitcoin · on-chain').map(e => e.key)).toEqual(['Bitcoin · Lightning']);
+    expect(findMakerRoute(c.routes, 'Bitcoin · Lightning', 'USDT · RGB')?.id).toBe('reverse:BTC:USDT-RGB');
+    expect(findMakerRoute(c.routes, 'USDT · RGB', 'USDT · RGB')).toBeUndefined();
+    expect(findMakerRoute(c.routes, undefined, 'USDT · RGB')).toBeUndefined();
+  });
+
+  test('the amount asked for is the Lightning side, in sats: paid on a reverse swap, received on a submarine one', () => {
+    const reverse = findMakerRoute(c.routes, 'Bitcoin · Lightning', 'Bitcoin · on-chain')!;
+    expect(makerRouteAmount(reverse)).toEqual({ side: 'from', min: 10_000, max: 100_000 });
+    expect(makerRouteRange(reverse)).toBe('Min 10,000 · Max 100,000 sats');
+    const submarine = findMakerRoute(c.routes, 'Bitcoin · on-chain', 'Bitcoin · Lightning')!;
+    expect(makerRouteAmount(submarine)).toEqual({ side: 'to', min: 10_000, max: 100_000 });
+    // A token source's limits are in its smallest unit and convert at the route's rate.
+    const usdt = { ...findMakerRoute(c.routes, 'USDT · RGB', 'Bitcoin · Lightning')!, rate: 0.002 };
+    expect(makerRouteAmount(usdt)).toEqual({ side: 'to', min: 20_000, max: 1_196_013 });
+  });
+
+  test('the other side is estimated with the maker\'s percentage and on-chain fees', () => {
+    const fees = { percentage: 0.4, minerFees: { lockup: 2080, claim: 200 } };
+    const priced = parseMakerCatalog(url, 'mutinynet', info, {
+      submarine: { BTC: { BTC: { ...pair, fees: { percentage: 0.3, minerFees: 930 } } }, 'USDT-RGB': { BTC: { ...pair, rate: 0.002 } } },
+      reverse: { BTC: { BTC: { ...pair, fees } } }, chain: {},
+    }, null).routes;
+    const reverse = findMakerRoute(priced, 'Bitcoin · Lightning', 'Bitcoin · on-chain')!;
+    expect(reverse.minerFee).toBe(2280);
+    expect(makerRouteOtherSide(reverse, 20_000)).toEqual({ amount: 17_640, unit: 'sats', decimals: 0 }); // 20,000 − 0.4% − 2,280
+    expect(makerRouteOtherSide(reverse, 1_000).amount).toBe(0); // never negative
+    const submarine = findMakerRoute(priced, 'Bitcoin · on-chain', 'Bitcoin · Lightning')!;
+    expect(makerRouteOtherSide(submarine, 80_000)).toEqual({ amount: 81_170, unit: 'sats', decimals: 0 }); // 80,000 + 0.3% + 930
+    const usdt = findMakerRoute(priced, 'USDT · RGB', 'Bitcoin · Lightning')!;
+    expect(makerRouteOtherSide(usdt, 20_000)).toMatchObject({ unit: 'USDT', decimals: 2 });
+    expect(makerRouteOtherSide(usdt, 20_000).amount).toBeCloseTo(10.05, 6); // 10 USDT + 0.5%
+  });
+
+  test('a typed amount is whole sats or nothing', () => {
+    expect(makerRouteSats('80000')).toBe(80_000);
+    for (const bad of ['', '12,5', '1e5', '0', '-4']) expect(makerRouteSats(bad)).toBeNull();
+  });
 });
