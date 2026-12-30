@@ -7,6 +7,7 @@ jest.mock('../localization/useAppLanguage', () => ({ useAppLanguage: () => ({ la
 test('shows asset, amount, fiat value and destination separately with working actions', () => {
   const done = jest.fn(); const activity = jest.fn();
   const ui = render(<DepositSuccessOverlay visible ticker="BTC" amountLabel="5,000 sats" fiatLabel="≈ $4.80 USD" amountIsBalanceChange account="Arkade" network="Ark" onDone={done} onActivity={activity} />);
+  expect(ui.getByLabelText('Arkade payment completed')).toBeTruthy();
   for (const text of ['+5,000 sats', '≈ $4.80 USD', 'BTC', 'Arkade', 'Ark', 'Detected balance increase']) expect(ui.getByText(text)).toBeTruthy();
   fireEvent.press(ui.getByText('Done')); fireEvent.press(ui.getByText('View in Activity'));
   expect(done).toHaveBeenCalledTimes(1); expect(activity).toHaveBeenCalledTimes(1);

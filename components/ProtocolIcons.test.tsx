@@ -1,7 +1,7 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
 import { getProtocolIcon, NostrIcon, RgbIcon, RgbNodeIcon } from './ProtocolIcons';
-import { NetworkIcon } from './NetworkIcon';
+import { NetworkIcon, networkIconForLabel } from './NetworkIcon';
 
 describe('protocol marks', () => {
   it('draws the RGB node as the RGB logo with a Lightning badge', () => {
@@ -19,5 +19,9 @@ describe('protocol marks', () => {
   it('NetworkIcon renders nostr and rln with their marks', () => {
     expect(render(<NetworkIcon network="nostr" />).UNSAFE_getByType(NostrIcon)).toBeTruthy();
     expect(render(<NetworkIcon network="rln" />).UNSAFE_getByType(RgbNodeIcon)).toBeTruthy();
+    expect(networkIconForLabel('Ark')).toBe('arkade');
+    expect(networkIconForLabel('Arkade')).toBe('arkade');
+    expect(networkIconForLabel('Bitcoin L1')).toBe('onchain');
+    expect(networkIconForLabel('RGB Lightning')).toBe('rln');
   });
 });

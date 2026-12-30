@@ -19,6 +19,8 @@ const ICON_SOURCES: Record<string, ImageSourcePropType> = {
   SPARK: require('../assets/icons/protocols/spark.png'),
   arkade: require('../assets/icons/protocols/arkade.png'),
   ARKADE: require('../assets/icons/protocols/arkade.png'),
+  ark: require('../assets/icons/protocols/arkade.png'),
+  ARK: require('../assets/icons/protocols/arkade.png'),
   rgb: require('../assets/icons/protocols/rgb.png'),
   RGB: require('../assets/icons/protocols/rgb.png'),
   btc: require('../assets/icons/protocols/btc.png'),
@@ -37,15 +39,16 @@ const ICON_SOURCES: Record<string, ImageSourcePropType> = {
  * "On-chain" → onchain), or null when there's no icon for it.
  */
 export function networkIconForLabel(label?: string | null): string | null {
-  const l = String(label ?? '').toLowerCase();
+  const l = String(label ?? '').toLowerCase().trim();
   if (!l) return null;
+  if (l.includes('rgb') && (l.includes('lightning') || /\bln\b/.test(l))) return 'rln';
   if (l.includes('rgb')) return 'rgb';
   if (l.includes('lightning') || l === 'ln') return 'lightning';
   if (l.includes('spark')) return 'spark';
-  if (l.includes('arkade')) return 'arkade';
+  if (l.includes('arkade') || l === 'ark') return 'arkade';
   if (l.includes('bark')) return 'bark';
   if (l.includes('liquid')) return 'liquid';
-  if (l.includes('on-chain') || l.includes('onchain') || l === 'bitcoin') return 'onchain';
+  if (l.includes('on-chain') || l.includes('onchain') || l === 'bitcoin' || l.includes('bitcoin l1') || l === 'l1') return 'onchain';
   return null;
 }
 

@@ -35,8 +35,10 @@ interface Props {
   doneLabel?: string;
   /** The second button, e.g. "View in Activity" or "See receipt". */
   secondary?: { label: string; onPress: () => void };
-  /** Optional on-topic animated protocol visual (spark, rgb, swap, bridge). */
+  /** Optional on-topic animated protocol visual (spark, arkade, bark, rgb, lightning, onchain, swap, bridge). */
   visual?: FlowVisualKind;
+  /** Optional rail sub-badge on the visual (e.g. 'lightning' or 'onchain'). */
+  visualSubNetwork?: string;
 }
 
 /**
@@ -55,6 +57,7 @@ export default function PaymentSuccessOverlay({
   doneLabel,
   secondary,
   visual,
+  visualSubNetwork,
 }: Props) {
   const theme = useAppTheme();
   const reduceMotion = useReducedMotion();
@@ -143,7 +146,7 @@ export default function PaymentSuccessOverlay({
         >
           <View style={{ alignItems: 'center', gap: theme.spacing[3] }}>
             {visual ? (
-              <FlowVisual kind={visual} state="done" size={116} />
+              <FlowVisual kind={visual} subNetwork={visualSubNetwork} state="done" size={116} />
             ) : (
               <Animated.View
                 style={[
