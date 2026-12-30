@@ -845,10 +845,10 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
           if (!rgbAssetAdapter?.isConnected() || !rgbAssetAdapter.createRgbInvoice) {
             throw new Error('Turn on RGB in Settings, or connect your RGB node, to receive RGB assets.');
           }
-          // No asset id (RGB_NEW) receives any RGB asset, including one not held yet (such as preinstalled USDT before first receipt).
-          const isHeldRgbAsset = rgbAssets.some((a) => a.asset_id === selectedAsset.asset_id);
+          // No asset id (RGB_NEW) receives any RGB asset; a preinstalled USDT contract not yet held uses an open invoice so rgb-lib doesn't fail with AssetNotFound.
+          const unheldPreinstalledUsdt = isKnownRgbUsdtAsset(selectedAsset.asset_id) && !rgbAssets.some((a) => a.asset_id === selectedAsset.asset_id);
           const params = rgbInvoiceParams({
-            assetId: isHeldRgbAsset ? selectedAsset.asset_id : NEW_RGB_ASSET_ID,
+            assetId: unheldPreinstalledUsdt ? NEW_RGB_ASSET_ID : selectedAsset.asset_id,
             expirySeconds,
             options: rgbOptions,
             amount: rgbAmountUnits,

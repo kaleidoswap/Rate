@@ -180,7 +180,7 @@ test('a lost send response persists a safe explanation and never resends during 
   const adapter = makeAdapter();
   adapter.sendPayment.mockRejectedValueOnce(new Error('Network request failed: secret-provider-payload'));
   const account = createArkadeAccount(adapter, 'mutinynet');
-  const preview = previewTarget(arkTarget(OWN_ARK), 10, 'lost-reply');
+  const preview = previewTarget(arkTarget(OWN_ARK), 1_000, 'lost-reply');
   const route = { kind: 'direct' as const, sourceId: 'arkade', from: 'ark:mutinynet', to: 'ark:mutinynet' };
   const quote = await account.quote!(preview, route);
   const result = await account.execute!(preview, route, quote, 'lost-reply');
