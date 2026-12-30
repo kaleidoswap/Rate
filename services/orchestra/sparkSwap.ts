@@ -34,6 +34,16 @@ export function isOrchestraSparkSwapRoute(route: orchestra.OrchestraRoute): bool
 
 export interface OrchestraSparkSwapDeps {
   getSparkAdapter: () => any;
+  /** Backoff delays (ms) when Orchestra hasn't indexed the Spark deposit yet. */
+  submitRetryDelaysMs?: number[];
+}
+
+const DEFAULT_SUBMIT_RETRY_DELAYS_MS = [1200, 1500, 2000, 2500, 3000];
+
+function isRetryableSubmitError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  if (/\((401|403)\)/.test(msg) || /ORCHESTRA_AUTH_FAILED/i.test(msg)) return false;
+  return /\((400|404|409|425|429|5\d\d)\)|deposit|not found|not funded|unfunded|pending|timed out/i.test(msg);
 }
 
 export function createOrchestraSparkClientManager(deps: OrchestraSparkSwapDeps) {
@@ -160,18 +170,32 @@ export function createOrchestraSparkClientManager(deps: OrchestraSparkSwapDeps) 
         throw Object.assign(error instanceof Error ? error : new Error(String(error)), { providerOrder: { quoteId: quote.quoteId } });
       }
 
-      // From here the funds are with the provider. A failure to register the
-      // order does not mean the swap failed: keep the references so it can be
-      // looked up again (see ./flashnetSwapStatus.ts).
+      // From here the funds are with the provider. Spark transfers can take 1–4s
+      // to become visible to Orchestra's node, so retry transient "not funded yet"
+      // responses briefly before surfacing an unconfirmed state.
       const providerOrder = { quoteId: quote.quoteId, ...(txHash ? { depositTxid: txHash } : {}) };
+      const retryDelays = deps.submitRetryDelaysMs ?? DEFAULT_SUBMIT_RETRY_DELAYS_MS;
       let submitted: any;
-      try {
-        submitted = await orchestra.submitOrder({
-          quoteId: quote.quoteId,
-          ...(txHash ? { sparkTxHash: txHash } : {}),
-        });
-      } catch (error) {
-        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { providerOrder, depositSent: true });
+      let lastSubmitError: unknown;
+      for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+        try {
+          submitted = await orchestra.submitOrder({
+            quoteId: quote.quoteId,
+            ...(txHash ? { sparkTxHash: txHash } : {}),
+          });
+          lastSubmitError = undefined;
+          break;
+        } catch (error) {
+          lastSubmitError = error;
+          if (attempt >= retryDelays.length || !isRetryableSubmitError(error)) break;
+          await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
+        }
+      }
+      if (lastSubmitError) {
+        throw Object.assign(
+          lastSubmitError instanceof Error ? lastSubmitError : new Error(String(lastSubmitError)),
+          { providerOrder, depositSent: true },
+        );
       }
 
       return {
