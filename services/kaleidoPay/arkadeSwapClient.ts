@@ -1,11 +1,11 @@
 /**
- * Lightning into Arkade through Arkade's swap client (`@arkade-os/swap`).
+ * Lightning in and out of Arkade through Arkade's swap client (`@arkade-os/swap`).
  *
- * The client discovers the solvers, negotiates the quote, keeps the swap's
- * record and secrets in its repository before it shows an invoice, and claims
- * the solver's lockup into the wallet once the invoice is paid. This module
- * gives it the wallet's own database and reads its swaps back in the app's
- * terms. Nothing here spends from the wallet.
+ * The client discovers the solvers, negotiates a binding quote, keeps the swap's
+ * record and secrets in its repository before any value moves, funds the lockup
+ * for a send, claims the solver's lockup for a receive, and refunds a send the
+ * solver never paid. This module gives it the wallet's own database and the
+ * provider cards the app trusts, and reads its swaps back in the app's terms.
  */
 import type { Wallet } from '@arkade-os/sdk';
 import type { AssetSwapRepository, Outcome, SwapClient } from '@arkade-os/swap';
@@ -21,8 +21,10 @@ export interface ArkadeSwapModule {
 
 export interface ArkadeSwapClientOptions {
   wallet: Wallet;
-  /** True on Bitcoin mainnet, where the official Lightning solver is not in the registry yet. */
-  mainnet: boolean;
+  /** The solver registry's name for the wallet's network: 'bitcoin', 'mutinynet', 'signet', 'regtest'. */
+  network: string;
+  /** The KaleidoSwap maker's signed solver card, when it publishes one. */
+  makerCard?: unknown;
   fetchImpl?: typeof fetch;
   /** Test seams. */
   swap?: ArkadeSwapModule;
@@ -38,6 +40,30 @@ export interface LightningReceiveSwap {
   expiresAt: number;
 }
 
+/** A binding quote for paying an invoice, not yet accepted. Nothing is stored or funded. */
+export interface LightningSendTerms {
+  /** The id the swap will have once accepted. */
+  swapId: string;
+  /** What leaves the wallet into the lockup, fee included. */
+  giveSats: number;
+  /** What the recipient gets. */
+  takeSats: number;
+  /** Unix seconds after which the quote cannot be accepted. */
+  expiresAt: number;
+  /** Unix seconds after which an unpaid lockup comes back to the wallet. */
+  refundLocktime?: number;
+  /** The client's own quote, handed back to `acceptLightningSend`. */
+  quote: unknown;
+}
+
+export interface ArkadeSwapState {
+  outcome: Outcome;
+  fundingTxid?: string;
+  refundLocktime?: number;
+  failure?: string;
+  blockedReason?: string;
+}
+
 /** Ids this client issues, as opposed to the earlier venue's bare RFQ ids. */
 export const isSwapClientId = (id: string): boolean => id.startsWith('rfq:');
 
@@ -46,8 +72,8 @@ export const receiveFeeCeilingSats = (amountSats: number): number => Math.ceil(a
 
 /**
  * Where the client keeps its swaps: the wallet's own SQLite database on a
- * phone, IndexedDB in the browser preview. Never memory: an invoice whose claim
- * secret is lost on restart is a payment that cannot be claimed.
+ * phone, IndexedDB in the browser preview. Never memory: a swap whose secret is
+ * lost on restart is money that cannot be claimed or refunded.
  */
 function repositoryFor(wallet: Wallet, swap: ArkadeSwapModule): AssetSwapRepository | null {
   const executor = arkadeSqlExecutorOf((wallet as { walletRepository?: unknown }).walletRepository);
@@ -67,14 +93,18 @@ export function arkadeSwapClient(opts: ArkadeSwapClientOptions): SwapClient {
   if (existing) return existing;
   const swap = opts.swap ?? (require('@arkade-os/swap') as ArkadeSwapModule);
   const repository = opts.repository ?? repositoryFor(opts.wallet, swap);
-  if (!repository) throw new Error('Lightning into Arkade needs the wallet database, which is not available on this device.');
+  if (!repository) throw new Error('Lightning through Arkade needs the wallet database, which is not available on this device.');
+  const localCards = [
+    // Official mainnet Lightning preview is deliberately absent from the registry.
+    // Source: https://docs.arkadeos.com/intents/developer-preview#lightning-solver-card
+    ...(opts.network === 'bitcoin' ? [{ card: lightningPreviewCard, network: 'bitcoin', label: 'Arkade official Lightning preview' }] : []),
+    ...(opts.makerCard ? [{ card: opts.makerCard, network: opts.network, label: 'KaleidoSwap' }] : []),
+  ];
   const client = swap.createSwapClient({
     wallet: opts.wallet,
     repository,
     ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
-    // Official mainnet Lightning preview is deliberately absent from the registry.
-    // Source: https://docs.arkadeos.com/intents/developer-preview#lightning-solver-card
-    ...(opts.mainnet ? { discovery: { localCards: [{ card: lightningPreviewCard, network: 'bitcoin', label: 'Arkade official Lightning preview' }] } } : {}),
+    ...(localCards.length ? { discovery: { localCards } } : {}),
   });
   clients.set(opts.wallet, client);
   // An unreadable repository rejects `ready`; the next call then reports it instead of an unhandled rejection here.
@@ -88,14 +118,45 @@ const sats = (value: unknown, what: string): number => {
   return n;
 };
 
-/**
- * Ask for a Lightning invoice that pays `amountSats` into the wallet. Returns
- * only after the swap is stored, so the invoice can always be claimed later.
- */
-export async function receiveLightningIntoArkade(opts: ArkadeSwapClientOptions, amountSats: number): Promise<LightningReceiveSwap> {
-  const client = arkadeSwapClient(opts);
-  await client.ready;
-  const swap: any = await (client as any).receive({ via: 'lightning', amount: BigInt(amountSats) });
+const keyOf = (candidate: any): string => String(candidate?.card?.discovery_pubkey ?? '').toLowerCase();
+
+/** The client's id for the solver whose card carries `providerKey`, among those that serve `input`. */
+async function solverIdFor(client: SwapClient, input: Record<string, unknown>, providerKey: string): Promise<string> {
+  const candidates: any[] = await (client as any).candidates(input);
+  const found = candidates.find(candidate => keyOf(candidate) === providerKey.toLowerCase());
+  if (!found) throw new ProviderRefusedError('route', 'This provider does not offer this swap right now.');
+  return String(found.solverId);
+}
+
+/** Why a provider gave no quote, in the words of the app. Thrown before anything is stored or funded. */
+export class ProviderRefusedError extends Error {
+  readonly name = 'ProviderRefusedError';
+  constructor(
+    /** 'protocol': the provider does not speak this swap contract. 'conflict': it already holds a quote for this invoice. */
+    readonly kind: 'protocol' | 'conflict' | 'route' | 'other',
+    message: string,
+  ) { super(message); }
+}
+
+function refusalOf(error: unknown): ProviderRefusedError | null {
+  if (error instanceof ProviderRefusedError) return error;
+  const e = error as { name?: string; reason?: string; message?: string } | null;
+  if (e?.name !== 'SwapRefusal') return null;
+  if (e.reason === 'unsupported_payload') return new ProviderRefusedError('protocol', 'This provider does not support this kind of swap yet.');
+  if (e.reason === 'quote_conflict') return new ProviderRefusedError('conflict', 'This provider already holds a price for this invoice. Wait a few minutes, or ask for a fresh invoice.');
+  return new ProviderRefusedError('other', e.reason ? `The provider refused: ${e.reason.replace(/_/g, ' ')}.` : e.message ?? 'The provider refused.');
+}
+
+/** True for the client's own refusals, all thrown before any value moves. */
+export function sentNothing(error: unknown): boolean {
+  if (error instanceof ProviderRefusedError) return true;
+  const name = (error as { name?: string } | null)?.name ?? '';
+  return ['AmbiguousDestination', 'UnsupportedRoute', 'DiscoverySnapshotUnavailable', 'AmountMismatch', 'AmountEncodingUnsupported',
+    'QuoteVerificationFailed', 'SwapRefusal', 'QuoteExpired', 'MaxFeeExceeded', 'InsufficientFunds', 'AcceptConflict', 'InconsistentRoute',
+    'OperatorUnreachable', 'MissingCorridorDep', 'SolverUnavailable', 'SolverResponseInvalid', 'SolverRoutesUnavailable'].includes(name);
+}
+
+function receiveOf(swap: any, amountSats: number): LightningReceiveSwap {
   const invoice = swap?.artifact?.kind === 'invoice' ? String(swap.artifact.bolt11 ?? '') : '';
   if (!invoice) throw new Error('The swap provider did not return a Lightning invoice.');
   const lands = sats(swap.take?.amount, 'amount');
@@ -113,6 +174,73 @@ export async function receiveLightningIntoArkade(opts: ArkadeSwapClientOptions, 
     provider: preview ? 'Arkade Lightning · Beta' : typeof swap.market?.solver === 'string' && swap.market.solver ? swap.market.solver : 'Arkade solver',
     expiresAt: Number.isFinite(expiresAt) ? expiresAt : Math.floor(Date.now() / 1000) + 600,
   };
+}
+
+/**
+ * Ask for a Lightning invoice that pays `amountSats` into the wallet. Returns
+ * only after the swap is stored, so the invoice can always be claimed later.
+ * With `providerKey` only that provider is asked; otherwise the client asks the
+ * solvers in its own order and moves on when one refuses.
+ */
+export async function receiveLightningIntoArkade(opts: ArkadeSwapClientOptions, amountSats: number, providerKey?: string): Promise<LightningReceiveSwap> {
+  const client: any = arkadeSwapClient(opts);
+  await client.ready;
+  try {
+    if (!providerKey) return receiveOf(await client.receive({ via: 'lightning', amount: BigInt(amountSats) }), amountSats);
+    const input = { via: 'lightning', amount: BigInt(amountSats), amountOn: 'take' };
+    const quote = await client.quote(input, { solverId: await solverIdFor(client, input, providerKey) });
+    // Check the price before the swap is stored: an accepted receive stays open until its invoice expires.
+    receiveOf({ ...quote, id: `rfq:${quote.id}` }, amountSats);
+    return receiveOf(await client.accept(quote), amountSats);
+  } catch (error) {
+    throw refusalOf(error) ?? error;
+  }
+}
+
+/** One binding quote from the chosen provider for paying `invoice`. Nothing is stored or funded. */
+export async function quoteLightningSend(opts: ArkadeSwapClientOptions, invoice: string, providerKey: string): Promise<LightningSendTerms> {
+  const client: any = arkadeSwapClient(opts);
+  await client.ready;
+  try {
+    const input = { to: invoice };
+    const quote = await client.quote(input, { solverId: await solverIdFor(client, input, providerKey) });
+    return {
+      swapId: `rfq:${quote.id}`, quote,
+      giveSats: sats(quote.give?.amount, 'amount'), takeSats: sats(quote.take?.amount, 'amount'),
+      expiresAt: sats(quote.expiresAt, 'expiry'),
+      ...(Number.isSafeInteger(Number(quote.refundLocktime)) ? { refundLocktime: Number(quote.refundLocktime) } : {}),
+    };
+  } catch (error) {
+    throw refusalOf(error) ?? error;
+  }
+}
+
+/**
+ * Store the swap, then fund its lockup from the wallet. The client throws its
+ * own refusals before any value moves (`sentNothing`); any other failure may
+ * have funded the lockup, and the swap's state says which.
+ */
+export async function acceptLightningSend(opts: ArkadeSwapClientOptions, terms: LightningSendTerms): Promise<ArkadeSwapState & { id: string }> {
+  const client: any = arkadeSwapClient(opts);
+  const swap = await client.accept(terms.quote);
+  return { id: String(swap.id), ...stateOf(swap) };
+}
+
+const stateOf = (swap: any): ArkadeSwapState => ({
+  outcome: swap.outcome,
+  ...(swap.fundingTxid ? { fundingTxid: String(swap.fundingTxid) } : {}),
+  ...(Number.isSafeInteger(Number(swap.refundLocktime)) ? { refundLocktime: Number(swap.refundLocktime) } : {}),
+  ...(swap.failure ? { failure: String(swap.failure) } : {}),
+  ...(swap.blockedReason ? { blockedReason: String(swap.blockedReason) } : {}),
+});
+
+/** Where a swap of this wallet stands. Also makes sure the client is driving its swaps. */
+export async function arkadeSwapState(opts: ArkadeSwapClientOptions, id: string): Promise<ArkadeSwapState | undefined> {
+  const client = arkadeSwapClient(opts);
+  await client.ready;
+  await client.start();
+  const found = (await client.swaps()).find(swap => swap.id === id);
+  return found ? stateOf(found) : undefined;
 }
 
 /** A receive's outcome in the phases the Receive screen already understands. */
@@ -138,11 +266,13 @@ export async function lightningReceivePhase(wallet: Wallet, id: string): Promise
   return found ? receivePhaseOf(found.outcome) : undefined;
 }
 
-/** Resume the wallet's unfinished swaps after a restart. Safe to call often. */
+const LIVE: Outcome[] = ['accepted', 'funding', 'funded', 'open', 'cancelling', 'refunding', 'needs_recovery'];
+
+/** Resume the wallet's unfinished swaps after a restart: claims, payments in flight and refunds. Safe to call often. */
 export async function resumeArkadeSwaps(opts: ArkadeSwapClientOptions): Promise<void> {
   try {
     const client = arkadeSwapClient(opts);
     await client.ready;
-    if ((await client.swaps()).some(swap => receivePhaseOf(swap.outcome) === 'funded' || receivePhaseOf(swap.outcome) === 'prepared')) await client.start();
+    if ((await client.swaps()).some(swap => LIVE.includes(swap.outcome))) await client.start();
   } catch { /* No database or no network: the next pass tries again. */ }
 }
