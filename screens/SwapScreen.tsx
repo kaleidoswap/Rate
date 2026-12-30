@@ -35,14 +35,22 @@ import {
   SwapQuote,
   SwapExecution
 } from '../store/slices/swapSlice';
-import { protocolManager, rgbAccountIsOnDevice } from '../services/protocols';
-import { kaleidoswapMakerUrl, receiveAccountChain } from '../services/kaleidoPay/connect';
+import { protocolManager, rgbAccountAdapter, rgbAccountIsOnDevice } from '../services/protocols';
+import { arkadeReceiveOptions, kaleidoswapMakerUrl, receiveAccountChain } from '../services/kaleidoPay/connect';
+import { createArkadeLightningReceive } from '../services/kaleidoPay/arkadeIntents';
 import { getPayOptions } from '../services/kaleidoPay/payOptions';
 import {
   findMakerRoute, loadMakerCatalog, makerRouteAmount, makerRouteEnd, makerRouteOtherSide, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets,
   type MakerCatalog, type MakerRoute,
 } from '../services/makerRoutes';
-import { resolveDefaultMakerV2Url } from '../services/makerV2';
+import {
+  createMakerV2ReverseSwap,
+  createMakerV2SubmarineSwap,
+  resolveDefaultMakerV2Url,
+  updateMakerV2SwapStatus,
+  type MakerV2SwapRecord,
+} from '../services/makerV2';
+import DatabaseService from '../services/DatabaseService';
 import { kaleidoClientManager, flashnetClientManager } from '../services/protocols';
 import { syncAssets } from '../store/slices/assetsSlice';
 import { getAssetDisplayBalance, resolvePrecision } from '../utils/assetAmount';
@@ -184,6 +192,10 @@ export default function SwapScreen({ navigation, route }: Props) {
   const [swapNetwork, setSwapNetwork] = useState<SwapNetworkChoice>(() => detectInitialSwapNetwork());
   const [showNetworkPicker, setShowNetworkPicker] = useState(false);
   const [makerCatalog, setMakerCatalog] = useState<MakerCatalog | null>(null);
+  const [makerReviewOpen, setMakerReviewOpen] = useState(false);
+  const [makerExecuting, setMakerExecuting] = useState(false);
+  const [makerExecError, setMakerExecError] = useState<string | null>(null);
+  const [makerDone, setMakerDone] = useState<{ title: string; subtitle: string; txid?: string; invoice?: string } | null>(null);
   // Lite hides the venue filter and maker configuration.
   const policy = usePolicy();
   const [swapProgress, setSwapProgress] = useState<SwapProgress>('idle');
@@ -1398,10 +1410,17 @@ export default function SwapScreen({ navigation, route }: Props) {
         )}
 
         <Button
-          title={!makerPick?.to ? 'Choose what you receive' : sats === null ? 'Enter amount' : 'Continue'}
+          title={!makerPick?.to ? 'Choose what you receive' : sats === null ? 'Enter amount' : 'Review swap'}
           onPress={() => {
             if (!route || sats === null || !inRange) return;
-            navigation.navigate('MakerRoutes', { initialRouteId: route.id, network: swapNetwork, initialAmount: String(sats) });
+            if (route.action === 'send-arkade') {
+              const url = makerCatalog?.url ?? kaleidoswapMakerUrl(swapNetwork, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(swapNetwork);
+              navigation.navigate('Send', { makerNetwork: swapNetwork, makerUrl: url ?? undefined });
+              return;
+            }
+            setMakerExecError(null);
+            setMakerDone(null);
+            setMakerReviewOpen(true);
           }}
           disabled={!inRange}
           variant="primary"
@@ -1865,6 +1884,222 @@ export default function SwapScreen({ navigation, route }: Props) {
 
       {renderAssetPicker()}
       {renderConfirmModal()}
+      <Sheet
+        visible={makerReviewOpen && !!pickedRoute}
+        title={makerDone ? undefined : makerExecuting ? 'Swapping…' : 'Review swap'}
+        onClose={() => {
+          if (makerExecuting) return;
+          setMakerReviewOpen(false);
+          setMakerExecError(null);
+          if (makerDone) {
+            setMakerDone(null);
+            setMakerAmount('');
+          }
+        }}
+      >
+        {pickedRoute && (() => {
+          const sats = makerRouteSats(makerAmount);
+          const other = sats !== null ? makerRouteOtherSide(pickedRoute, sats) : null;
+          const asked = makerRouteAmount(pickedRoute);
+          const feeSats = sats !== null ? Math.round((sats * pickedRoute.feePercent) / 100) : 0;
+          const payText = asked.side === 'from'
+            ? `${(sats ?? 0).toLocaleString('en-US')} sats`
+            : other ? `≈ ${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })} ${other.unit}` : '—';
+          const receiveText = asked.side === 'to'
+            ? `${(sats ?? 0).toLocaleString('en-US')} sats`
+            : other ? `≈ ${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })} ${other.unit}` : '—';
+
+          if (makerDone) {
+            return (
+              <View style={{ gap: theme.spacing[3] }}>
+                <View style={{ alignItems: 'center', gap: theme.spacing[2], paddingVertical: theme.spacing[2] }}>
+                  <View style={[styles.progressDot, styles.successDot, styles.progressDotDone]}>
+                    <Ionicons name="checkmark" size={30} color={theme.colors.text.inverse} />
+                  </View>
+                  <Text style={styles.confirmTitle}>{makerDone.title}</Text>
+                  <Text style={{ color: theme.colors.text.secondary, textAlign: 'center', fontSize: theme.typography.fontSize.sm }}>
+                    {makerDone.subtitle}
+                  </Text>
+                  {!!makerDone.txid && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2] }}>
+                      <Text selectable style={{ color: theme.colors.text.tertiary, fontSize: theme.typography.fontSize.xs, fontFamily: 'monospace' }}>
+                        {makerDone.txid.slice(0, 18)}…
+                      </Text>
+                      <CopyButton value={makerDone.txid} />
+                    </View>
+                  )}
+                  {!!makerDone.invoice && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2] }}>
+                      <Text selectable style={{ color: theme.colors.text.tertiary, fontSize: theme.typography.fontSize.xs, fontFamily: 'monospace' }}>
+                        {makerDone.invoice.slice(0, 22)}…
+                      </Text>
+                      <CopyButton value={makerDone.invoice} />
+                    </View>
+                  )}
+                </View>
+                <Button
+                  title="Done"
+                  variant="primary"
+                  fullWidth
+                  onPress={() => {
+                    setMakerReviewOpen(false);
+                    setMakerDone(null);
+                    setMakerAmount('');
+                    refreshAfterSwap();
+                  }}
+                />
+              </View>
+            );
+          }
+
+          const executeMakerInline = async () => {
+            if (!sats || makerExecuting) return;
+            const makerUrl = makerCatalog?.url ?? kaleidoswapMakerUrl(swapNetwork, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(swapNetwork);
+            if (!makerUrl) {
+              setMakerExecError('KaleidoSwap maker is unavailable on this network right now.');
+              return;
+            }
+            setMakerExecuting(true);
+            setMakerExecError(null);
+            try {
+              const wallet = await DatabaseService.getInstance().getActiveWallet().catch(() => null);
+              const mnemonic = wallet?.encrypted_mnemonic ?? null;
+              if (pickedRoute.action === 'reverse-v2') {
+                const created: MakerV2SwapRecord = await createMakerV2ReverseSwap({
+                  makerUrl,
+                  from: pickedRoute.rawFrom,
+                  to: pickedRoute.rawTo,
+                  invoiceAmount: sats,
+                  pairHash: pickedRoute.pairHash,
+                  mnemonic,
+                });
+                const spark: any = protocolManager.getAdapterIfAvailable('SPARK');
+                if (spark?.isConnected?.() && typeof spark.payInvoice === 'function') {
+                  await spark.payInvoice({ invoice: created.invoice });
+                  feedback.swap();
+                  setMakerDone({
+                    title: 'Swap submitted',
+                    subtitle: `${payText} → ${receiveText} via KaleidoSwap. Your swap is settling now.`,
+                    txid: created.id,
+                  });
+                } else {
+                  feedback.swap();
+                  setMakerDone({
+                    title: 'Pay Lightning invoice',
+                    subtitle: 'Spark is offline. Copy and pay this invoice from any Lightning wallet to complete the swap.',
+                    invoice: created.invoice,
+                  });
+                }
+              } else if (pickedRoute.action === 'submarine-v2') {
+                const spark: any = protocolManager.getAdapterIfAvailable('SPARK');
+                if (!spark?.isConnected?.() || typeof spark.createInvoice !== 'function') {
+                  throw new Error('Connect Spark to receive the Lightning side of this swap.');
+                }
+                const invResult = await spark.createInvoice({
+                  layer: 'BTC_LN',
+                  amount: sats,
+                  description: `KaleidoSwap ${pickedRoute.from} → ${pickedRoute.to}`,
+                });
+                const invoice = typeof invResult === 'string' ? invResult : (invResult?.invoice ?? invResult?.paymentRequest ?? '');
+                if (!invoice || !/^(lnbc|lntbs|lntb|lnbcrt)/i.test(invoice.trim())) {
+                  throw new Error('Could not generate a Lightning invoice for this swap.');
+                }
+                const created = await createMakerV2SubmarineSwap({
+                  makerUrl,
+                  from: pickedRoute.rawFrom,
+                  to: pickedRoute.rawTo,
+                  invoice,
+                  pairHash: pickedRoute.pairHash,
+                  mnemonic,
+                });
+                const rgb: any = rgbAccountAdapter();
+                if (pickedRoute.rawFrom === 'BTC' && rgb?.isConnected?.() && typeof rgb.sendTransaction === 'function') {
+                  const txid = await rgb.sendTransaction({ to: created.address, value: created.expectedAmount });
+                  if (typeof txid === 'string' && txid) {
+                    await updateMakerV2SwapStatus(created.id, 'transaction.mempool', txid).catch(() => {});
+                  }
+                  feedback.swap();
+                  setMakerDone({
+                    title: 'Swap submitted',
+                    subtitle: `${payText} → ${receiveText} via KaleidoSwap. Your Lightning payment arrives as soon as the transaction confirms.`,
+                    txid: typeof txid === 'string' ? txid : created.id,
+                  });
+                } else {
+                  feedback.swap();
+                  setMakerDone({
+                    title: 'Fund swap address',
+                    subtitle: `Send ${created.expectedAmount.toLocaleString('en-US')} ${pickedRoute.rawFrom === 'BTC' ? 'sats' : pickedRoute.rawFrom} to complete the swap.`,
+                    invoice: created.address,
+                  });
+                }
+              } else if (pickedRoute.action === 'receive-arkade') {
+                const opts = arkadeReceiveOptions();
+                if (!opts) throw new Error('Connect Arkade on this network before receiving into Arkade.');
+                const rec = await createArkadeLightningReceive({ ...opts, providerId: 'kaleidoswap' }, sats);
+                const spark: any = protocolManager.getAdapterIfAvailable('SPARK');
+                if (spark?.isConnected?.() && typeof spark.payInvoice === 'function') {
+                  await spark.payInvoice({ invoice: rec.invoice });
+                  feedback.swap();
+                  setMakerDone({
+                    title: 'Swap submitted',
+                    subtitle: `${payText} → ${receiveText} into Arkade via KaleidoSwap.`,
+                    txid: rec.rfqId,
+                  });
+                } else {
+                  feedback.swap();
+                  setMakerDone({
+                    title: 'Pay Lightning invoice',
+                    subtitle: 'Copy and pay this invoice to receive into Arkade.',
+                    invoice: rec.invoice,
+                  });
+                }
+              }
+            } catch (e: any) {
+              feedback.error();
+              setMakerExecError(e instanceof Error ? e.message : 'Swap failed. Try again.');
+            } finally {
+              setMakerExecuting(false);
+            }
+          };
+
+          return (
+            <View style={{ gap: theme.spacing[3] }}>
+              {!!makerExecError && <Callout tone="warning" message={makerExecError} />}
+              <View style={styles.confirmRow}>
+                <Text style={styles.confirmLabel}>You pay</Text>
+                <Text style={styles.confirmValue}>{payText}</Text>
+              </View>
+              <View style={styles.confirmRow}>
+                <Text style={styles.confirmLabel}>You receive</Text>
+                <Text style={styles.confirmValue}>{receiveText}</Text>
+              </View>
+              <View style={styles.confirmRow}>
+                <Text style={styles.confirmLabel}>Provider</Text>
+                <Text style={styles.confirmValue}>KaleidoSwap</Text>
+              </View>
+              <View style={styles.confirmRow}>
+                <Text style={styles.confirmLabel}>Swap fee</Text>
+                <Text style={styles.confirmValue}>{`${pickedRoute.feePercent}% · ${feeSats.toLocaleString('en-US')} sats`}</Text>
+              </View>
+              {pickedRoute.minerFee > 0 && (
+                <View style={styles.confirmRow}>
+                  <Text style={styles.confirmLabel}>Network fee</Text>
+                  <Text style={styles.confirmValue}>{`${pickedRoute.minerFee.toLocaleString('en-US')} sats`}</Text>
+                </View>
+              )}
+              <View style={{ marginTop: theme.spacing[2] }}>
+                <HoldToConfirm
+                  label={`Swap ${receiveText}`}
+                  confirmationKey={`${pickedRoute.id}:${sats}`}
+                  loading={makerExecuting}
+                  disabled={!sats || makerExecuting}
+                  onConfirm={executeMakerInline}
+                />
+              </View>
+            </View>
+          );
+        })()}
+      </Sheet>
       <Sheet
         visible={showNetworkPicker}
         title="Swap network"

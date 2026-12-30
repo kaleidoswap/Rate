@@ -73,19 +73,19 @@ export function ReceiveRequestActions({
   const details = part !== 'buttons';
   const buttons = part !== 'details';
   const ink = t.colors.text.inverse;
-  // A centred pill that grows into a block when the address opens.
+  // Full-width pill so long invoices/addresses use horizontal space cleanly.
   const addressBox = {
-    alignSelf: 'center' as const,
+    width: '100%' as const,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
     gap: t.spacing[2],
     paddingHorizontal: t.spacing[3.5],
-    paddingVertical: t.spacing[2],
+    paddingVertical: t.spacing[2.5],
     borderRadius: t.borderRadius.lg,
     backgroundColor: t.colors.surface.primary,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: t.colors.border.light,
-    maxWidth: '100%' as const,
   };
   const button = {
     minHeight: 50,
@@ -173,16 +173,18 @@ export function ReceiveRequestActions({
           accessibilityLabel={`Tap to copy ${label}`}
           style={[addressBox, copied && { borderColor: t.colors.primary[500] }]}
         >
-          {copied ? (
-            <Text style={{ color: t.colors.primary[500], fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>
-              Copied to clipboard
-            </Text>
-          ) : (
-            <AddressGroups value={value} collapsed />
-          )}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            {copied ? (
+              <Text style={{ color: t.colors.primary[500], fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>
+                Copied to clipboard
+              </Text>
+            ) : (
+              <AddressChunks value={value} head={20} tail={14} />
+            )}
+          </View>
           <Ionicons
             name={copied ? 'checkmark' : 'copy-outline'}
-            size={14}
+            size={15}
             color={copied ? t.colors.primary[500] : t.colors.text.tertiary}
           />
         </PressableScale>

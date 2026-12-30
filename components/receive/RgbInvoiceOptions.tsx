@@ -103,19 +103,84 @@ export function RgbInvoiceOptions({ support, options, onChange, requestExpirySec
       >
         <ScrollView contentContainerStyle={{ gap: t.spacing[4], paddingBottom: t.spacing[4] }} showsVerticalScrollIndicator={false}>
           {support.invoiceKind && (
-            <View style={{ gap: t.spacing[2] }}>
+            <View style={{ gap: t.spacing[2.5] }}>
               {caption('Invoice type')}
-              <SegmentedTabs<RgbInvoiceKind> scrollable={false} fill
-                options={[{ key: 'witness', label: 'Standard' }, { key: 'blinded', label: 'Private' }]}
-                value={options.kind} onChange={selectKind} />
-              {hint(options.kind === 'witness'
-                ? 'Witness invoice. The sender covers the receiving output.'
-                : 'Blinded invoice. Hides the receiving output and needs a free receive slot.')}
+              {([
+                {
+                  key: 'witness' as const,
+                  title: 'Standard',
+                  badge: 'Witness · No slot needed',
+                  detail: 'The sender funds the receiving output. Best when you have no free slots.',
+                },
+                {
+                  key: 'blinded' as const,
+                  title: 'Private',
+                  badge: 'Blinded · Higher privacy',
+                  detail: 'Hides your receiving UTXO from the sender. Requires 1 free receive slot.',
+                },
+              ]).map((opt) => {
+                const selected = options.kind === opt.key;
+                return (
+                  <TouchableOpacity
+                    key={opt.key}
+                    accessibilityRole="radio"
+                    accessibilityLabel={opt.title}
+                    accessibilityState={{ selected, checked: selected }}
+                    onPress={() => selectKind(opt.key)}
+                    activeOpacity={0.75}
+                    style={{
+                      padding: t.spacing[3],
+                      borderRadius: t.borderRadius.lg,
+                      backgroundColor: selected ? t.colors.primary[500] + '14' : t.colors.background.primary,
+                      borderWidth: 1,
+                      borderColor: selected ? t.colors.primary[500] : t.colors.border.light,
+                      gap: 4,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[2] }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[2], flex: 1 }}>
+                        <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700' }}>
+                          {opt.title}
+                        </Text>
+                        <Text style={{ color: selected ? t.colors.primary[500] : t.colors.text.tertiary, fontSize: 11, fontWeight: '600' }}>
+                          {opt.badge}
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name={selected ? 'radio-button-on' : 'radio-button-off'}
+                        size={18}
+                        color={selected ? t.colors.primary[500] : t.colors.text.tertiary}
+                      />
+                    </View>
+                    <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, lineHeight: 17 }}>
+                      {opt.detail}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
               {options.kind === 'blinded' && counts?.free === 0 && (
-                <Callout tone="warning"
-                  message={support.createUtxos
-                    ? 'No free receive slot. Create some below, or switch to Standard.'
-                    : 'No free receive slot. Switch to Standard, or create slots on your node.'} />
+                <View style={{ gap: t.spacing[2] }}>
+                  <Callout
+                    tone="warning"
+                    title="Free slot required for Private invoice"
+                    message={support.createUtxos
+                      ? 'No free receive slot. Create some below, or switch to Standard.'
+                      : 'No free receive slot. Switch to Standard, or create slots on your node.'}
+                  />
+                  {support.createUtxos && onCreateUtxos && (
+                    <Button
+                      title="Create receive slots"
+                      variant="primary"
+                      size="sm"
+                      fullWidth
+                      onPress={() => {
+                        setModalVisible(false);
+                        onCreateUtxos();
+                      }}
+                      icon={<Ionicons name="add-circle-outline" size={16} color={t.colors.text.inverse} />}
+                    />
+                  )}
+                </View>
               )}
             </View>
           )}

@@ -101,8 +101,8 @@ export function ReceiveRoutePicker({
   const current = destinations.find(d => d.account === destination);
   const currentLn = lightningDestinations?.find(d => d.account === lightningDestination);
   const summary = method === 'universal'
-    ? `${METHOD_LABELS[method]}${currentLn ? ` · ${currentLn.label}` : ''}`
-    : `${METHOD_LABELS[method]}${current ? ` · ${current.label}` : ''}`;
+    ? `${METHOD_LABELS[method]}${currentLn ? ` → ${currentLn.label}` : ''}`
+    : `${METHOD_LABELS[method]}${current ? ` → ${current.label}` : ''}`;
   const caption = { color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs, fontWeight: '600' as const, letterSpacing: 0.6, textTransform: 'uppercase' as const, marginTop: t.spacing[2] };
   const footnote = { color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs, paddingTop: t.spacing[1] };
   return <View style={{ gap: t.spacing[3], marginBottom: t.spacing[4] }}>
@@ -120,10 +120,10 @@ export function ReceiveRoutePicker({
     </TouchableOpacity>
     )}
     {(open || embedded) && <ScrollView style={{ maxHeight: embedded ? undefined : 480 }} contentContainerStyle={{ paddingBottom: t.spacing[2], gap: t.spacing[2] }}>
-        <Text style={caption}>Method</Text>
+        <Text style={caption}>1. How they pay</Text>
         {methods.map(key => <OptionRow<ReceiveMethodId> key={key} active={key === method}
           choice={{ key, title: METHOD_LABELS[key], icon: methodIcons?.[key]?.[0] }}
-          onSelect={() => { onMethod(key); if (key !== 'universal') setOpen(false); }} />)}
+          onSelect={() => { onMethod(key); if (key !== 'universal' && destinations.length <= 1) setOpen(false); }} />)}
 
         {method === 'universal' && !!chains && chains.length > 1 && onChain && <>
           <Text style={caption}>Network</Text>
@@ -133,16 +133,16 @@ export function ReceiveRoutePicker({
           <Text style={footnote}>One code can only ask for payment on one network. Accounts on other networks are left out.</Text>
         </>}
 
-        {/* Where the money lands is a choice only with more than one account to land in. */}
-        {method === 'universal' && (lightningDestinations?.length ?? 0) > 1 && onLightningDestination && <>
-          <Text style={caption}>Lightning lands in</Text>
+        {/* Always show where the balance lands so the user knows (and can pick) the destination account. */}
+        {method === 'universal' && (lightningDestinations?.length ?? 0) > 0 && onLightningDestination && <>
+          <Text style={caption}>2. Where your balance lands (Lightning)</Text>
           {destinationChoices(lightningDestinations ?? [], amountSats, showChain, iconOf(true)).map(c =>
             <OptionRow<AccountId> key={c.key} active={c.key === lightningDestination} choice={c}
               onSelect={() => { onLightningDestination(c.key); setOpen(false); }} />)}
         </>}
 
-        {method !== 'universal' && destinations.length > 1 && <>
-          <Text style={caption}>{METHOD_LABELS[method]} lands in</Text>
+        {method !== 'universal' && destinations.length > 0 && <>
+          <Text style={caption}>2. Where your balance lands</Text>
           {destinationChoices(destinations, amountSats, showChain, iconOf(method === 'lightning')).map(c =>
             <OptionRow<AccountId> key={c.key} active={c.key === destination} choice={c}
               onSelect={() => { onDestination(c.key); setOpen(false); }} />)}
