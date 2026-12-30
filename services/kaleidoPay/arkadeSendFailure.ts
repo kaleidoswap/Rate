@@ -15,7 +15,7 @@ export type ArkadeFailureCode = keyof typeof messages;
 /** Only a fixed category leaves the SDK error boundary. Never save raw messages/payloads. */
 export function arkadeFailureCode(error: unknown): ArkadeFailureCode {
   const message = error instanceof Error ? `${error.name}: ${error.message}` : '';
-  if (/sub.?dust|dust|minimum|minimal|amount must/i.test(message)) return 'amount';
+  if (/sub.?dust|dust|minimum|minimal|too small|amount must/i.test(message)) return 'amount';
   if (/insufficient|not enough|cover.*amount/i.test(message)) return 'insufficient';
   if (/rotation cutoff|expired.*signer|signer.*expired/i.test(message)) return 'signer';
   if (/invalid.*address|unknown operator signer/i.test(message)) return 'address';

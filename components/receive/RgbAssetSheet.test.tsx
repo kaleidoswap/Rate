@@ -29,3 +29,12 @@ test('only Any and the exact assets the wallet holds are listed', () => {
   fireEvent.press(screen.getByRole('radio', { name: /USDT.*Tether/, checked: false }));
   expect(onPickAsset).toHaveBeenCalledWith(held[0]);
 });
+
+test('lists preinstalled contracts when not yet held and deduplicates when held', () => {
+  const preinstalled = [{ asset_id: 'rgb:A6Nr_ndv-Cx_t3_i-YfPXoL6-pT8ibp3-CR6LH5q-fQvTsp8', ticker: 'USDT', name: 'Tether USD' }];
+  const onPickAsset = jest.fn();
+  const screen = render(<RgbAssetSheet visible accountLabel="RGB on this phone" held={[]} preinstalled={preinstalled} selectedAssetId={ANY_RGB_ASSET_ID} onClose={jest.fn()} onPickAny={jest.fn()} onPickAsset={onPickAsset} />);
+  expect(screen.getByText('Preinstalled')).toBeTruthy();
+  fireEvent.press(screen.getByRole('radio', { name: /USDT.*Tether USD/, checked: false }));
+  expect(onPickAsset).toHaveBeenCalledWith(preinstalled[0]);
+});

@@ -97,6 +97,7 @@ export default function SendScreen({ navigation, route }: Props) {
   const t = useAppTheme();
   const dispatch = useAppDispatch();
   const bitcoinUnit = useAppSelector(s => s.settings.bitcoinUnit);
+  const preferredCurrency = useAppSelector(s => s.settings?.currency || 'USD');
   const walletId = useAppSelector(s => s.wallet.activeWallet?.id);
   const rates = useFiatRates();
   usePayAccounts(walletId);
@@ -687,7 +688,44 @@ export default function SendScreen({ navigation, route }: Props) {
       preferred: !swap && !!preview && railOf(o.route.to) === railOf(preview.request.acceptedRails[0] ?? '') };
   });
   const shownSat = fixedSat ?? amountSat;
-  const usdOf = (sats: number) => usd ? `≈ $${formatSatoshisToUSD(sats, usd)}` : '';
+  const fiatOfSats = (sats: number): string => {
+    const pref = (preferredCurrency || 'USD').toLowerCase();
+    const rate = rates[pref] || rates.usd;
+    if (!rate || !Number.isFinite(sats) || sats <= 0) return '';
+    const code = rates[pref] ? pref.toUpperCase() : 'USD';
+    const symbol = code === 'EUR' ? '€' : code === 'GBP' ? '£' : code === 'JPY' ? '¥' : '$';
+    const decimals = code === 'JPY' ? 0 : 2;
+    const val = (sats / 1e8) * rate;
+    return `≈ ${symbol}${val.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} ${code}`;
+  };
+  const usdOf = (sats: number) => fiatOfSats(sats) || (usd ? `≈ $${formatSatoshisToUSD(sats, usd)}` : '');
+  const fiatOfAttempt = (a: PaymentAttempt | null): string | undefined => {
+    if (!a?.recipient) return undefined;
+    const text = a.recipient.trim();
+    const satsMatch = text.match(/^([\d,]+)\s*sats?$/i);
+    if (satsMatch) {
+      const sats = Number(satsMatch[1].replace(/,/g, ''));
+      return fiatOfSats(sats) || undefined;
+    }
+    const btcMatch = text.match(/^([\d.,]+)\s*BTC$/i);
+    if (btcMatch) {
+      const btc = Number(btcMatch[1].replace(/,/g, ''));
+      return Number.isFinite(btc) ? (fiatOfSats(Math.round(btc * 1e8)) || undefined) : undefined;
+    }
+    const stableMatch = text.match(/^([\d.,]+)\s*(USDT|USDB|USDC|USD|UTEXO USDT)$/i);
+    if (stableMatch) {
+      const usdVal = Number(stableMatch[1].replace(/,/g, ''));
+      if (!Number.isFinite(usdVal) || usdVal <= 0) return undefined;
+      const pref = (preferredCurrency || 'USD').toLowerCase();
+      const rate = rates[pref] || rates.usd;
+      const code = rates[pref] ? pref.toUpperCase() : 'USD';
+      const symbol = code === 'EUR' ? '€' : code === 'GBP' ? '£' : code === 'JPY' ? '¥' : '$';
+      const decimals = code === 'JPY' ? 0 : 2;
+      const converted = code === 'USD' || !rates.usd || !rate ? usdVal : usdVal * (rate / rates.usd);
+      return `≈ ${symbol}${converted.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} ${code}`;
+    }
+    return undefined;
+  };
   const selectedAccount = selected ? offerAccount(selected) : null;
   const feeOption = feeOptions?.find(o => o.speed === feeSpeed);
   const chooseSpeed = (next: RgbFeeSpeed) => {
@@ -1086,7 +1124,7 @@ export default function SendScreen({ navigation, route }: Props) {
     const chainWaiting = awaitingOnchainConfirmation(a);
     const failed = a.status === 'failed';
     return <View style={{ gap: t.spacing[4] }}>
-      <PaymentOutcome attempt={a} busy={busy} statusChecking={statusChecking} statusTimedOut={statusTimedOut} error={error} demo={KALEIDOPAY_DEMO} expanded={receiptExpanded} onExpandedChange={setReceiptExpanded} />
+      <PaymentOutcome attempt={a} fiatLabel={fiatOfAttempt(a)} busy={busy} statusChecking={statusChecking} statusTimedOut={statusTimedOut} error={error} demo={KALEIDOPAY_DEMO} expanded={receiptExpanded} onExpandedChange={setReceiptExpanded} />
       {(unresolvedAttempt(a) || chainWaiting) && !busy && !statusChecking && <Button
         title={chainWaiting ? 'Check confirmation' : 'Verify payment'} variant="secondary"
         onPress={() => void checkStatus()} />}
@@ -1168,6 +1206,7 @@ export default function SendScreen({ navigation, route }: Props) {
             visualSubNetwork={sentVisual.subNetwork}
             title="Sent"
             amountLabel={celebrateAttempt?.recipient}
+            fiatLabel={fiatOfAttempt(celebrateAttempt)}
             subtitle={celebrateAttempt?.recipientName ? `to ${celebrateAttempt.recipientName}` : undefined}
             rows={celebrateAttempt ? [
               { label: 'From', value: celebrateAttempt.accountName || celebrateAttempt.provider || '' },

@@ -86,14 +86,15 @@ test('refuses an Ark address of another server so another account (Bark) can tak
   } finally { off(); }
 });
 
-test('unknown fee or short balance makes the Ark option unavailable', async () => {
-  for (const [adapter, message] of [
-    [makeAdapter({ txFeeRate: '', intentFee: {} }), 'did not report'],
-    [Object.assign(makeAdapter(), { getBtcBalance: async () => ({ confirmed: 100 }) }), 'Insufficient'],
+test('unknown fee, sub-dust amount, or short balance makes the Ark option unavailable', async () => {
+  for (const [adapter, amount, message] of [
+    [makeAdapter({ txFeeRate: '', intentFee: {} }), 5_000, 'did not report'],
+    [makeAdapter(), 200, 'minimum amount of 330 sats'],
+    [Object.assign(makeAdapter(), { getBtcBalance: async () => ({ confirmed: 100 }) }), 5_000, 'Insufficient'],
   ] as const) {
     const off = registerKaleidoPayAccount(createArkadeAccount(adapter as any, 'mutinynet'));
     try {
-      const [offer] = (await quotePaymentOffers(previewTarget(arkTarget(OWN_ARK), 5_000, 'a3'))).filter(o => o.route.sourceId === 'arkade');
+      const [offer] = (await quotePaymentOffers(previewTarget(arkTarget(OWN_ARK), amount, 'a3'))).filter(o => o.route.sourceId === 'arkade');
       expect(offer.unavailable).toContain(message);
     } finally { off(); }
   }

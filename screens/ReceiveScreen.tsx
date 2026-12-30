@@ -86,7 +86,8 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { arkadeReceiveOptions, receiveAccountChain } from '../services/kaleidoPay/connect';
 import { rgbLibModule } from '../services/protocols/rgbL1';
 import { rgbOnlineOptions } from '../services/protocols/rgbOnlineOptions';
-import { UTEXO_USDT } from '../services/protocols/utexoUsdt';
+import { UTEXO_USDT, isKnownRgbUsdtAsset, preinstalledRgbAssets } from '../services/protocols/utexoUsdt';
+import { formatBitcoinAmount } from '../utils/bitcoinUnits';
 import { claimArkadeLightningReceive, createArkadeLightningReceive, type ArkadeLightningReceive } from '../services/kaleidoPay/arkadeIntents';
 import { BarkBoardingPanel } from '../components/receive/BarkBoardingPanel';
 import NostrContactsSelector from '../components/NostrContactsSelector';
@@ -202,7 +203,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   // BTC/sats display preference intentionally does NOT apply on this screen — otherwise
   // the amount field would show BTC and the USD estimate (which expects sats) would be
   // off by 1e8.
-  const bitcoinUnit = 'sats' as const;
+  const bitcoinUnit = useAppSelector((state: RootState) => state.settings?.bitcoinUnit || 'sats');
 
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
 
@@ -844,9 +845,10 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
           if (!rgbAssetAdapter?.isConnected() || !rgbAssetAdapter.createRgbInvoice) {
             throw new Error('Turn on RGB in Settings, or connect your RGB node, to receive RGB assets.');
           }
-          // No asset id (RGB_NEW) receives any RGB asset, including one not held yet.
+          // No asset id (RGB_NEW) receives any RGB asset, including one not held yet (such as preinstalled USDT before first receipt).
+          const isHeldRgbAsset = rgbAssets.some((a) => a.asset_id === selectedAsset.asset_id);
           const params = rgbInvoiceParams({
-            assetId: selectedAsset.asset_id,
+            assetId: isHeldRgbAsset ? selectedAsset.asset_id : NEW_RGB_ASSET_ID,
             expirySeconds,
             options: rgbOptions,
             amount: rgbAmountUnits,
@@ -1448,20 +1450,31 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     // Arkade and on-chain addresses don't carry an amount; offering one there
     // would suggest the payer is asked for it when they aren't.
     if (networkType === 'arkade' || networkType === 'bark' || networkType === 'onchain') return null;
-    const usd = fiatRates['usd'];
+    const pref = (preferredCurrency || 'USD').toLowerCase();
+    const rate = fiatRates[pref] || fiatRates['usd'];
+    const code = fiatRates[pref] ? pref.toUpperCase() : 'USD';
+    const symbol = code === 'EUR' ? '€' : code === 'GBP' ? '£' : code === 'JPY' ? '¥' : '$';
+    const fiatStr = rate
+      ? (() => {
+          const val = (currentAmountSats / SATS_PER_BTC) * rate;
+          const decimals = code === 'JPY' ? 0 : 2;
+          return `≈ ${symbol}${val.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} ${code}`;
+        })()
+      : null;
     const edit = () => {
       receiveLog('tap.amountRow', { amount, networkType, asset: selectedAsset.ticker });
       setShowAmountEditor(true);
     };
     // With an amount it is the headline under the QR; without, a small "add" pill.
     if (currentAmountSats > 0) {
-      const sub = [usd ? `≈ $${((currentAmountSats / SATS_PER_BTC) * usd).toFixed(2)}` : null, note ? `“${note}”` : null].filter(Boolean).join(' · ');
+      const formattedAmount = formatBitcoinAmount(currentAmountSats, bitcoinUnit);
+      const sub = [fiatStr, note ? `“${note}”` : null].filter(Boolean).join(' · ');
       return (
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit request, ${currentAmountSats.toLocaleString('en-US')} sats${sub ? `, ${sub}` : ''}`}
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit request, ${formattedAmount} ${bitcoinUnit}${sub ? `, ${sub}` : ''}`}
           onPress={edit} activeOpacity={0.7} style={{ alignItems: 'center', marginTop: theme.spacing[2], marginBottom: theme.spacing[1] }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: theme.spacing[1.5] }}>
-            <AmountText style={styles.amountHeadline}>{currentAmountSats.toLocaleString('en-US')}</AmountText>
-            <Text style={styles.amountHeadlineUnit}>sats</Text>
+            <AmountText style={styles.amountHeadline}>{formattedAmount}</AmountText>
+            <Text style={styles.amountHeadlineUnit}>{bitcoinUnit}</Text>
             <Ionicons name="pencil" size={14} color={theme.colors.primary[500]} />
           </View>
           {!!sub && <Text style={styles.amountRowLabel} numberOfLines={1}>{sub}</Text>}
@@ -1535,7 +1548,10 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   const mintMatched = mintReceipt && receiveAccountChain('RGB') === 'signet' && depositMonitor.assetId === UTEXO_USDT.signet;
   // The contract in the transfer identifies a first Mint receipt even before the inventory refreshes.
   let receivedTicker = assets.find(a => a.asset_id === depositMonitor.assetId)?.ticker
-    ?? (depositMonitor.assetId?.startsWith('rgb:') ? 'RGB asset' : depositMonitor.assetId && depositMonitor.assetId !== selectedAsset.asset_id ? depositMonitor.assetId : selectedAsset.ticker);
+    ?? (isKnownRgbUsdtAsset(depositMonitor.assetId) ? 'USDT'
+      : depositMonitor.assetId?.startsWith('rgb:') ? 'RGB asset'
+      : depositMonitor.assetId && depositMonitor.assetId !== selectedAsset.asset_id ? depositMonitor.assetId
+      : selectedAsset.ticker);
   if (mintReceipt) receivedTicker = mintMatched ? 'Utexo USDT' : 'RGB asset';
   else if (depositMonitor.assetId === 'MULTIPLE') receivedTicker = 'Multiple assets';
   else if (depositMonitor.assetId === 'BTC') receivedTicker = 'BTC';
@@ -1959,6 +1975,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
         onClose={() => setShowRgbAssets(false)}
         accountLabel={rgbLabel}
         held={rgbAssets}
+        preinstalled={preinstalledRgbAssets(receiveAccountChain('RGB'))}
         selectedAssetId={selectedAsset.asset_id}
         onPickAny={() => receiveRgbAsset(null)}
         onPickAsset={receiveRgbAsset}

@@ -1,5 +1,5 @@
 import { recoverArkadePending } from '../protocols/arkadePending';
-import { arkadeSendFailure, recordArkadeSendFailure } from './arkadeSendFailure';
+import { arkadeFailureCode, arkadeSendFailure, recordArkadeSendFailure } from './arkadeSendFailure';
 /**
  * Arkade as KaleidoPay accounts:
  *  - `arkade`: pays an Ark address on this wallet's own Ark server directly, and pays
@@ -28,14 +28,28 @@ export interface ArkadePayAdapter {
   isConnected?(): boolean;
 }
 interface ArkadeInternals {
-  arkInfo?: { signerPubkey?: string; deprecatedSigners?: { pubkey: string; cutoffDate: bigint }[]; network?: string; fees?: { txFeeRate?: string; intentFee?: Record<string, string | undefined> } } | null;
+  arkInfo?: { signerPubkey?: string; deprecatedSigners?: { pubkey: string; cutoffDate: bigint }[]; network?: string; dust?: bigint | number | string; fees?: { txFeeRate?: string; intentFee?: Record<string, string | undefined> } } | null;
   arkSdk?: { classifyContractSigner?: (key: string, info: any) => { status: string }; ArkAddress?: { decode(address: string): { serverPubKey: Uint8Array } }; Estimator?: new (config: Record<string, unknown>) => { evalOnchainOutput(o: { amount: bigint; script: string }): { satoshis: number } } } | null;
 }
 
 const QUOTE_TTL_S = 120;
+/** Standard P2TR dust limit on Arkade when the server does not report a custom dust threshold. */
+export const ARKADE_DEFAULT_DUST_SAT = 330;
 const FEE_UNAVAILABLE = 'Arkade did not report its fee for this payment, so a complete quote is not available.';
 const internals = (adapter: ArkadePayAdapter) => adapter as unknown as ArkadeInternals;
 const toHex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+
+/** Minimum sendable amount on Arkade (server dust limit, defaulting to 330 sats). */
+export function arkadeMinAmountSat(adapter: ArkadePayAdapter): number {
+  const raw = internals(adapter).arkInfo?.dust;
+  if (typeof raw === 'bigint' && raw > 0n && raw <= BigInt(Number.MAX_SAFE_INTEGER)) return Number(raw);
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.ceil(raw);
+  if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) {
+    const n = Number(raw.trim());
+    if (Number.isSafeInteger(n) && n > 0) return n;
+  }
+  return ARKADE_DEFAULT_DUST_SAT;
+}
 
 /** A fee number the server states (sats, or sat/vB); '' / missing / malformed is unknown. */
 function statedNumber(value: unknown): number | null {
@@ -160,6 +174,10 @@ export function createArkadeAccount(adapter: ArkadePayAdapter, network: Network,
     const address = preview.addresses?.ark ?? preview.code.arkAddress;
     if (route.kind !== 'direct' || route.to !== `ark:${network}` || !address) throw new Error('The request has no Ark address.');
     assertOwnArkServer(adapter, address);
+    const minSat = arkadeMinAmountSat(adapter);
+    if (preview.request.amountSat < minSat) {
+      throw new Error(`Below Arkade's minimum amount of ${minSat.toLocaleString('en-US')} sats.`);
+    }
     const fee = arkadeOffchainFee(adapter);
     if (fee === null) throw new Error(FEE_UNAVAILABLE);
     const total = preview.request.amountSat + fee;
@@ -211,6 +229,9 @@ export function createArkadeAccount(adapter: ArkadePayAdapter, network: Network,
       try { sent = await adapter.sendPayment({ invoice: address, amount: accepted.recipientSat }); }
       catch (error) {
         await recordArkadeSendFailure(attemptId, error).catch(() => undefined);
+        if (arkadeFailureCode(error) === 'amount') {
+          throw new PaymentNotSentError(`${arkadeSendFailure(error)} Nothing was sent.`);
+        }
         return persist(ref(attemptId), { status: 'unknown', detail: `${arkadeSendFailure(error)} The payment outcome is unverified; check Activity before trying again.` });
       }
       // An out-of-round Ark payment is final once the server cosigns it, which is when the call returns.
@@ -244,6 +265,10 @@ export function createArkadeOnchainAccount(adapter: ArkadePayAdapter, network: N
     const address = preview.code.address;
     if (route.kind !== 'direct' || route.to !== `btc:${network}` || !address) throw new Error('The request has no bitcoin address.');
     if (typeof adapter.offboard !== 'function') throw new Error('This Arkade wallet version cannot send on-chain.');
+    const minSat = arkadeMinAmountSat(adapter);
+    if (preview.request.amountSat < minSat) {
+      throw new Error(`Below Arkade's minimum amount of ${minSat.toLocaleString('en-US')} sats.`);
+    }
     const fee = arkadeOffboardFee(adapter, preview.request.amountSat, outputScriptHex(address, network));
     if (fee === null) throw new Error(FEE_UNAVAILABLE);
     const total = preview.request.amountSat + fee;

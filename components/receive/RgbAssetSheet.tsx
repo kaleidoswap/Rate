@@ -15,17 +15,21 @@ export interface RgbAssetChoice {
   icon?: string;
 }
 
-export function RgbAssetSheet({ visible, onClose, accountLabel, held, selectedAssetId, onPickAny, onPickAsset }: {
+export function RgbAssetSheet({ visible, onClose, accountLabel, held, preinstalled = [], selectedAssetId, onPickAny, onPickAsset }: {
   visible: boolean;
   onClose: () => void;
   /** Where it lands: RGB on this phone or the RGB Lightning node. */
   accountLabel: string;
   held: RgbAssetChoice[];
+  /** Official preinstalled RGB contracts for the active network (e.g. USDT). */
+  preinstalled?: RgbAssetChoice[];
   selectedAssetId?: string;
   onPickAny: () => void;
   onPickAsset: (asset: RgbAssetChoice) => void;
 }) {
   const t = useAppTheme();
+  const heldIds = new Set(held.map(a => a.asset_id));
+  const extraPreinstalled = preinstalled.filter(a => !heldIds.has(a.asset_id));
 
   const row = (key: string, icon: React.ReactNode, title: string, detail: string, onPress: () => void) => {
     const checked = selectedAssetId === key;
@@ -48,6 +52,15 @@ export function RgbAssetSheet({ visible, onClose, accountLabel, held, selectedAs
     <Sheet visible={visible} onClose={onClose} title="Receive an RGB asset" subtitle={`Received on-chain into ${accountLabel}`}>
       <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ gap: t.spacing[2], paddingBottom: t.spacing[2] }}>
         {row(ANY_RGB_ASSET_ID, <RgbIcon size={22} />, 'Any RGB asset', 'The sender chooses, including assets you don’t hold yet.', onPickAny)}
+        {extraPreinstalled.length > 0 && <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, marginTop: t.spacing[2] }}>
+          Preinstalled
+        </Text>}
+        {extraPreinstalled.map(asset => {
+          const label = asset.ticker || asset.name;
+          const detail = [asset.name !== label ? asset.name : '', shortContractId(asset.asset_id)].filter(Boolean).join(' · ');
+          return row(asset.asset_id, <AssetIcon ticker={asset.ticker} logoUri={asset.icon} protocol="RGB" size={22} showBadge={false} />,
+            label, detail, () => onPickAsset(asset));
+        })}
         {held.length > 0 && <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, marginTop: t.spacing[2] }}>
           Assets you hold
         </Text>}
