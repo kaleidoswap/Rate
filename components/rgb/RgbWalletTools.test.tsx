@@ -3,10 +3,9 @@ import { Alert } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { RgbWalletTools } from './RgbWalletTools';
 
-let mockLevel = 'advanced';
 let mockAdapter: any = null;
 jest.mock('../../store/hooks', () => ({
-  useAppSelector: (f: any) => f({ settings: { disclosureLevel: mockLevel }, assets: { rgbAssets: [] } }),
+  useAppSelector: (f: any) => f({ settings: { disclosureLevel: 'lite' }, assets: { rgbAssets: [] } }),
   useAppDispatch: () => jest.fn(),
 }));
 jest.mock('../../services/protocols', () => ({ rgbAccountAdapter: () => mockAdapter }));
@@ -15,38 +14,22 @@ const mockDeleteFailed = jest.fn(async () => true);
 jest.mock('../../services/rgbWallet', () => ({ deleteFailedRgbTransfers: () => mockDeleteFailed() }));
 jest.mock('./DrainSheet', () => ({ DrainSheet: ({ visible }: any) => (visible ? require('react').createElement(require('react-native').Text, null, 'Drain sheet open') : null) }));
 jest.mock('../../store/slices/walletSlice', () => ({ loadBtcBalance: () => ({ type: 'loadBtcBalance' }) }));
-jest.mock('./IssueAssetSheet', () => ({ IssueAssetSheet: ({ visible, onIssued }: any) => (visible ? require('react').createElement(require('react-native').Text, { onPress: onIssued }, 'Issue sheet open') : null) }));
 
 const device = { protocolName: 'RGB_L1', isConnected: () => true, listUnspents: jest.fn(), createRgbUtxos: jest.fn(), issueAssetNia: jest.fn(), account: { issueAssetCfa: jest.fn() } };
 
-beforeEach(() => { mockLevel = 'advanced'; mockAdapter = device; });
+beforeEach(() => { mockAdapter = device; });
 
-test('Advanced shows UTXOs and issuing for RGB on this phone, and opens each sheet', () => {
-  const onIssued = jest.fn();
-  const screen = render(<RgbWalletTools onIssued={onIssued} />);
-  fireEvent.press(screen.getByLabelText('UTXOs'));
-  expect(screen.getByText('UTXO sheet open')).toBeTruthy();
-  expect(screen.getByLabelText('Issue an asset').props.accessibilityHint).toBe('A new token or collectible');
-  fireEvent.press(screen.getByLabelText('Issue an asset'));
-  fireEvent.press(screen.getByText('Issue sheet open'));
-  expect(onIssued).toHaveBeenCalledTimes(1);
-  expect(screen.getByText('Issue sheet open')).toBeTruthy();
-});
-
-test('Lite exposes asset and UTXO management inside settings and keeps advanced maintenance hidden', () => {
-  mockLevel = 'lite';
-  mockAdapter = { ...device, account: { ...device.account, capabilities: () => ({ drain: true, deleteTransfers: true }) } };
+test('shows UTXO & Slot management for RGB on this phone without offering asset issuance', () => {
   const screen = render(<RgbWalletTools />);
-  expect(screen.getByLabelText('UTXOs')).toBeTruthy();
-  expect(screen.getByLabelText('Issue an asset')).toBeTruthy();
-  expect(screen.queryByLabelText('Send all bitcoin')).toBeNull();
-  expect(screen.queryByLabelText('Remove failed transfers')).toBeNull();
+  fireEvent.press(screen.getByLabelText('Manage UTXOs & Slots'));
+  expect(screen.getByText('UTXO sheet open')).toBeTruthy();
+  expect(screen.queryByLabelText('Issue an asset')).toBeNull();
 });
 
 test('the node over NWC shows only what its connection allows, and never issuing', () => {
   mockAdapter = { protocolName: 'RGB_LN', isConnected: () => true, walletType: () => 'rln', hasRlnMethod: (m: string) => m === 'rln_list_unspents' };
   const screen = render(<RgbWalletTools />);
-  expect(screen.getByLabelText('UTXOs')).toBeTruthy();
+  expect(screen.getByLabelText('Manage UTXOs & Slots')).toBeTruthy();
   expect(screen.queryByLabelText('Issue an asset')).toBeNull();
   mockAdapter = { ...mockAdapter, hasRlnMethod: () => false };
   expect(render(<RgbWalletTools />).toJSON()).toBeNull();

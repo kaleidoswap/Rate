@@ -35,10 +35,11 @@ export interface RgbNodeSummary {
 export const RGB_STATUS = { connected: 'Connected', notConnected: 'Not connected' } as const;
 
 type Place = 'phone' | 'node';
-type Section = 'backup' | 'assets' | 'advanced';
+type Section = 'storage' | 'backup' | 'connection';
 
-function SettingsCard({ title, icon, expanded, onPress, children }: {
+function SettingsCard({ title, subtitle, icon, expanded, onPress, children }: {
   title: string;
+  subtitle?: string;
   icon: keyof typeof Ionicons.glyphMap;
   expanded: boolean;
   onPress: () => void;
@@ -48,8 +49,11 @@ function SettingsCard({ title, icon, expanded, onPress, children }: {
     <View style={styles.card}>
       <TouchableOpacity accessible accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded }}
         activeOpacity={0.7} onPress={onPress} style={styles.row}>
-        <Ionicons name={icon} size={18} color={theme.colors.text.secondary} />
-        <Text style={[styles.text, styles.label]}>{title}</Text>
+        <Ionicons name={icon} size={18} color={theme.colors.primary[500]} />
+        <View style={styles.text}>
+          <Text style={styles.label}>{title}</Text>
+          {!!subtitle && <Text style={styles.description} numberOfLines={1}>{subtitle}</Text>}
+        </View>
         <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={theme.colors.text.tertiary} />
       </TouchableOpacity>
       {expanded && <View style={styles.cardBody}>{children}</View>}
@@ -68,7 +72,6 @@ export function RgbAccountSettings({ walletId, node, onOpenNode, onChanged, allo
   const { t } = useAppLanguage();
   const [openSection, setOpenSection] = useState<Section | null>(null);
   const toggleSection = (section: Section) => setOpenSection(current => current === section ? null : section);
-  const [inventoryRevision, setInventoryRevision] = useState(0);
   const [preferredPlace, setPlace] = useState<Place>(node.connected || !RGB_L1_ENABLED ? 'node' : 'phone');
   useEffect(() => { if (node.connected) setPlace('node'); }, [node.connected]);
 
@@ -106,9 +109,43 @@ export function RgbAccountSettings({ walletId, node, onOpenNode, onChanged, allo
             <Text style={styles.description}>{t('Backup')}</Text>
             <Text style={[styles.description, styles.backupValue]} accessibilityLiveRegion="polite">{backupLine}</Text>
           </View>
+          {showPhone && (
+            <View style={styles.modeSwitchWrap}>
+              <SegmentedTabs<Place> scrollable={false} fill value={place} onChange={setPlace}
+                options={[
+                  { key: 'phone', label: t('This phone'), icon: inUse === 'phone' ? 'checkmark-circle' : 'phone-portrait-outline' },
+                  { key: 'node', label: t('RGB node'), ...(inUse === 'node' ? { icon: 'checkmark-circle' as const } : { renderIcon: (_c: string, size: number) => <RgbNodeIcon size={size} /> }) },
+                ]} />
+              {place !== inUse && <Text style={styles.hint}>
+                {t(place === 'phone'
+                  ? 'On-chain assets use the wallet on this phone.'
+                  : 'Connecting a node moves RGB operations to that node. Your on-device assets stay on this phone.')}
+              </Text>}
+            </View>
+          )}
         </View>
+        {notice}
 
-        <SettingsCard title={t('Backup & recovery')} icon="cloud-upload-outline" expanded={openSection === 'backup'} onPress={() => toggleSection('backup')}>
+        <SettingsCard
+          title={t('Storage & Receive Slots')}
+          subtitle={t('UTXOs, receive slots & wallet assets')}
+          icon="layers-outline"
+          expanded={openSection === 'storage'}
+          onPress={() => toggleSection('storage')}
+        >
+          {inUse ? <React.Fragment key={`assets/${walletScope}`}>
+            <RgbWalletTools />
+            <RgbWalletAssets protocol={inUse === 'phone' ? 'RGB_L1' : 'RGB_LN'} walletId={walletId}
+              network={inUse === 'phone' ? enabledNetwork ?? undefined : node.network} />
+          </React.Fragment> : <Text style={[styles.description, styles.backupInfo]}>{t('Connect your RGB wallet to view its assets and UTXOs.')}</Text>}
+        </SettingsCard>
+
+        <SettingsCard
+          title={t('Backup & recovery')}
+          icon="cloud-upload-outline"
+          expanded={openSection === 'backup'}
+          onPress={() => toggleSection('backup')}
+        >
           {nodeMode ? (
             <View style={styles.backupInfo}>
               <Text style={styles.label}>{t('Node backup')}</Text>
@@ -120,34 +157,13 @@ export function RgbAccountSettings({ walletId, node, onOpenNode, onChanged, allo
             </View>
           ) : backup}
         </SettingsCard>
-        {notice}
 
-        <SettingsCard title={t('Assets & UTXOs')} icon="layers-outline" expanded={openSection === 'assets'} onPress={() => toggleSection('assets')}>
-          {inUse ? <React.Fragment key={`assets/${walletScope}`}>
-            <RgbWalletTools onIssued={() => setInventoryRevision(value => value + 1)} />
-            <RgbWalletAssets key={inventoryRevision} protocol={inUse === 'phone' ? 'RGB_L1' : 'RGB_LN'} walletId={walletId}
-              network={inUse === 'phone' ? enabledNetwork ?? undefined : node.network} />
-          </React.Fragment> : <Text style={[styles.description, styles.backupInfo]}>{t('Connect your RGB wallet to view its assets and UTXOs.')}</Text>}
-        </SettingsCard>
-
-        <SettingsCard title={t('Advanced')} icon="options-outline" expanded={openSection === 'advanced'} onPress={() => toggleSection('advanced')}>
-          {showPhone && (
-            <>
-              <View style={styles.tabs}>
-                <SegmentedTabs<Place> scrollable={false} fill value={place} onChange={setPlace}
-                  options={[
-                    { key: 'phone', label: t('This phone'), icon: inUse === 'phone' ? 'checkmark-circle' : 'phone-portrait-outline' },
-                    { key: 'node', label: t('RGB node'), ...(inUse === 'node' ? { icon: 'checkmark-circle' as const } : { renderIcon: (_c: string, size: number) => <RgbNodeIcon size={size} /> }) },
-                  ]} />
-              </View>
-              {place !== inUse && <Text style={styles.hint}>
-                {t(place === 'phone'
-                  ? 'On-chain assets use the wallet on this phone.'
-                  : 'Connecting a node moves RGB operations to that node. Your on-device assets stay on this phone.')}
-              </Text>}
-            </>
-          )}
-
+        <SettingsCard
+          title={t('Connection & validation')}
+          icon="git-network-outline"
+          expanded={openSection === 'connection'}
+          onPress={() => toggleSection('connection')}
+        >
           {place === 'phone' ? connection : (
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={t(node.connected ? 'Manage RGB node' : 'Connect an RGB node')}
               onPress={onOpenNode} activeOpacity={0.7} style={styles.row}>
@@ -191,6 +207,7 @@ const styles = StyleSheet.create({
   backupInfo: { paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2] },
   status: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2], paddingHorizontal: theme.spacing[2.5], paddingVertical: theme.spacing[1.5] },
   statusTitle: { fontSize: theme.typography.fontSize.sm, fontWeight: '700', color: theme.colors.text.primary },
+  modeSwitchWrap: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border.light, padding: theme.spacing[2] },
   tabs: { margin: theme.spacing[1.5] },
   hint: { fontSize: theme.typography.fontSize.xs, color: theme.colors.text.secondary, paddingHorizontal: theme.spacing[2.5], paddingVertical: theme.spacing[1] },
   row: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2], paddingHorizontal: theme.spacing[2.5], minHeight: 44, paddingVertical: theme.spacing[1] },

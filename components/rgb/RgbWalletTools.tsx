@@ -4,28 +4,22 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { useAppLanguage } from '../../localization/useAppLanguage';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
-import { selectDisclosureLevel } from '../../store/slices/settingsSlice';
 import { refreshRgbAssets } from '../../store/slices/assetsSlice';
 import { rgbAccountAdapter } from '../../services/protocols';
 import { rgbWalletErrorMessage, rgbWalletSupport } from '../../utils/rgb-wallet';
 import { deleteFailedRgbTransfers } from '../../services/rgbWallet';
 import { feedback } from '../../utils/feedback';
 import { RgbUtxoSheet } from './RgbUtxoSheet';
-import { IssueAssetSheet } from './IssueAssetSheet';
 import { DrainSheet } from './DrainSheet';
 import { loadBtcBalance } from '../../store/slices/walletSlice';
-import type { IssuedRgbAsset } from '../../services/rgbWallet';
 
 const NO_ASSETS: never[] = [];
 
-/** The RGB account's UTXO and issuance sheets, opened from anywhere that lists the RGB wallet's tools. */
-export function useRgbWalletSheets({ onViewAsset, onIssued }: {
-  onViewAsset?: (asset: IssuedRgbAsset) => void;
-  onIssued?: () => void;
-} = {}) {
+/** The RGB account's UTXO and drain sheets, opened from anywhere that lists the RGB wallet's tools. */
+export function useRgbWalletSheets() {
   const dispatch = useAppDispatch();
   const assets = (useAppSelector(s => s.assets?.rgbAssets) ?? NO_ASSETS) as Array<{ asset_id: string; ticker: string; precision?: number }>;
-  const [open, setOpen] = useState<'utxos' | 'issue' | 'drain' | null>(null);
+  const [open, setOpen] = useState<'utxos' | 'drain' | null>(null);
   const [reason, setReason] = useState<string | undefined>();
   const refresh = () => { void dispatch(refreshRgbAssets()); };
   const close = () => { setOpen(null); setReason(undefined); };
@@ -33,25 +27,18 @@ export function useRgbWalletSheets({ onViewAsset, onIssued }: {
   const sheets = (
     <>
       <RgbUtxoSheet visible={open === 'utxos'} onClose={close} assets={assets} reason={reason} onCreated={refresh} />
-      <IssueAssetSheet visible={open === 'issue'} onClose={close} onIssued={() => { refresh(); onIssued?.(); }}
-        onCreateUtxos={() => { setReason('Issuing needs a free receive slot. Create some here, then issue once they confirm.'); setOpen('utxos'); }}
-        onViewAsset={onViewAsset ? (asset) => { close(); onViewAsset(asset); } : undefined} />
       {open === 'drain' && <DrainSheet visible onClose={close} onDrained={() => { void dispatch(loadBtcBalance()); }} />}
     </>
   );
-  return { sheets, openUtxos: () => setOpen('utxos'), openIssue: () => setOpen('issue'), openDrain: () => setOpen('drain') };
+  return { sheets, openUtxos: () => setOpen('utxos'), openDrain: () => setOpen('drain') };
 }
 
-/** Settings › RGB: UTXOs and issuing, for the RGB account in use. */
-export function RgbWalletTools({ onViewAsset, onIssued }: {
-  onViewAsset?: (asset: IssuedRgbAsset) => void;
-  onIssued?: () => void;
-}) {
+/** Settings › RGB: UTXO & slot management and maintenance tools, for the RGB account in use. */
+export function RgbWalletTools() {
   const t = useAppTheme();
   const { t: translate } = useAppLanguage();
-  const level = useAppSelector(selectDisclosureLevel);
   const support = rgbWalletSupport(rgbAccountAdapter());
-  const { sheets, openUtxos, openIssue, openDrain } = useRgbWalletSheets({ onViewAsset, onIssued });
+  const { sheets, openUtxos, openDrain } = useRgbWalletSheets();
   if (!support.kind) return null;
   const clearFailed = () => Alert.alert(
     'Remove failed transfers?',
@@ -71,10 +58,9 @@ export function RgbWalletTools({ onViewAsset, onIssued }: {
     ],
   );
   const rows = [
-    ...(support.listUtxos || support.createUtxos ? [{ key: 'utxos', icon: 'cube-outline' as const, label: 'UTXOs', detail: 'Which outputs hold assets, which are free, and creating more', onPress: openUtxos }] : []),
-    ...(support.issue.length ? [{ key: 'issue', icon: 'add-circle-outline' as const, label: 'Issue an asset', detail: support.issue.length > 1 ? 'A new token or collectible' : 'A new token', onPress: openIssue }] : []),
-    ...(level === 'advanced' && support.deleteTransfer ? [{ key: 'clear', icon: 'trash-outline' as const, label: 'Remove failed transfers', detail: 'Tidy the history: failed and expired transfers moved nothing', onPress: clearFailed }] : []),
-    ...(level === 'advanced' && support.drain ? [{ key: 'drain', icon: 'exit-outline' as const, label: 'Send all bitcoin', detail: 'Empty the plain bitcoin to one address; assets stay', onPress: openDrain }] : []),
+    ...(support.listUtxos || support.createUtxos ? [{ key: 'utxos', icon: 'cube-outline' as const, label: 'Manage UTXOs & Slots', detail: 'Assets, free receive slots and bitcoin for fees', onPress: openUtxos }] : []),
+    ...(support.deleteTransfer ? [{ key: 'clear', icon: 'trash-outline' as const, label: 'Remove failed transfers', detail: 'Tidy the history: failed and expired transfers moved nothing', onPress: clearFailed }] : []),
+    ...(support.drain ? [{ key: 'drain', icon: 'exit-outline' as const, label: 'Send all bitcoin', detail: 'Empty the plain bitcoin to one address; assets stay', onPress: openDrain }] : []),
   ];
   if (!rows.length) return null;
 
@@ -84,13 +70,18 @@ export function RgbWalletTools({ onViewAsset, onIssued }: {
         {rows.map((row, index) => (
           <TouchableOpacity key={row.key} accessibilityRole="button" accessibilityLabel={translate(row.label)}
             accessibilityHint={translate(row.detail)} activeOpacity={0.7} onPress={() => { feedback.select(); row.onPress(); }}
-            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: t.spacing[2],
-              paddingHorizontal: t.spacing[2.5], paddingVertical: t.spacing[1], borderTopColor: t.colors.border.light,
+            style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: t.spacing[2.5],
+              paddingHorizontal: t.spacing[3], paddingVertical: t.spacing[2], borderTopColor: t.colors.border.light,
               borderTopWidth: index ? StyleSheet.hairlineWidth : 0 }}>
-            <Ionicons name={row.icon} size={18} color={t.colors.text.secondary} />
-            <Text style={{ flex: 1, fontSize: t.typography.fontSize.sm, fontWeight: '600', color: t.colors.text.primary }}>
-              {translate(row.label)}
-            </Text>
+            <Ionicons name={row.icon} size={18} color={row.key === 'utxos' ? t.colors.primary[500] : t.colors.text.secondary} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ fontSize: t.typography.fontSize.sm, fontWeight: '600', color: t.colors.text.primary }}>
+                {translate(row.label)}
+              </Text>
+              <Text style={{ fontSize: t.typography.fontSize.xs, color: t.colors.text.secondary, marginTop: 1 }} numberOfLines={1}>
+                {translate(row.detail)}
+              </Text>
+            </View>
             <Ionicons name="chevron-forward" size={16} color={t.colors.text.tertiary} />
           </TouchableOpacity>
         ))}

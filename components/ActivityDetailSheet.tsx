@@ -281,6 +281,62 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
                         </View>
                     </View>
                     {!!statusDetail && <Text style={styles.statusDetail}>{statusDetail}</Text>}
+                    {!!rgb && (() => {
+                        const failed = cancelled || rgb.status === 'failed';
+                        const step = failed ? 0
+                            : rgb.status === 'settled' ? 3
+                            : rgb.status === 'waiting-confirmations' ? 2
+                            : 1;
+                        const steps = [
+                            { n: 1, label: rgb.direction === 'outgoing' ? 'Accepted' : 'Sender' },
+                            { n: 2, label: 'Bitcoin' },
+                            { n: 3, label: 'Done' },
+                        ];
+                        return (
+                            <View style={styles.rgbTimeline} accessibilityLabel={`RGB transfer progress: ${failed ? 'Failed' : step === 3 ? 'Settled' : step === 2 ? 'Confirming on Bitcoin' : 'Waiting for counterparty'}`}>
+                                {steps.map((s, idx) => {
+                                    const done = !failed && step > s.n;
+                                    const active = !failed && step === s.n;
+                                    const dotBg = failed
+                                        ? theme.colors.error[500] + '26'
+                                        : done
+                                            ? theme.colors.primary[500]
+                                            : active
+                                                ? theme.colors.warning[500]
+                                                : theme.colors.surface.secondary;
+                                    const dotFg = failed
+                                        ? theme.colors.error[500]
+                                        : (done || active)
+                                            ? theme.colors.text.inverse
+                                            : theme.colors.text.tertiary;
+                                    return (
+                                        <React.Fragment key={s.n}>
+                                            <View style={styles.rgbTimelineStep}>
+                                                <View style={[styles.rgbTimelineDot, { backgroundColor: dotBg }]}>
+                                                    {done ? (
+                                                        <Ionicons name="checkmark" size={12} color={dotFg} />
+                                                    ) : failed && idx === 0 ? (
+                                                        <Ionicons name="close" size={12} color={dotFg} />
+                                                    ) : (
+                                                        <Text style={[styles.rgbTimelineDotText, { color: dotFg }]}>{s.n}</Text>
+                                                    )}
+                                                </View>
+                                                <Text style={[styles.rgbTimelineLabel, (done || active) && { color: theme.colors.text.primary, fontWeight: '600' }]}>
+                                                    {s.label}
+                                                </Text>
+                                            </View>
+                                            {idx < steps.length - 1 && (
+                                                <View style={[
+                                                    styles.rgbTimelineLine,
+                                                    { backgroundColor: !failed && step > s.n ? theme.colors.primary[500] : theme.colors.border.light },
+                                                ]} />
+                                            )}
+                                        </React.Fragment>
+                                    );
+                                })}
+                            </View>
+                        );
+                    })()}
                 </View>
 
                     {unconfirmedSwap && <>
@@ -500,6 +556,44 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
         fontSize: theme.typography.fontSize.sm,
         color: theme.colors.text.secondary,
         textAlign: 'center',
+    },
+    rgbTimeline: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        width: '100%',
+        marginTop: theme.spacing[3],
+        paddingHorizontal: theme.spacing[3],
+        paddingVertical: theme.spacing[2.5],
+        borderRadius: theme.borderRadius.lg,
+        backgroundColor: theme.colors.surface.primary,
+        borderWidth: 1,
+        borderColor: theme.colors.border.light,
+    },
+    rgbTimelineStep: {
+        alignItems: 'center',
+        gap: 4,
+    },
+    rgbTimelineDot: {
+        width: 22,
+        height: 22,
+        borderRadius: 11,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    rgbTimelineDotText: {
+        fontSize: 11,
+        fontWeight: '700',
+    },
+    rgbTimelineLabel: {
+        fontSize: 11,
+        color: theme.colors.text.tertiary,
+    },
+    rgbTimelineLine: {
+        flex: 1,
+        height: 2,
+        marginHorizontal: theme.spacing[1.5],
+        marginBottom: 14,
+        borderRadius: 1,
     },
     rowLabel: {
         fontSize: theme.typography.fontSize.sm,
