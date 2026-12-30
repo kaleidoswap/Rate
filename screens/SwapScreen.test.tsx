@@ -71,11 +71,18 @@ describe('the KaleidoSwap maker\'s routes', () => {
     const view = render(<SwapScreen navigation={{ navigate }} />);
     await waitFor(() => expect(view.getByText('Min 10,000 · Max 1,900,000 sats')).toBeTruthy(), { timeout: 3000 });
     expect(view.queryByText('KaleidoSwap Routes')).toBeNull();
-    expect(view.getByText('KaleidoSwap · 0.4% fee + 2,280 sats network fee')).toBeTruthy();
+    // Fees and the estimate are a section of their own, apart from the two amounts.
+    expect(view.getByText('Fees and estimate')).toBeTruthy();
+    expect(view.getByText('0.4%')).toBeTruthy();
+    expect(view.getByText('2,280 sats')).toBeTruthy();
+    expect(view.queryByText('You receive about')).toBeNull();
     expect(view.getByText('Enter amount')).toBeTruthy();
 
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '20000');
     expect(view.getByText(/≈ 17,640/)).toBeTruthy(); // 20,000 − 0.4% − 2,280
+    expect(view.getByText('0.4% · 80 sats')).toBeTruthy();
+    expect(view.getByText('You receive about')).toBeTruthy();
+    expect(view.getByText('17,640 sats')).toBeTruthy();
     fireEvent.press(view.getByText('Continue'));
     expect(navigate).toHaveBeenCalledWith('MakerRoutes', { initialRouteId: 'reverse:BTC:BTC', network: 'mainnet', initialAmount: '20000' });
   });

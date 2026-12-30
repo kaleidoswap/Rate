@@ -1342,14 +1342,18 @@ export default function SwapScreen({ navigation, route }: Props) {
             )}
             {renderTokenButton(side)}
           </View>
-          {!!route && (
-            <Text style={styles.balanceFooter}>
-              {typed ? makerRouteRange(route) : `KaleidoSwap · ${route.feePercent}% fee${route.minerFee ? ` + ${route.minerFee.toLocaleString('en-US')} sats network fee` : ''}`}
-            </Text>
-          )}
+          {!!route && typed && <Text style={styles.balanceFooter}>{makerRouteRange(route)}</Text>}
         </View>
       );
     };
+    // Fees and the estimate live in their own section, apart from the two amounts.
+    const makerFeeSats = route && sats !== null ? Math.round(sats * route.feePercent / 100) : null;
+    const quoteRow = (label: string, value: string, strong = false) => (
+      <View style={styles.makerQuoteRow}>
+        <Text style={styles.makerQuoteLabel}>{label}</Text>
+        <Text style={[styles.makerQuoteValue, strong && styles.makerQuoteValueStrong]}>{value}</Text>
+      </View>
+    );
     return (
       <>
         {card('from')}
@@ -1367,6 +1371,21 @@ export default function SwapScreen({ navigation, route }: Props) {
           </PressableScale>
         </View>
         {card('to')}
+
+        {!!route && (
+          <View style={styles.makerQuote} accessibilityLabel="Fees and estimate">
+            <Text style={styles.makerQuoteTitle}>Fees and estimate</Text>
+            {quoteRow('Provider', 'KaleidoSwap')}
+            {quoteRow('Swap fee', makerFeeSats !== null ? `${route.feePercent}% · ${makerFeeSats.toLocaleString('en-US')} sats` : `${route.feePercent}%`)}
+            {route.minerFee > 0 && quoteRow('Network fee', `${route.minerFee.toLocaleString('en-US')} sats`)}
+            {!!other && quoteRow(
+              asked?.side === 'to' ? 'You pay about' : 'You receive about',
+              `${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })} ${other.unit}`,
+              true,
+            )}
+            <Text style={styles.makerQuoteNote}>The final amounts are confirmed before you pay.</Text>
+          </View>
+        )}
 
         {!!asked && sats !== null && !inRange && (
           <Callout
@@ -1979,6 +1998,45 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     fontSize: theme.typography.fontSize.xs,
     color: theme.colors.text.secondary,
     marginTop: 2,
+  },
+
+  makerQuote: {
+    marginTop: theme.spacing[3],
+    padding: theme.spacing[4],
+    gap: theme.spacing[2.5],
+    borderRadius: theme.borderRadius['2xl'],
+    borderWidth: 1,
+    borderColor: theme.colors.border.light,
+    backgroundColor: theme.colors.surface.primary,
+  },
+  makerQuoteTitle: {
+    fontSize: theme.typography.fontSize.xs,
+    fontWeight: theme.typography.fontWeight.semibold,
+    color: theme.colors.text.secondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  makerQuoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: theme.spacing[3],
+  },
+  makerQuoteLabel: {
+    fontSize: theme.typography.fontSize.sm,
+    color: theme.colors.text.secondary,
+  },
+  makerQuoteValue: {
+    fontSize: theme.typography.fontSize.sm,
+    fontWeight: theme.typography.fontWeight.medium,
+    color: theme.colors.text.primary,
+  },
+  makerQuoteValueStrong: {
+    fontWeight: theme.typography.fontWeight.bold,
+  },
+  makerQuoteNote: {
+    fontSize: theme.typography.fontSize.xs,
+    color: theme.colors.text.tertiary,
   },
 
   scrollContent: {
