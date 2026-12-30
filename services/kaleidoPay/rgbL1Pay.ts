@@ -93,7 +93,7 @@ export function rgbL1PayAdapter(l1: any, feeRate: () => number | undefined = () 
         if (has('ERR_RGB_INSUFFICIENT_ASSIGNMENTS')) {
           throw new PaymentNotSentError('Not enough spendable RGB assets. Some assets may be reserved by a pending transfer. Sync your wallet and check Activity.');
         }
-        if (has('ERR_RGB_INVALID_TRANSPORT_ENDPOINTS') || has('ERR_RGB_UNSUPPORTED_TRANSPORT_TYPE')) {
+        if (has('ERR_RGB_INVALID_TRANSPORT_ENDPOINT') || has('ERR_RGB_UNSUPPORTED_TRANSPORT_TYPE')) {
           throw new PaymentNotSentError('The invoice’s RGB delivery service could not be reached or is unsupported. Ask the recipient for a fresh invoice.');
         }
         if (has('ERR_RGB_INVALID_RECIPIENT_DATA') || has('ERR_RGB_INVALID_RECIPIENT_ID') || has('ERR_RGB_INVALID_INVOICE')) {
