@@ -11,6 +11,7 @@ interface Props {
   network?: string;
   account?: string;
   amountLabel?: string;
+  fiatLabel?: string;
   amountIsBalanceChange?: boolean;
   backup?: RgbBackupStatus;
   receivedAt?: number;
@@ -20,7 +21,7 @@ interface Props {
 }
 
 /** A deposit that landed, on the shared success overlay. */
-export default function DepositSuccessOverlay({ visible, ticker, rgbContract, network, account, amountLabel, amountIsBalanceChange, onDone, onActivity, backup, receivedAt, onBackup }: Props) {
+export default function DepositSuccessOverlay({ visible, ticker, rgbContract, network, account, amountLabel, fiatLabel, amountIsBalanceChange, onDone, onActivity, backup, receivedAt, onBackup }: Props) {
   const { language } = useAppLanguage();
   const it = language === 'it';
   const isRgb = /rgb/i.test(`${network ?? ''} ${account ?? ''}`);
@@ -29,6 +30,7 @@ export default function DepositSuccessOverlay({ visible, ticker, rgbContract, ne
     visual={isRgb ? 'rgb' : 'spark'}
     title={it ? 'Pagamento ricevuto' : 'Payment received'}
     amountLabel={amountLabel ? `+${amountLabel}` : ticker}
+    fiatLabel={amountLabel ? fiatLabel : undefined}
     subtitle={amountLabel ? (amountIsBalanceChange ? (it ? 'Aumento del saldo rilevato' : 'Detected balance increase') : undefined) : (it ? 'Importo nei dettagli attività' : 'See Activity for the amount')}
     rows={[
       { label: 'Asset', value: ticker },

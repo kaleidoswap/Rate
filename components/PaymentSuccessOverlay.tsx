@@ -24,6 +24,8 @@ interface Props {
   title: string;
   /** The big line under the title, e.g. "+12,000 sats" or "2,100 sats". */
   amountLabel?: string;
+  /** Optional fiat equivalent shown directly under amountLabel, e.g. "≈ $5.20 USD". */
+  fiatLabel?: string;
   /** A muted line under the amount, e.g. "to Mario". */
   subtitle?: string;
   /** Detail lines between the amount and the buttons. */
@@ -46,6 +48,7 @@ export default function PaymentSuccessOverlay({
   visible,
   title,
   amountLabel,
+  fiatLabel,
   subtitle,
   rows = [],
   onDone,
@@ -97,6 +100,7 @@ export default function PaymentSuccessOverlay({
     const lines = [
       title,
       amountLabel,
+      fiatLabel,
       subtitle,
       ...rows.map(r => `${r.label}: ${r.value}`),
     ].filter(Boolean);
@@ -162,18 +166,33 @@ export default function PaymentSuccessOverlay({
               {title}
             </Text>
             {!!amountLabel && (
-              <Text
-                accessibilityLiveRegion="polite"
-                style={{
-                  color: theme.colors.text.primary,
-                  fontSize: theme.typography.fontSize['3xl'],
-                  fontWeight: '700',
-                  textAlign: 'center',
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {amountLabel}
-              </Text>
+              <View style={{ alignItems: 'center', gap: theme.spacing[1] }}>
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={{
+                    color: theme.colors.text.primary,
+                    fontSize: theme.typography.fontSize['3xl'],
+                    fontWeight: '700',
+                    textAlign: 'center',
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {amountLabel}
+                </Text>
+                {!!fiatLabel && (
+                  <Text
+                    style={{
+                      color: theme.colors.text.secondary,
+                      fontSize: theme.typography.fontSize.lg,
+                      fontWeight: '600',
+                      textAlign: 'center',
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {fiatLabel}
+                  </Text>
+                )}
+              </View>
             )}
             {!!subtitle && (
               <Text style={{ color: theme.colors.text.secondary, textAlign: 'center' }}>

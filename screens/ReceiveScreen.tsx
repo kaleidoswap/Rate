@@ -256,6 +256,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   // The reusable QR is issued by a connected receiving node; without one it can't work.
   const hasReceivingNode = useAppSelector((state: RootState) => (state.nostr?.nwcConnections?.length ?? 0) > 0);
   const lastBtcReceiveRoute = useAppSelector((state: RootState) => state.settings.lastBtcReceiveRoute);
+  const preferredCurrency = useAppSelector((state: RootState) => state.settings?.currency || 'USD');
   const walletId = useAppSelector((state: RootState) => state.wallet?.activeWallet?.id);
   const isLite = disclosureLevel === 'lite';
   // The account the payment lands in, for methods more than one account can receive.
@@ -1502,6 +1503,34 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   // app claims), so the payer's money only lands while the app stays open.
   const claimsOnDevice = receiveMethods.some((m) => m.layer === 'lightning' && (m.protocol === 'ARKADE' || m.protocol === 'BARK'));
   const detectedAmount = depositAmountLabel(depositMonitor.amount, depositMonitor.assetId, assets);
+  const detectedFiatLabel = useMemo(() => {
+    const raw = depositMonitor.amount;
+    if (!raw || !Number.isFinite(raw) || raw <= 0 || !detectedAmount) return undefined;
+    const pref = (preferredCurrency || 'USD').toLowerCase();
+    const rate = fiatRates[pref] || fiatRates['usd'];
+    const code = fiatRates[pref] ? pref.toUpperCase() : 'USD';
+    const symbol = code === 'EUR' ? '€' : code === 'GBP' ? '£' : code === 'JPY' ? '¥' : '$';
+    const fmt = (val: number) => {
+      if (!Number.isFinite(val) || val <= 0) return undefined;
+      const decimals = code === 'JPY' ? 0 : 2;
+      return `≈ ${symbol}${val.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} ${code}`;
+    };
+    const isBtc = !depositMonitor.assetId || depositMonitor.assetId === 'BTC';
+    if (isBtc) {
+      if (!rate) return undefined;
+      return fmt((raw / 1e8) * rate);
+    }
+    const matched = assets.find(a => a.asset_id === depositMonitor.assetId);
+    const tickerUpper = (matched?.ticker ?? selectedAsset.ticker ?? '').toUpperCase();
+    if (/^(USDT|USDB|USDC|USD|UTEXO USDT)$/.test(tickerUpper)) {
+      const precision = matched?.precision ?? selectedAsset.precision ?? 6;
+      const usdVal = raw / Math.pow(10, precision);
+      const usdRate = fiatRates['usd'];
+      const converted = code === 'USD' || !usdRate || !rate ? usdVal : usdVal * (rate / usdRate);
+      return fmt(converted);
+    }
+    return undefined;
+  }, [depositMonitor.amount, depositMonitor.assetId, detectedAmount, preferredCurrency, fiatRates, assets, selectedAsset.ticker, selectedAsset.precision]);
   const mintReceipt = mintInvoice && depositMonitor.layer === 'rgb';
   const mintMatched = mintReceipt && receiveAccountChain('RGB') === 'signet' && depositMonitor.assetId === UTEXO_USDT.signet;
   // The contract in the transfer identifies a first Mint receipt even before the inventory refreshes.
@@ -1516,7 +1545,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   );
 
   const renderOutcome = () => <ReceiveOutcomeCard status={requestPresentation} onRefresh={refreshRequest}
-    detectedAmount={detectedAmount} message={depositMonitor.message}
+    detectedAmount={detectedAmount} fiatAmount={detectedFiatLabel} message={depositMonitor.message}
     requestedAmount={assetFamily === 'BTC' && currentAmountSats > 0 ? `${currentAmountSats.toLocaleString('en-US')} sats` : requestedRgbAmount}
     onActivity={claimsOnDevice && requestPresentation === 'pending' ? undefined : () => navigation.navigate('Dashboard', { screen: 'Activity' })}
     hint={claimsOnDevice ? 'Keep this screen open until the payment arrives.' : undefined} />;
@@ -1970,6 +1999,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
         ticker={receivedTicker}
         rgbContract={mintReceipt && depositMonitor.assetId?.startsWith('rgb:') ? depositMonitor.assetId : undefined}
         amountLabel={mintReceipt && !mintMatched ? undefined : detectedAmount}
+        fiatLabel={mintReceipt && !mintMatched ? undefined : detectedFiatLabel}
         amountIsBalanceChange={depositMonitor.amountSource === 'balance'}
         account={depositMonitor.protocol === 'RGB' ? rgbLabel : depositMonitor.protocol === 'ARKADE' ? 'Arkade' : depositMonitor.protocol === 'SPARK' ? 'Spark' : depositMonitor.protocol === 'BARK' ? 'Bark' : undefined}
         network={depositMonitor.layer ? formatDepositLayer(depositMonitor.layer) : networkType === 'unified' ? undefined : networkType}
