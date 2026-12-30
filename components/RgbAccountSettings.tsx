@@ -13,7 +13,6 @@ import { useAppLanguage } from '../localization/useAppLanguage';
 import { RGB_L1_ENABLED, RGB_L1_NETWORK_LABEL } from '../services/protocols/rgbL1';
 import { rgbNetworkLabel } from '../services/protocols/rgbAccount';
 import { Badge } from './Badge';
-import { SegmentedTabs } from './SegmentedTabs';
 import { RgbIcon } from './ProtocolIcons';
 import { RgbNodeIcon } from './RgbNodeIcon';
 import { RgbOnDeviceSettings, type RgbDeviceSections } from './RgbOnDeviceSettings';
@@ -48,8 +47,10 @@ function SettingsCard({ title, subtitle, icon, expanded, onPress, children }: {
   return (
     <View style={styles.card}>
       <TouchableOpacity accessible accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded }}
-        activeOpacity={0.7} onPress={onPress} style={styles.row}>
-        <Ionicons name={icon} size={18} color={theme.colors.primary[500]} />
+        activeOpacity={0.7} onPress={onPress} style={styles.cardHeaderRow}>
+        <View style={styles.sectionIconBox}>
+          <Ionicons name={icon} size={17} color={theme.colors.primary[500]} />
+        </View>
         <View style={styles.text}>
           <Text style={styles.label}>{title}</Text>
           {!!subtitle && <Text style={styles.description} numberOfLines={1}>{subtitle}</Text>}
@@ -111,11 +112,42 @@ export function RgbAccountSettings({ walletId, node, onOpenNode, onChanged, allo
           </View>
           {showPhone && (
             <View style={styles.modeSwitchWrap}>
-              <SegmentedTabs<Place> scrollable={false} fill value={place} onChange={setPlace}
-                options={[
-                  { key: 'phone', label: t('This phone'), icon: inUse === 'phone' ? 'checkmark-circle' : 'phone-portrait-outline' },
-                  { key: 'node', label: t('RGB node'), ...(inUse === 'node' ? { icon: 'checkmark-circle' as const } : { renderIcon: (_c: string, size: number) => <RgbNodeIcon size={size} /> }) },
-                ]} />
+              <View style={styles.modePillTrack}>
+                <TouchableOpacity
+                  accessible
+                  accessibilityRole="tab"
+                  accessibilityLabel={t('This phone')}
+                  accessibilityState={{ selected: place === 'phone' }}
+                  onPress={() => setPlace('phone')}
+                  activeOpacity={0.75}
+                  style={[styles.modePill, place === 'phone' && styles.modePillActive]}
+                >
+                  <Ionicons
+                    name={inUse === 'phone' ? 'checkmark-circle' : 'phone-portrait-outline'}
+                    size={15}
+                    color={place === 'phone' ? theme.colors.primary[500] : theme.colors.text.secondary}
+                  />
+                  <Text style={[styles.modePillLabel, place === 'phone' && styles.modePillLabelActive]}>
+                    {t('This phone')}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessible
+                  accessibilityRole="tab"
+                  accessibilityLabel={t('RGB node')}
+                  accessibilityState={{ selected: place === 'node' }}
+                  onPress={() => setPlace('node')}
+                  activeOpacity={0.75}
+                  style={[styles.modePill, place === 'node' && styles.modePillActive]}
+                >
+                  {inUse === 'node'
+                    ? <Ionicons name="checkmark-circle" size={15} color={theme.colors.primary[500]} />
+                    : <RgbNodeIcon size={15} />}
+                  <Text style={[styles.modePillLabel, place === 'node' && styles.modePillLabelActive]}>
+                    {t('RGB node')}
+                  </Text>
+                </TouchableOpacity>
+              </View>
               {place !== inUse && <Text style={styles.hint}>
                 {t(place === 'phone'
                   ? 'On-chain assets use the wallet on this phone.'
@@ -193,24 +225,49 @@ export function RgbAccountSettings({ walletId, node, onOpenNode, onChanged, allo
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: theme.spacing[1.5], marginBottom: theme.spacing[3] },
+  wrap: { gap: theme.spacing[2.5], marginBottom: theme.spacing[4] },
   card: {
-    backgroundColor: theme.colors.surface.primary, borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.surface.primary, borderRadius: theme.borderRadius.lg,
     borderWidth: 1, borderColor: theme.colors.border.light, overflow: 'hidden',
+  },
+  cardHeaderRow: {
+    flexDirection: 'row', alignItems: 'center', gap: theme.spacing[3],
+    paddingHorizontal: theme.spacing[3.5], minHeight: 56, paddingVertical: theme.spacing[2.5],
+  },
+  sectionIconBox: {
+    width: 34, height: 34, borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.primary[500] + '18',
+    alignItems: 'center', justifyContent: 'center',
   },
   cardBody: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border.light },
   backupStatus: {
     flexDirection: 'row', alignItems: 'baseline', gap: theme.spacing[2], borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: theme.colors.border.light, paddingHorizontal: theme.spacing[2.5], paddingVertical: theme.spacing[1],
+    borderTopColor: theme.colors.border.light, paddingHorizontal: theme.spacing[3.5], paddingVertical: theme.spacing[2],
   },
-  backupValue: { flex: 1, textAlign: 'right', color: theme.colors.text.primary },
-  backupInfo: { paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2] },
-  status: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2], paddingHorizontal: theme.spacing[2.5], paddingVertical: theme.spacing[1.5] },
-  statusTitle: { fontSize: theme.typography.fontSize.sm, fontWeight: '700', color: theme.colors.text.primary },
-  modeSwitchWrap: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border.light, padding: theme.spacing[2] },
+  backupValue: { flex: 1, textAlign: 'right', color: theme.colors.text.primary, fontWeight: '600' },
+  backupInfo: { paddingHorizontal: theme.spacing[3.5], paddingVertical: theme.spacing[2.5] },
+  status: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2.5], paddingHorizontal: theme.spacing[3.5], paddingVertical: theme.spacing[3] },
+  statusTitle: { fontSize: theme.typography.fontSize.base, fontWeight: '700', color: theme.colors.text.primary },
+  modeSwitchWrap: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border.light, padding: theme.spacing[3] },
+  modePillTrack: {
+    flexDirection: 'row', gap: theme.spacing[1.5], padding: 4,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.background.primary,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border.light,
+  },
+  modePill: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    minHeight: 38, borderRadius: theme.borderRadius.full, paddingHorizontal: theme.spacing[3],
+  },
+  modePillActive: {
+    backgroundColor: theme.colors.surface.secondary,
+    borderWidth: 1, borderColor: theme.colors.primary[500] + '55',
+  },
+  modePillLabel: { fontSize: theme.typography.fontSize.xs, fontWeight: '600', color: theme.colors.text.secondary },
+  modePillLabelActive: { color: theme.colors.text.primary, fontWeight: '700' },
   tabs: { margin: theme.spacing[1.5] },
-  hint: { fontSize: theme.typography.fontSize.xs, color: theme.colors.text.secondary, paddingHorizontal: theme.spacing[2.5], paddingVertical: theme.spacing[1] },
-  row: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2], paddingHorizontal: theme.spacing[2.5], minHeight: 44, paddingVertical: theme.spacing[1] },
+  hint: { fontSize: theme.typography.fontSize.xs, color: theme.colors.text.secondary, paddingHorizontal: theme.spacing[1], paddingTop: theme.spacing[2] },
+  row: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2.5], paddingHorizontal: theme.spacing[3.5], minHeight: 50, paddingVertical: theme.spacing[2] },
   text: { flex: 1, minWidth: 0 },
   label: { fontSize: theme.typography.fontSize.sm, fontWeight: '600', color: theme.colors.text.primary },
   description: { fontSize: theme.typography.fontSize.xs, color: theme.colors.text.secondary, marginTop: 2 },

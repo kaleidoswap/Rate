@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { SegmentedTabs } from '../SegmentedTabs';
 import { Callout } from '../Callout';
 import { Button } from '../Button';
+import { Sheet } from '../Sheet';
 import {
   RGB_CONFIRMATION_PRESETS, rgbExpiryPresets, rgbReceiveExpiry, utxoCounts,
   type RgbInvoiceKind, type RgbReceiveOptions, type RgbReceiveSupport, type RgbUtxo,
@@ -28,14 +29,14 @@ export function RgbInvoiceOptions({ support, options, onChange, requestExpirySec
   onCreateUtxos?: () => void;
 }) {
   const t = useAppTheme();
-  const [expanded, setExpanded] = useState(false);
+  const [modalVisible, setModalVisible] = useState(false);
   if (!support.invoiceKind && !support.expiry && !support.minConfirmations) return null;
 
   const caption = (text: string) => (
     <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 }}>{text}</Text>
   );
   const hint = (text: string, warn = false) => (
-    <Text style={{ color: warn ? t.colors.warning[500] : t.colors.text.secondary, fontSize: t.typography.fontSize.sm }}>{text}</Text>
+    <Text style={{ color: warn ? t.colors.warning[500] : t.colors.text.secondary, fontSize: t.typography.fontSize.sm, lineHeight: 19 }}>{text}</Text>
   );
   const expiry = rgbReceiveExpiry(options.durationSeconds ?? requestExpirySeconds, proxyV1);
   const expiryPresets = rgbExpiryPresets(proxyV1);
@@ -52,88 +53,138 @@ export function RgbInvoiceOptions({ support, options, onChange, requestExpirySec
   };
 
   return (
-    <View style={{ marginTop: t.spacing[3], borderRadius: t.borderRadius['2xl'],
-      borderWidth: 1, borderColor: t.colors.border.light, backgroundColor: t.colors.surface.primary }}>
-      <TouchableOpacity
-        accessible
-        accessibilityRole="button"
-        accessibilityLabel={`Invoice options, ${summary.join(', ')}`}
-        accessibilityState={{ expanded }}
-        onPress={() => setExpanded(value => !value)}
-        style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: t.spacing[3], paddingVertical: t.spacing[2], paddingHorizontal: t.spacing[4] }}
-      >
-        <View style={{ flex: 1, gap: t.spacing[0.5] }}>
-          <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700' }}>Invoice options</Text>
-          <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>{summary.join(' · ')}</Text>
-        </View>
-        {counts && (
+    <>
+      <View style={{
+        marginTop: t.spacing[3], borderRadius: t.borderRadius.lg,
+        borderWidth: 1, borderColor: t.colors.border.light, backgroundColor: t.colors.surface.primary,
+      }}>
+        <TouchableOpacity
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={`Invoice options, ${summary.join(', ')}`}
+          accessibilityState={{ expanded: modalVisible }}
+          onPress={() => setModalVisible(true)}
+          activeOpacity={0.75}
+          style={{ minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: t.spacing[3], paddingVertical: t.spacing[2.5], paddingHorizontal: t.spacing[3.5] }}
+        >
           <View style={{
-            flexDirection: 'row', alignItems: 'center', gap: 5,
-            paddingHorizontal: t.spacing[2], paddingVertical: 3,
-            borderRadius: t.borderRadius.full,
-            backgroundColor: (counts.free > 0 ? t.colors.success[500] : t.colors.warning[500]) + '1F',
+            width: 34, height: 34, borderRadius: t.borderRadius.md,
+            backgroundColor: t.colors.surface.secondary, alignItems: 'center', justifyContent: 'center',
           }}>
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: counts.free > 0 ? t.colors.success[500] : t.colors.warning[500] }} />
-            <Text style={{ fontSize: 11, fontWeight: '700', color: counts.free > 0 ? t.colors.success[500] : t.colors.warning[500] }}>
-              {`${counts.free} slot${counts.free === 1 ? '' : 's'}`}
-            </Text>
+            <Ionicons name="options-outline" size={17} color={t.colors.primary[500]} />
           </View>
-        )}
-        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={17} color={t.colors.text.secondary} />
-      </TouchableOpacity>
-      {expanded && <View style={{ gap: t.spacing[3], paddingHorizontal: t.spacing[4], paddingTop: t.spacing[2], paddingBottom: t.spacing[4] }}>
-        {support.invoiceKind && <View style={{ gap: t.spacing[2] }}>
-          {caption('Invoice type')}
-          <SegmentedTabs<RgbInvoiceKind> scrollable={false} fill
-            options={[{ key: 'witness', label: 'Standard' }, { key: 'blinded', label: 'Private' }]}
-            value={options.kind} onChange={selectKind} />
-          {hint(options.kind === 'witness'
-            ? 'Witness invoice. The sender covers the receiving output.'
-            : 'Blinded invoice. Hides the receiving output and needs a free receive slot.')}
-          {options.kind === 'blinded' && counts?.free === 0 && <Callout tone="warning"
-            message={support.createUtxos
-              ? 'No free receive slot. Create some below, or switch to Standard.'
-              : 'No free receive slot. Switch to Standard, or create slots on your node.'} />}
-        </View>}
-        {support.expiry && <View style={{ gap: t.spacing[2] }}>
-          {caption('Expires in')}
-          <SegmentedTabs<string>
-            options={expiryPresets.map(p => ({ key: String(p.seconds), label: p.label }))}
-            value={String(expiry)}
-            onChange={(key) => onChange({ ...options, durationSeconds: Number(key) === rgbReceiveExpiry(requestExpirySeconds, proxyV1) ? null : Number(key) })} />
-        </View>}
-        {support.minConfirmations && <View style={{ gap: t.spacing[2] }}>
-          {caption('Confirmations')}
-          <SegmentedTabs<string> scrollable={false} fill
-            options={RGB_CONFIRMATION_PRESETS.map(n => ({ key: String(n), label: n === 1 ? '1 block' : `${n} blocks` }))}
-            value={String(options.minConfirmations)}
-            onChange={(key) => onChange({ ...options, minConfirmations: Number(key) })} />
-          {hint('How many blocks the sender’s transaction needs before the asset counts as received.')}
-        </View>}
-        {support.listUtxos && options.kind === 'blinded' && <View style={{ gap: t.spacing[2] }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            {caption('Receive slots')}
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Refresh receive slots" onPress={onLoadUtxos} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Ionicons name="refresh" size={14} color={t.colors.text.tertiary} />
-            </TouchableOpacity>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700' }}>Invoice options</Text>
+            <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }} numberOfLines={1}>{summary.join(' · ')}</Text>
           </View>
-          {utxos?.loading && <ActivityIndicator size="small" color={t.colors.primary[500]} />}
-          {!utxos?.loading && utxos?.error && hint(utxos.error, true)}
-          {!utxos?.loading && counts && <>
-            {hint(`${counts.free} free of ${counts.colorable} receive slot${counts.colorable === 1 ? '' : 's'}`, counts.free === 0 && options.kind === 'blinded')}
-            {utxos!.list!.filter(u => u.colorable).slice(0, 6).map((u, i) => (
-              <View key={u.outpoint} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: t.spacing[2] }}>
-                <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, flexShrink: 1 }}>Slot {i + 1}</Text>
-                <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs }}>
-                  {u.sats.toLocaleString('en-US')} sats · {u.allocations || u.pending ? 'in use' : 'free'}
-                </Text>
+          {counts && (
+            <View style={{
+              flexDirection: 'row', alignItems: 'center', gap: 5,
+              paddingHorizontal: t.spacing[2], paddingVertical: 3,
+              borderRadius: t.borderRadius.full,
+              backgroundColor: (counts.free > 0 ? t.colors.success[500] : t.colors.warning[500]) + '1F',
+            }}>
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: counts.free > 0 ? t.colors.success[500] : t.colors.warning[500] }} />
+              <Text style={{ fontSize: 11, fontWeight: '700', color: counts.free > 0 ? t.colors.success[500] : t.colors.warning[500] }}>
+                {`${counts.free} slot${counts.free === 1 ? '' : 's'}`}
+              </Text>
+            </View>
+          )}
+          <Ionicons name="chevron-forward" size={17} color={t.colors.text.tertiary} />
+        </TouchableOpacity>
+      </View>
+
+      {/* Dedicated Modal for RGB Receive Options */}
+      <Sheet
+        visible={modalVisible}
+        onClose={() => setModalVisible(false)}
+        title="Invoice options"
+        subtitle="RGB invoice type, expiry and receive slots"
+      >
+        <ScrollView contentContainerStyle={{ gap: t.spacing[4], paddingBottom: t.spacing[4] }} showsVerticalScrollIndicator={false}>
+          {support.invoiceKind && (
+            <View style={{ gap: t.spacing[2] }}>
+              {caption('Invoice type')}
+              <SegmentedTabs<RgbInvoiceKind> scrollable={false} fill
+                options={[{ key: 'witness', label: 'Standard' }, { key: 'blinded', label: 'Private' }]}
+                value={options.kind} onChange={selectKind} />
+              {hint(options.kind === 'witness'
+                ? 'Witness invoice. The sender covers the receiving output.'
+                : 'Blinded invoice. Hides the receiving output and needs a free receive slot.')}
+              {options.kind === 'blinded' && counts?.free === 0 && (
+                <Callout tone="warning"
+                  message={support.createUtxos
+                    ? 'No free receive slot. Create some below, or switch to Standard.'
+                    : 'No free receive slot. Switch to Standard, or create slots on your node.'} />
+              )}
+            </View>
+          )}
+
+          {support.expiry && (
+            <View style={{ gap: t.spacing[2] }}>
+              {caption('Expires in')}
+              <SegmentedTabs<string>
+                options={expiryPresets.map(p => ({ key: String(p.seconds), label: p.label }))}
+                value={String(expiry)}
+                onChange={(key) => onChange({ ...options, durationSeconds: Number(key) === rgbReceiveExpiry(requestExpirySeconds, proxyV1) ? null : Number(key) })} />
+            </View>
+          )}
+
+          {support.minConfirmations && (
+            <View style={{ gap: t.spacing[2] }}>
+              {caption('Confirmations')}
+              <SegmentedTabs<string> scrollable={false} fill
+                options={RGB_CONFIRMATION_PRESETS.map(n => ({ key: String(n), label: n === 1 ? '1 block' : `${n} blocks` }))}
+                value={String(options.minConfirmations)}
+                onChange={(key) => onChange({ ...options, minConfirmations: Number(key) })} />
+              {hint('How many blocks the sender’s transaction needs before the asset counts as received.')}
+            </View>
+          )}
+
+          {support.listUtxos && options.kind === 'blinded' && (
+            <View style={{
+              gap: t.spacing[2.5], padding: t.spacing[3.5], borderRadius: t.borderRadius.lg,
+              backgroundColor: t.colors.background.primary, borderWidth: 1, borderColor: t.colors.border.light,
+            }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                {caption('Receive slots')}
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Refresh receive slots" onPress={onLoadUtxos} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Ionicons name="refresh" size={14} color={t.colors.text.tertiary} />
+                </TouchableOpacity>
               </View>
-            ))}
-          </>}
-          {support.createUtxos && onCreateUtxos && <Button title="Create receive slots" variant="secondary" size="sm" onPress={onCreateUtxos}
-            icon={<Ionicons name="add-circle-outline" size={16} color={t.colors.text.primary} />} />}
-        </View>}
-      </View>}
-    </View>
+              {utxos?.loading && <ActivityIndicator size="small" color={t.colors.primary[500]} />}
+              {!utxos?.loading && utxos?.error && hint(utxos.error, true)}
+              {!utxos?.loading && counts && (
+                <>
+                  {hint(`${counts.free} free of ${counts.colorable} receive slot${counts.colorable === 1 ? '' : 's'}`, counts.free === 0 && options.kind === 'blinded')}
+                  {utxos!.list!.filter(u => u.colorable).slice(0, 6).map((u, i) => (
+                    <View key={u.outpoint} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: t.spacing[2] }}>
+                      <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, flexShrink: 1 }}>{`Slot ${i + 1}`}</Text>
+                      <Text style={{ color: u.allocations || u.pending ? t.colors.text.tertiary : t.colors.primary[500], fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>
+                        {`${u.sats.toLocaleString('en-US')} sats · ${u.allocations || u.pending ? 'in use' : 'free'}`}
+                      </Text>
+                    </View>
+                  ))}
+                </>
+              )}
+              {support.createUtxos && onCreateUtxos && (
+                <Button
+                  title="Create receive slots"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => {
+                    setModalVisible(false);
+                    onCreateUtxos();
+                  }}
+                  icon={<Ionicons name="add-circle-outline" size={16} color={t.colors.text.primary} />}
+                />
+              )}
+            </View>
+          )}
+
+          <Button title="Done" variant="primary" fullWidth onPress={() => setModalVisible(false)} />
+        </ScrollView>
+      </Sheet>
+    </>
   );
 }
