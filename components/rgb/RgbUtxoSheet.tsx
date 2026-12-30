@@ -32,7 +32,7 @@ const sats = (n: number) => `${n.toLocaleString('en-US')} sats`;
 /**
  * Human-readable RGB UTXO & Receive Slot manager:
  * proportional vault breakdown, semantic categories, expandable technical details,
- * and visual split preview for creating new receive slots.
+ * and a dedicated modal for preparing new receive slots.
  */
 export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, reason, onCreated }: {
   visible: boolean;
@@ -50,6 +50,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
   const [state, setState] = useState<{ loading: boolean; error?: string; list?: RgbUtxo[] }>({ loading: false });
   const [filter, setFilter] = useState<UtxoFilter>('all');
   const [expandedOutpoint, setExpandedOutpoint] = useState<string | null>(null);
+  const [showCreateModal, setShowCreateModal] = useState(false);
   const [showSlotSize, setShowSlotSize] = useState(false);
   const [num, setNum] = useState<number>(3);
   const [size, setSize] = useState<number>(3000);
@@ -69,7 +70,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
   }, [adapter, support.listUtxos]);
 
   useEffect(() => {
-    if (!visible) { setResult(null); setExpandedOutpoint(null); return; }
+    if (!visible) { setResult(null); setExpandedOutpoint(null); setShowCreateModal(false); return; }
     void load();
     if (support.createUtxos) void rgbFeeRates(adapter).then(setFees);
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -85,11 +86,11 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
   const totalVaultSats = Math.max(1, coloredSats + freeSats + feeBtcSats);
 
   const allocationText = (u: RgbUtxo) => {
-    if (!u.assets.length) return u.pending ? 'Reserved for an open invoice' : 'Holds an asset';
+    if (!u.assets.length) return u.pending ? 'Open invoice' : 'RGB asset';
     return u.assets.map(a => {
       const known = label(a.assetId);
       const amount = known ? `${formatAssetAmount(a.amount, known.precision ?? 0)} ${known.ticker}` : `${a.amount.toLocaleString('en-US')} units`;
-      return a.settled ? amount : `${amount} incoming`;
+      return a.settled ? amount : `${amount} · incoming`;
     }).join(' · ');
   };
 
@@ -136,290 +137,322 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
   );
 
   const changeSats = Math.max(0, feeBtcSats - estimate.totalSats);
+  const assetAccent = t.colors.accent[500];
 
   return (
-    <Sheet visible={visible} onClose={onClose} tall title="RGB UTXOs & Slots" subtitle="Asset storage, receive slots and bitcoin for fees">
-      <ScrollView contentContainerStyle={{ gap: t.spacing[4], paddingBottom: t.spacing[6] }} showsVerticalScrollIndicator={false}>
-        {!!reason && <Callout tone="warning" message={reason} />}
+    <>
+      <Sheet visible={visible} onClose={onClose} tall title="RGB UTXOs & Slots" subtitle="Your asset containers, free receive slots and fee reserve">
+        <ScrollView contentContainerStyle={{ gap: t.spacing[3.5], paddingBottom: t.spacing[6] }} showsVerticalScrollIndicator={false}>
+          {!!reason && <Callout tone="warning" message={reason} />}
 
-        {!support.listUtxos && <Callout tone="info" message="Your RGB node doesn’t share its UTXOs over this connection. Manage them on the node." />}
-        {state.loading && !state.list && <ActivityIndicator color={t.colors.primary[500]} />}
-        {!!state.error && <Callout tone="warning" message={state.error} />}
+          {!support.listUtxos && <Callout tone="info" message="Your RGB node doesn’t share its UTXOs over this connection. Manage them on the node." />}
+          {state.loading && !state.list && <ActivityIndicator color={t.colors.primary[500]} />}
+          {!!state.error && <Callout tone="warning" message={state.error} />}
 
-        {summary && (
-          <>
-            {/* Health Banner */}
-            {summary.free.length > 0 ? (
+          {summary && (
+            <>
+              {/* Health Banner */}
+              {summary.free.length > 0 ? (
+                <View style={{
+                  flexDirection: 'row', alignItems: 'center', gap: t.spacing[2.5],
+                  paddingHorizontal: t.spacing[3.5], paddingVertical: t.spacing[3],
+                  borderRadius: t.borderRadius.lg,
+                  backgroundColor: t.colors.success[500] + '14',
+                  borderWidth: 1, borderColor: t.colors.success[500] + '33',
+                }}>
+                  <Ionicons name="checkmark-circle" size={20} color={t.colors.success[500]} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700' }}>
+                      Ready to receive RGB assets
+                    </Text>
+                    <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, lineHeight: 17 }}>
+                      {`${summary.free.length} free slot${summary.free.length === 1 ? '' : 's'} · ${sats(feeBtcSats)} available for fees`}
+                    </Text>
+                  </View>
+                </View>
+              ) : (
+                <Callout
+                  tone="warning"
+                  title="No free receive slots"
+                  message={support.createUtxos
+                    ? 'Tap Prepare receive slots below to receive RGB assets with a blinded invoice.'
+                    : 'You can still receive with a witness invoice, or create slots on your node.'}
+                />
+              )}
+
+              {/* Vault Breakdown Card */}
               <View style={{
-                flexDirection: 'row', alignItems: 'flex-start', gap: t.spacing[2.5],
-                padding: t.spacing[3], borderRadius: t.borderRadius.lg,
-                backgroundColor: t.colors.success[500] + '18',
-                borderWidth: 1, borderColor: t.colors.success[500] + '40',
+                padding: t.spacing[4], borderRadius: t.borderRadius.xl,
+                backgroundColor: t.colors.surface.primary, borderWidth: 1, borderColor: t.colors.border.light,
+                gap: t.spacing[3],
               }}>
-                <Ionicons name="checkmark-circle" size={18} color={t.colors.success[500]} style={{ marginTop: 1 }} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={{ color: t.colors.success[500], fontSize: t.typography.fontSize.sm, fontWeight: '700' }}>
-                    Ready to receive RGB assets
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                    Vault breakdown
                   </Text>
-                  <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, lineHeight: 17 }}>
-                    {`${summary.free.length} free slot${summary.free.length === 1 ? '' : 's'} ready for blinded invoices · ${sats(feeBtcSats)} for fees.`}
-                  </Text>
-                </View>
-              </View>
-            ) : (
-              <Callout
-                tone="warning"
-                title="No free receive slots"
-                message={support.createUtxos
-                  ? 'Prepare slots below to receive RGB assets with a blinded invoice.'
-                  : 'You can still receive with a witness invoice, or create slots on your node.'}
-              />
-            )}
-
-            {/* Proportional Vault Breakdown */}
-            <View style={{
-              padding: t.spacing[3.5], borderRadius: t.borderRadius.lg,
-              backgroundColor: t.colors.surface.primary, borderWidth: 1, borderColor: t.colors.border.light,
-              gap: t.spacing[3],
-            }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.xs, fontWeight: '700' }}>
-                  Vault breakdown
-                </Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel="Refresh slots"
-                  onPress={() => void load()}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[1] }}
-                >
-                  {state.loading
-                    ? <ActivityIndicator size="small" color={t.colors.text.tertiary} />
-                    : <Ionicons name="refresh" size={14} color={t.colors.text.tertiary} />}
-                  <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs, fontVariant: ['tabular-nums'] }}>
-                    {sats(coloredSats + freeSats + feeBtcSats)}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              <View style={{
-                height: 10, borderRadius: t.borderRadius.full, overflow: 'hidden',
-                flexDirection: 'row', backgroundColor: t.colors.background.primary, gap: 2,
-              }}>
-                {coloredSats > 0 && <View style={{ flex: coloredSats / totalVaultSats, backgroundColor: t.colors.networks.rgb }} />}
-                {freeSats > 0 && <View style={{ flex: freeSats / totalVaultSats, backgroundColor: t.colors.primary[500] }} />}
-                {feeBtcSats > 0 && <View style={{ flex: feeBtcSats / totalVaultSats, backgroundColor: t.colors.warning[500] }} />}
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: t.spacing[2] }}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: t.colors.networks.rgb }} />
-                    <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>Assets</Text>
-                  </View>
-                  <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
-                    {summary.colored.length} slot{summary.colored.length === 1 ? '' : 's'}
-                  </Text>
-                  <Text style={{ color: t.colors.text.tertiary, fontSize: 11 }}>Protected</Text>
-                </View>
-
-                <View style={{ flex: 1, gap: 2 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: t.colors.primary[500] }} />
-                    <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>Free slots</Text>
-                  </View>
-                  <Text style={{
-                    color: summary.free.length ? t.colors.success[500] : t.colors.warning[500],
-                    fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'],
-                  }}>
-                    {summary.free.length} ready
-                  </Text>
-                  <Text style={{ color: t.colors.text.tertiary, fontSize: 11 }}>Colorable</Text>
-                </View>
-
-                <View style={{ flex: 1, gap: 2 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: t.colors.warning[500] }} />
-                    <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>Fee BTC</Text>
-                  </View>
-                  <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-                    style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
-                    {sats(feeBtcSats)}
-                  </Text>
-                  <Text style={{ color: t.colors.text.tertiary, fontSize: 11 }}>Spendable</Text>
-                </View>
-              </View>
-            </View>
-
-            {/* Filter Pills */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.spacing[2] }}>
-              {([
-                { id: 'all' as const, label: `All (${summary.colored.length + summary.free.length + summary.bitcoin.length})` },
-                { id: 'asset' as const, label: `Assets (${summary.colored.length})` },
-                { id: 'free' as const, label: `Free (${summary.free.length})` },
-                { id: 'fee' as const, label: `Fee BTC (${summary.bitcoin.length})` },
-              ]).map((pill) => {
-                const active = filter === pill.id;
-                return (
                   <TouchableOpacity
-                    key={pill.id}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => { feedback.select(); setFilter(pill.id); }}
-                    style={{
-                      paddingHorizontal: t.spacing[3], paddingVertical: t.spacing[1.5],
-                      borderRadius: t.borderRadius.full,
-                      backgroundColor: active ? t.colors.primary[500] : t.colors.surface.primary,
-                      borderWidth: 1,
-                      borderColor: active ? t.colors.primary[500] : t.colors.border.light,
-                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Refresh slots"
+                    onPress={() => void load()}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[1.5] }}
                   >
-                    <Text style={{
-                      fontSize: t.typography.fontSize.xs, fontWeight: '700',
-                      color: active ? t.colors.text.inverse : t.colors.text.secondary,
-                    }}>
-                      {pill.label}
+                    {state.loading
+                      ? <ActivityIndicator size="small" color={t.colors.text.tertiary} />
+                      : <Ionicons name="refresh" size={14} color={t.colors.text.tertiary} />}
+                    <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.xs, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+                      {sats(coloredSats + freeSats + feeBtcSats)}
                     </Text>
                   </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+                </View>
 
-            {/* Human-Readable Expandable UTXO Cards */}
-            <View style={{ gap: t.spacing[2] }}>
-              {taggedOutputs.length === 0 ? (
-                <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.sm, textAlign: 'center', paddingVertical: t.spacing[3] }}>
-                  No outputs in this category.
-                </Text>
-              ) : taggedOutputs.map(({ utxo, category, indexInCategory }) => {
-                const isOpen = expandedOutpoint === utxo.outpoint;
-                const tint = category === 'asset'
-                  ? t.colors.networks.rgb
-                  : category === 'free'
-                    ? t.colors.primary[500]
-                    : t.colors.warning[500];
-                const iconName: keyof typeof Ionicons.glyphMap = category === 'asset'
-                  ? 'diamond-outline'
-                  : category === 'free'
-                    ? 'radio-button-off-outline'
-                    : 'flash-outline';
-                const title = category === 'asset'
-                  ? allocationText(utxo)
-                  : category === 'free'
-                    ? `Free receive slot #${indexInCategory}`
-                    : indexInCategory === 1 ? 'Bitcoin fee reserve' : `Bitcoin change #${indexInCategory}`;
-                const subtitle = category === 'asset'
-                  ? (utxo.pending ? 'Reserved for open transfer' : 'RGB asset container')
-                  : category === 'free'
-                    ? (utxo.pending ? 'Reserved for open invoice' : 'Ready for blinded invoice')
-                    : 'Pays network fees & new slots';
-                const statusBadge = category === 'asset'
-                  ? (utxo.assets.some(a => !a.settled) || utxo.pending ? 'Incoming' : 'Confirmed')
-                  : category === 'free'
-                    ? (utxo.pending ? 'Reserved' : 'Ready')
-                    : 'Confirmed';
-                const satsSub = category === 'asset' ? 'Protected' : category === 'free' ? 'Colorable' : 'Spendable';
-                const isWarnBadge = statusBadge === 'Incoming' || statusBadge === 'Reserved';
+                <View style={{
+                  height: 8, borderRadius: t.borderRadius.full, overflow: 'hidden',
+                  flexDirection: 'row', backgroundColor: t.colors.background.primary, gap: 3,
+                }}>
+                  {coloredSats > 0 && <View style={{ flex: coloredSats / totalVaultSats, minWidth: 18, borderRadius: 4, backgroundColor: assetAccent }} />}
+                  {freeSats > 0 && <View style={{ flex: freeSats / totalVaultSats, minWidth: 18, borderRadius: 4, backgroundColor: t.colors.primary[500] }} />}
+                  {feeBtcSats > 0 && <View style={{ flex: feeBtcSats / totalVaultSats, minWidth: 18, borderRadius: 4, backgroundColor: t.colors.warning[500] }} />}
+                </View>
 
-                return (
-                  <View
-                    key={utxo.outpoint}
-                    style={{
-                      borderRadius: t.borderRadius.lg,
-                      backgroundColor: t.colors.surface.primary,
-                      borderWidth: 1,
-                      borderColor: isOpen ? t.colors.border.medium : t.colors.border.light,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: isOpen }}
-                      activeOpacity={0.75}
-                      onPress={() => {
-                        feedback.select();
-                        setExpandedOutpoint(cur => (cur === utxo.outpoint ? null : utxo.outpoint));
-                      }}
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[2.5], padding: t.spacing[3] }}
-                    >
-                      <View style={{
-                        width: 34, height: 34, borderRadius: t.borderRadius.md,
-                        backgroundColor: tint + '1F', alignItems: 'center', justifyContent: 'center',
-                      }}>
-                        <Ionicons name={iconName} size={17} color={tint} />
-                      </View>
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[1.5] }}>
-                          <Text numberOfLines={1} style={{ flexShrink: 1, color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700' }}>
-                            {title}
-                          </Text>
-                          <View style={{
-                            paddingHorizontal: 6, paddingVertical: 2, borderRadius: t.borderRadius.full,
-                            backgroundColor: (isWarnBadge ? t.colors.warning[500] : t.colors.success[500]) + '1F',
-                          }}>
-                            <Text style={{
-                              fontSize: 10, fontWeight: '700',
-                              color: isWarnBadge ? t.colors.warning[500] : t.colors.success[500],
-                            }}>
-                              {statusBadge}
-                            </Text>
-                          </View>
-                        </View>
-                        <Text numberOfLines={1} style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>
-                          {subtitle}
-                        </Text>
-                      </View>
-                      <View style={{ alignItems: 'flex-end', gap: 1 }}>
-                        <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
-                          {sats(utxo.sats)}
-                        </Text>
-                        <Text style={{ color: t.colors.text.tertiary, fontSize: 11 }}>{satsSub}</Text>
-                      </View>
-                    </TouchableOpacity>
-
-                    {isOpen && (
-                      <View style={{
-                        paddingHorizontal: t.spacing[3], paddingVertical: t.spacing[2.5],
-                        borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.colors.border.light,
-                        backgroundColor: t.colors.background.primary, gap: t.spacing[2],
-                      }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[2] }}>
-                          <View style={{ flex: 1, minWidth: 0 }}>
-                            <Text style={{ color: t.colors.text.tertiary, fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                              Outpoint
-                            </Text>
-                            <Text selectable numberOfLines={1} ellipsizeMode="middle"
-                              style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontFamily: t.typography.fontFamily.mono, marginTop: 2 }}>
-                              {utxo.outpoint}
-                            </Text>
-                          </View>
-                          <CopyButton value={utxo.outpoint} size={15} />
-                        </View>
-                      </View>
-                    )}
+                <View style={{ flexDirection: 'row', gap: t.spacing[2] }}>
+                  <View style={{ flex: 1, padding: t.spacing[2.5], borderRadius: t.borderRadius.md, backgroundColor: t.colors.background.primary, gap: 3 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: assetAccent }} />
+                      <Text style={{ color: t.colors.text.secondary, fontSize: 11, fontWeight: '600' }}>Assets</Text>
+                    </View>
+                    <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+                      {`${summary.colored.length} slot${summary.colored.length === 1 ? '' : 's'}`}
+                    </Text>
+                    <Text style={{ color: t.colors.text.tertiary, fontSize: 10 }}>Protected</Text>
                   </View>
-                );
-              })}
-            </View>
-          </>
-        )}
 
-        {/* Guided Prepare Receive Slots */}
-        {support.createUtxos && (
-          <View style={{
-            padding: t.spacing[3.5], borderRadius: t.borderRadius.lg,
-            backgroundColor: t.colors.surface.primary, borderWidth: 1, borderColor: t.colors.border.light,
-            gap: t.spacing[3],
-          }}>
-            {caption('Prepare receive slots')}
+                  <View style={{ flex: 1, padding: t.spacing[2.5], borderRadius: t.borderRadius.md, backgroundColor: t.colors.background.primary, gap: 3 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: t.colors.primary[500] }} />
+                      <Text style={{ color: t.colors.text.secondary, fontSize: 11, fontWeight: '600' }}>Free</Text>
+                    </View>
+                    <Text style={{
+                      color: summary.free.length ? t.colors.primary[500] : t.colors.warning[500],
+                      fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'],
+                    }}>
+                      {`${summary.free.length} ready`}
+                    </Text>
+                    <Text style={{ color: t.colors.text.tertiary, fontSize: 10 }}>Receive slots</Text>
+                  </View>
 
+                  <View style={{ flex: 1, padding: t.spacing[2.5], borderRadius: t.borderRadius.md, backgroundColor: t.colors.background.primary, gap: 3 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: t.colors.warning[500] }} />
+                      <Text style={{ color: t.colors.text.secondary, fontSize: 11, fontWeight: '600' }}>Fee BTC</Text>
+                    </View>
+                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+                      style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+                      {sats(feeBtcSats)}
+                    </Text>
+                    <Text style={{ color: t.colors.text.tertiary, fontSize: 10 }}>Spendable</Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Filter Pills */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.spacing[2] }}>
+                {([
+                  { id: 'all' as const, label: `All (${summary.colored.length + summary.free.length + summary.bitcoin.length})` },
+                  { id: 'asset' as const, label: `Assets (${summary.colored.length})` },
+                  { id: 'free' as const, label: `Free (${summary.free.length})` },
+                  { id: 'fee' as const, label: `Fee BTC (${summary.bitcoin.length})` },
+                ]).map((pill) => {
+                  const active = filter === pill.id;
+                  return (
+                    <TouchableOpacity
+                      key={pill.id}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => { feedback.select(); setFilter(pill.id); }}
+                      style={{
+                        paddingHorizontal: t.spacing[3.5], paddingVertical: t.spacing[1.5],
+                        borderRadius: t.borderRadius.full,
+                        backgroundColor: active ? t.colors.primary[500] : t.colors.surface.primary,
+                        borderWidth: 1,
+                        borderColor: active ? t.colors.primary[500] : t.colors.border.light,
+                      }}
+                    >
+                      <Text style={{
+                        fontSize: t.typography.fontSize.xs, fontWeight: '700',
+                        color: active ? t.colors.text.inverse : t.colors.text.secondary,
+                      }}>
+                        {pill.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Expandable UTXO Cards */}
+              <View style={{ gap: t.spacing[2.5] }}>
+                {taggedOutputs.length === 0 ? (
+                  <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.sm, textAlign: 'center', paddingVertical: t.spacing[3] }}>
+                    No outputs in this category.
+                  </Text>
+                ) : taggedOutputs.map(({ utxo, category, indexInCategory }) => {
+                  const isOpen = expandedOutpoint === utxo.outpoint;
+                  const isPendingEmpty = category === 'asset' && !utxo.assets.length && utxo.pending;
+                  const tint = isPendingEmpty
+                    ? t.colors.warning[500]
+                    : category === 'asset'
+                      ? assetAccent
+                      : category === 'free'
+                        ? t.colors.primary[500]
+                        : t.colors.warning[500];
+                  const iconName: keyof typeof Ionicons.glyphMap = isPendingEmpty
+                    ? 'time-outline'
+                    : category === 'asset'
+                      ? 'layers-outline'
+                      : category === 'free'
+                        ? 'radio-button-off-outline'
+                        : 'flash-outline';
+                  const title = category === 'asset'
+                    ? allocationText(utxo)
+                    : category === 'free'
+                      ? `Free receive slot #${indexInCategory}`
+                      : indexInCategory === 1 ? 'Bitcoin fee reserve' : `Bitcoin change #${indexInCategory}`;
+                  const subtitle = isPendingEmpty
+                    ? 'Waiting for incoming transfer'
+                    : category === 'asset'
+                      ? 'RGB asset container'
+                      : category === 'free'
+                        ? (utxo.pending ? 'Reserved for open invoice' : 'Ready for blinded invoice')
+                        : 'Pays network fees & new slots';
+                  const statusBadge = isPendingEmpty
+                    ? 'Reserved'
+                    : category === 'asset'
+                      ? (utxo.assets.some(a => !a.settled) ? 'Incoming' : 'Confirmed')
+                      : category === 'free'
+                        ? (utxo.pending ? 'Reserved' : 'Ready')
+                        : 'Spendable';
+                  const satsSub = category === 'asset' ? 'Protected' : category === 'free' ? 'Colorable' : 'Spendable';
+                  const isWarnBadge = statusBadge === 'Incoming' || statusBadge === 'Reserved';
+                  const badgeColor = isWarnBadge
+                    ? t.colors.warning[500]
+                    : category === 'fee'
+                      ? t.colors.warning[500]
+                      : t.colors.success[500];
+
+                  return (
+                    <View
+                      key={utxo.outpoint}
+                      style={{
+                        borderRadius: t.borderRadius.lg,
+                        backgroundColor: t.colors.surface.primary,
+                        borderWidth: 1,
+                        borderColor: isOpen ? t.colors.border.medium : t.colors.border.light,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: isOpen }}
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          feedback.select();
+                          setExpandedOutpoint(cur => (cur === utxo.outpoint ? null : utxo.outpoint));
+                        }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[3], padding: t.spacing[3.5] }}
+                      >
+                        <View style={{
+                          width: 38, height: 38, borderRadius: t.borderRadius.md,
+                          backgroundColor: tint + '1F', alignItems: 'center', justifyContent: 'center',
+                        }}>
+                          <Ionicons name={iconName} size={18} color={tint} />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[1.5] }}>
+                            <Text numberOfLines={1} style={{ flexShrink: 1, color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700' }}>
+                              {title}
+                            </Text>
+                            <View style={{
+                              paddingHorizontal: 7, paddingVertical: 2, borderRadius: t.borderRadius.full,
+                              backgroundColor: badgeColor + '1F',
+                            }}>
+                              <Text style={{ fontSize: 10, fontWeight: '700', color: badgeColor }}>
+                                {statusBadge}
+                              </Text>
+                            </View>
+                          </View>
+                          <Text numberOfLines={1} style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>
+                            {subtitle}
+                          </Text>
+                        </View>
+                        <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                          <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+                            {sats(utxo.sats)}
+                          </Text>
+                          <Text style={{ color: t.colors.text.tertiary, fontSize: 11 }}>{satsSub}</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      {isOpen && (
+                        <View style={{
+                          paddingHorizontal: t.spacing[3.5], paddingVertical: t.spacing[3],
+                          borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.colors.border.light,
+                          backgroundColor: t.colors.background.primary, gap: t.spacing[2],
+                        }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[2] }}>
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              <Text style={{ color: t.colors.text.tertiary, fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                                Outpoint
+                              </Text>
+                              <Text selectable numberOfLines={1} ellipsizeMode="middle"
+                                style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontFamily: t.typography.fontFamily.mono, marginTop: 2 }}>
+                                {utxo.outpoint}
+                              </Text>
+                            </View>
+                            <CopyButton value={utxo.outpoint} size={15} />
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            </>
+          )}
+
+          {/* Create Slots Trigger Button (opens dedicated modal instead of cluttering the UTXO list) */}
+          {support.createUtxos && (
+            <Button
+              title="Prepare receive slots"
+              variant="primary"
+              fullWidth
+              onPress={() => {
+                feedback.select();
+                setResult(null);
+                setShowCreateModal(true);
+              }}
+              icon={<Ionicons name="add-circle-outline" size={18} color={t.colors.text.inverse} />}
+            />
+          )}
+        </ScrollView>
+      </Sheet>
+
+      {/* Dedicated Modal for Creating Receive Slots */}
+      {support.createUtxos && (
+        <Sheet
+          visible={visible && showCreateModal}
+          onClose={() => setShowCreateModal(false)}
+          title="Prepare receive slots"
+          subtitle="Split plain bitcoin into colorable RGB slots"
+        >
+          <ScrollView contentContainerStyle={{ gap: t.spacing[3.5], paddingBottom: t.spacing[4] }} showsVerticalScrollIndicator={false}>
             {/* Visual Split Preview */}
             <View style={{
-              padding: t.spacing[3], borderRadius: t.borderRadius.md,
-              backgroundColor: t.colors.background.primary, borderWidth: StyleSheet.hairlineWidth, borderColor: t.colors.border.light,
-              gap: t.spacing[2],
+              padding: t.spacing[3.5], borderRadius: t.borderRadius.lg,
+              backgroundColor: t.colors.background.primary,
+              borderWidth: 1, borderColor: t.colors.border.light,
+              gap: t.spacing[2.5],
             }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>From Fee BTC</Text>
                 <Text style={{ color: t.colors.warning[500], fontSize: t.typography.fontSize.xs, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
                   {sats(feeBtcSats)}
@@ -428,7 +461,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing[1.5] }}>
                 {Array.from({ length: Math.min(num, 5) }).map((_, i) => (
                   <View key={i} style={{
-                    paddingHorizontal: t.spacing[2], paddingVertical: 4, borderRadius: t.borderRadius.sm,
+                    paddingHorizontal: t.spacing[2.5], paddingVertical: 5, borderRadius: t.borderRadius.sm,
                     backgroundColor: t.colors.primary[500] + '1F',
                   }}>
                     <Text style={{ color: t.colors.primary[500], fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
@@ -438,7 +471,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                 ))}
                 {num > 5 && (
                   <View style={{
-                    paddingHorizontal: t.spacing[2], paddingVertical: 4, borderRadius: t.borderRadius.sm,
+                    paddingHorizontal: t.spacing[2.5], paddingVertical: 5, borderRadius: t.borderRadius.sm,
                     backgroundColor: t.colors.surface.secondary,
                   }}>
                     <Text style={{ color: t.colors.text.secondary, fontSize: 11, fontWeight: '700' }}>
@@ -447,7 +480,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                   </View>
                 )}
               </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: t.spacing[1.5], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.colors.border.light }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: t.spacing[2], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.colors.border.light }}>
                 <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>Change returned to you</Text>
                 <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.xs, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
                   {sats(changeSats)}
@@ -463,7 +496,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
               </View>
             </View>
 
-            <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>
+            <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, lineHeight: 18 }}>
               Your bitcoin stays inside your wallet. Only the network fee is spent.
             </Text>
 
@@ -496,16 +529,18 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
               />
             )}
             {result && <Callout tone={result.tone} message={result.message} />}
+
             <Button
               title={`Create ${num} slot${num === 1 ? '' : 's'}`}
               onPress={create}
               loading={creating}
               disabled={creating || (!!summary && !estimate.enough)}
+              fullWidth
               icon={<Ionicons name="add-circle-outline" size={16} color={t.colors.text.inverse} />}
             />
-          </View>
-        )}
-      </ScrollView>
-    </Sheet>
+          </ScrollView>
+        </Sheet>
+      )}
+    </>
   );
 }

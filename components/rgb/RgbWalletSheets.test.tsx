@@ -53,6 +53,7 @@ describe('RgbUtxoSheet', () => {
     const onCreated = jest.fn();
     const screen = render(<RgbUtxoSheet visible onClose={jest.fn()} adapter={adapter} onCreated={onCreated} />);
     await screen.findAllByText('60,000 sats');
+    fireEvent.press(screen.getByText('Prepare receive slots'));
     fireEvent.press(screen.getByText('5'));
     fireEvent.press(screen.getByText('Create 5 slots'));
     await confirmAlert('Create');
@@ -67,6 +68,8 @@ describe('RgbUtxoSheet', () => {
     const adapter = device([unspents[1], plain]);
     adapter.createRgbUtxos.mockRejectedValueOnce(new Error('rgb-lib: InsufficientBitcoins { needed: 9000, available: 0 }'));
     const screen = render(<RgbUtxoSheet visible onClose={jest.fn()} adapter={adapter} />);
+    await screen.findByText('Prepare receive slots');
+    fireEvent.press(screen.getByText('Prepare receive slots'));
     expect(await screen.findByText(/This needs about .* you have 5,000 sats/)).toBeTruthy();
     fireEvent.press(screen.getAllByText('1').at(-1)!);
     fireEvent.press(screen.getByText('Slot size: 3,000 sats'));
