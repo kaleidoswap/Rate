@@ -133,5 +133,20 @@ describe('orchestra sparkSwap client manager', () => {
       (orchestra.submitOrder as jest.Mock).mockResolvedValue({ orderId: 'ord-1', status: 'processing', readToken: 'rt' });
       await expect(swap()).resolves.toMatchObject({ accepted: true, providerOrder: { quoteId: 'q-1', depositTxid: 'spark_tx_1', orderId: 'ord-1', readToken: 'rt' } });
     });
+
+    it('retries submitOrder when Orchestra has not seen the Spark deposit yet', async () => {
+      (orchestra.createQuote as jest.Mock).mockResolvedValue(quote);
+      (orchestra.submitOrder as jest.Mock)
+        .mockRejectedValueOnce(new Error('Orchestra POST /v1/orchestration/submit failed (400): deposit not found'))
+        .mockResolvedValueOnce({ orderId: 'ord-2', status: 'processing', readToken: 'rt2' });
+      const fastSwap = () => createOrchestraSparkClientManager({
+        getSparkAdapter: () => mockSparkAdapter,
+        submitRetryDelaysMs: [0, 0],
+      }).getClient().executeSwap({
+        poolId: ORCHESTRA_SPARK_POOL_ID, assetInAddress: BTC_ASSET_PUBKEY, assetOutAddress: USDB_TOKEN_ADDRESS.mainnet, amountIn: '100000',
+      });
+      await expect(fastSwap()).resolves.toMatchObject({ accepted: true, outboundTransferId: 'ord-2' });
+      expect(orchestra.submitOrder).toHaveBeenCalledTimes(2);
+    });
   });
 });

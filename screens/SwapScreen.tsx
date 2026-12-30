@@ -223,7 +223,7 @@ export default function SwapScreen({ navigation, route }: Props) {
   // Set once a swap settles so the confirm modal shows a success screen instead
   // of silently closing (the Flashnet path had no confirmation at all).
   const [swapSuccess, setSwapSuccess] = useState<
-    { fromAmount: number; fromTicker: string; toAmount: number; toTicker: string; toLabel?: string; toEstimated?: boolean; txid?: string } | null
+    { fromAmount: number; fromTicker: string; toAmount: number; toTicker: string; toLabel?: string; toEstimated?: boolean; txid?: string; venue?: 'kaleidoswap' | 'flashnet' } | null
   >(null);
   // Set when a swap fails or never confirms, so the sheet ends on a result either way.
   // `unconfirmed`: no final status yet, so the swap may still complete.
@@ -724,6 +724,7 @@ export default function SwapScreen({ navigation, route }: Props) {
           toLabel,
           toEstimated: !received,
           txid: result?.outboundTransferId || '',
+          venue: 'flashnet',
         });
         refreshAfterSwap();
       } else {
@@ -922,6 +923,7 @@ export default function SwapScreen({ navigation, route }: Props) {
               toAmount: quote.to_amount,
               toTicker: quote.to_asset,
               txid: status?.txid ?? execution.txid,
+              venue: quote.venue ?? 'kaleidoswap',
             });
           }
           refreshAfterSwap();
@@ -1673,8 +1675,8 @@ export default function SwapScreen({ navigation, route }: Props) {
               kind="swap"
               state="done"
               size={120}
-              fromNetwork={isBtcTicker(swapSuccess.fromTicker) ? 'btc' : 'rgb'}
-              toNetwork={isBtcTicker(swapSuccess.toTicker) ? 'btc' : 'rgb'}
+              fromNetwork={isBtcTicker(swapSuccess.fromTicker) ? 'btc' : swapSuccess.venue === 'flashnet' ? 'spark' : 'rgb'}
+              toNetwork={isBtcTicker(swapSuccess.toTicker) ? 'btc' : swapSuccess.venue === 'flashnet' ? 'spark' : 'rgb'}
             />
             <Text style={styles.confirmTitle}>Swap complete</Text>
             <Text style={{ color: theme.colors.text.secondary, marginTop: theme.spacing[1.5], textAlign: 'center' }}>
@@ -1747,8 +1749,8 @@ export default function SwapScreen({ navigation, route }: Props) {
               kind="swap"
               state="active"
               size={116}
-              fromNetwork={isBtcTicker(fromTicker) ? 'btc' : 'rgb'}
-              toNetwork={isBtcTicker(toTicker) ? 'btc' : 'rgb'}
+              fromNetwork={isBtcTicker(fromTicker) ? 'btc' : isFlashnet ? 'spark' : 'rgb'}
+              toNetwork={isBtcTicker(toTicker) ? 'btc' : isFlashnet ? 'spark' : 'rgb'}
             />
             {renderProgressSteps()}
           </View>
