@@ -225,7 +225,7 @@ export function RgbAccountSettings({ walletId, node, onOpenNode, onChanged, allo
                   platform: Platform.OS,
                   os: Platform.Version,
                   selectedNetwork: enabledNetwork ?? null,
-                  connected: !!deviceConnected,
+                  connected: !!connected,
                 });
                 void Share.share({ title: 'RGB diagnostics', message: report }).catch(() => undefined);
               }}
