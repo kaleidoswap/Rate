@@ -288,7 +288,7 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
                             : rgb.status === 'waiting-confirmations' ? 2
                             : 1;
                         const steps = [
-                            { n: 1, label: rgb.direction === 'send' ? 'Accepted' : 'Sender' },
+                            { n: 1, label: rgb.direction === 'outgoing' ? 'Accepted' : 'Sender' },
                             { n: 2, label: 'Bitcoin' },
                             { n: 3, label: 'Settled' },
                         ];
