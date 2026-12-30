@@ -83,8 +83,9 @@ describe('the KaleidoSwap maker\'s routes', () => {
     expect(view.getByText('0.4% · 80 sats')).toBeTruthy();
     expect(view.getByText('You receive about')).toBeTruthy();
     expect(view.getByText('17,640 sats')).toBeTruthy();
-    fireEvent.press(view.getByText('Continue'));
-    expect(navigate).toHaveBeenCalledWith('MakerRoutes', { initialRouteId: 'reverse:BTC:BTC', network: 'mainnet', initialAmount: '20000' });
+    fireEvent.press(view.getByText('Review swap'));
+    expect(navigate).not.toHaveBeenCalledWith('MakerRoutes', expect.anything());
+    expect(view.getByText('Swap ≈ 17,640 sats')).toBeTruthy();
   });
 
   test('an amount outside the limits says which limit and does not continue', async () => {
@@ -93,7 +94,7 @@ describe('the KaleidoSwap maker\'s routes', () => {
     await waitFor(() => expect(view.getByLabelText('Amount to pay in sats')).toBeTruthy(), { timeout: 3000 });
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '5000');
     expect(view.getByText('The smallest amount for this swap is 10,000 sats.')).toBeTruthy();
-    fireEvent.press(view.getByText('Continue'));
+    fireEvent.press(view.getByText('Review swap'));
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '2000000');
     expect(view.getByText('The largest amount for this swap is 1,900,000 sats.')).toBeTruthy();
     expect(navigate).not.toHaveBeenCalled();

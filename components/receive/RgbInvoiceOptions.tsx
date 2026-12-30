@@ -232,7 +232,7 @@ export function RgbInvoiceOptions({ support, options, onChange, requestExpirySec
                   ))}
                 </>
               )}
-              {support.createUtxos && onCreateUtxos && (
+              {support.createUtxos && onCreateUtxos && counts?.free !== 0 && (
                 <Button
                   title="Create receive slots"
                   variant="secondary"

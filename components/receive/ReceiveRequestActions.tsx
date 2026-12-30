@@ -179,7 +179,7 @@ export function ReceiveRequestActions({
                 Copied to clipboard
               </Text>
             ) : (
-              <AddressChunks value={value} head={20} tail={14} />
+              <AddressChunks value={value} head={14} tail={10} />
             )}
           </View>
           <Ionicons
