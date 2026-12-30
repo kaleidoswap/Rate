@@ -15,18 +15,57 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { NetworkIcon } from './NetworkIcon';
 
-export type FlowVisualKind = 'spark' | 'rgb' | 'swap' | 'bridge';
+export type FlowVisualKind = 'spark' | 'arkade' | 'bark' | 'rgb' | 'lightning' | 'onchain' | 'swap' | 'bridge';
 export type FlowVisualState = 'active' | 'done';
 
 export interface FlowVisualProps {
   kind: FlowVisualKind;
   state?: FlowVisualState;
+  /** Optional rail sub-badge shown in the bottom-right corner (e.g. 'lightning' or 'onchain'). */
+  subNetwork?: string;
   /** Source protocol/chain for swap or bridge (e.g. 'btc', 'spark', 'ethereum'). */
   fromNetwork?: string;
   /** Destination protocol/chain for swap or bridge (e.g. 'rgb', 'spark'). */
   toNetwork?: string;
   /** Stage size in dp (default 136). */
   size?: number;
+}
+
+/**
+ * Resolve the primary protocol visual and optional rail sub-badge from a
+ * payment's account name (Spark, Arkade, Bark, RGB…) and transport/rail
+ * (Ark, Lightning, Bitcoin L1, Spark, RGB…).
+ */
+export function resolvePaymentVisual(
+  account?: string | null,
+  network?: string | null,
+): { kind: FlowVisualKind; subNetwork?: string } {
+  const acc = String(account ?? '').trim();
+  const net = String(network ?? '').trim();
+
+  const matchKind = (text: string): FlowVisualKind | null => {
+    if (!text) return null;
+    if (/rgb/i.test(text)) return 'rgb';
+    if (/arkade|\bark\b|^ark:/i.test(text)) return 'arkade';
+    if (/bark/i.test(text)) return 'bark';
+    if (/spark/i.test(text)) return 'spark';
+    if (/lightning|\bln\b|^ln:/i.test(text)) return 'lightning';
+    if (/on-?chain|bitcoin|\bbtc\b|\bl1\b|^btc:/i.test(text)) return 'onchain';
+    return null;
+  };
+
+  const kind: FlowVisualKind = matchKind(acc) ?? matchKind(net) ?? 'onchain';
+
+  let subNetwork: string | undefined;
+  const isLightningRail = /lightning|\bln\b|^ln:/i.test(net) || (/rgb/i.test(acc) && /lightning|node/i.test(acc) && /lightning|\bln\b|^ln:/i.test(net));
+  const isOnchainRail = /on-?chain|bitcoin\s*l1|\bl1\b|^btc:/i.test(net);
+  if (isLightningRail && kind !== 'lightning') {
+    subNetwork = 'lightning';
+  } else if (isOnchainRail && kind !== 'onchain') {
+    subNetwork = 'onchain';
+  }
+
+  return { kind, subNetwork };
 }
 
 const RGB_MAGENTA = '#EC4899';
@@ -42,6 +81,7 @@ const SPARK_GOLD = '#FACC15';
 export const FlowVisual: React.FC<FlowVisualProps> = ({
   kind,
   state = 'active',
+  subNetwork,
   fromNetwork,
   toNetwork,
   size = 136,
@@ -251,6 +291,11 @@ export const FlowVisual: React.FC<FlowVisualProps> = ({
         </Animated.View>
         <Animated.View style={[styles.coreBadge, { borderColor: RGB_MAGENTA + '55' }, floatStyle]}>
           <NetworkIcon network="rgb" size={40} />
+          {!!subNetwork && (
+            <View style={[styles.railSubBadge, { borderColor: subNetwork === 'lightning' ? theme.colors.networks.lightning : theme.colors.networks.bitcoin }]}>
+              <NetworkIcon network={subNetwork} size={14} />
+            </View>
+          )}
           {isDone && (
             <Animated.View style={[styles.cornerCheck, checkBadgeStyle]}>
               <Ionicons name="checkmark" size={15} color={theme.colors.text.inverse} />
@@ -261,21 +306,33 @@ export const FlowVisual: React.FC<FlowVisualProps> = ({
     );
   }
 
-  // Default: 'spark' (Spark + Lightning payment)
+  // Single-protocol payment visual (Spark, Arkade, Bark, Lightning, Bitcoin on-chain)
+  const protocolMeta: Record<'spark' | 'arkade' | 'bark' | 'lightning' | 'onchain', { icon: string; ringColor: string; label: string }> = {
+    spark: { icon: 'spark', ringColor: theme.colors.networks.spark, label: 'Spark payment' },
+    arkade: { icon: 'arkade', ringColor: theme.colors.networks.arkade, label: 'Arkade payment' },
+    bark: { icon: 'bark', ringColor: theme.colors.networks.arkade, label: 'Bark payment' },
+    lightning: { icon: 'lightning', ringColor: theme.colors.networks.lightning, label: 'Lightning payment' },
+    onchain: { icon: 'btc', ringColor: theme.colors.networks.bitcoin, label: 'Bitcoin payment' },
+  };
+  const meta = protocolMeta[kind];
+  const subBadgeColor = subNetwork === 'lightning' ? theme.colors.networks.lightning : theme.colors.networks.bitcoin;
+
   return (
-    <View style={styles.stage} accessibilityLabel={isDone ? 'Payment completed' : 'Payment in progress'}>
-      <Animated.View style={[styles.rippleRing, rippleStyle]} />
+    <View style={styles.stage} accessibilityLabel={isDone ? `${meta.label} completed` : `${meta.label} in progress`}>
+      <Animated.View style={[styles.rippleRing, { borderColor: meta.ringColor }, rippleStyle]} />
       <Animated.View style={[styles.ringWrap, spinAStyle]}>
         <Svg width={size} height={size} viewBox="0 0 140 140" fill="none">
-          <Circle cx="70" cy="70" r="56" stroke={SPARK_AMBER} strokeOpacity="0.45" strokeWidth="2" strokeDasharray="26 16 8 16" strokeLinecap="round" />
-          <Circle cx="70" cy="14" r="3.4" fill={SPARK_GOLD} />
+          <Circle cx="70" cy="70" r="56" stroke={meta.ringColor} strokeOpacity="0.45" strokeWidth="2" strokeDasharray="26 16 8 16" strokeLinecap="round" />
+          <Circle cx="70" cy="14" r="3.4" fill={meta.ringColor} />
         </Svg>
       </Animated.View>
-      <Animated.View style={[styles.coreBadge, { borderColor: RGB_CYAN + '66' }, floatStyle]}>
-        <NetworkIcon network="spark" size={38} />
-        <View style={styles.lightningSubBadge}>
-          <NetworkIcon network="lightning" size={14} />
-        </View>
+      <Animated.View style={[styles.coreBadge, { borderColor: meta.ringColor + '66' }, floatStyle]}>
+        <NetworkIcon network={meta.icon} size={38} />
+        {!!subNetwork && (
+          <View style={[styles.railSubBadge, { borderColor: subBadgeColor }]}>
+            <NetworkIcon network={subNetwork} size={14} />
+          </View>
+        )}
         {isDone && (
           <Animated.View style={[styles.cornerCheck, checkBadgeStyle]}>
             <Ionicons name="checkmark" size={15} color={theme.colors.text.inverse} />
@@ -324,7 +381,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>, size: number) =>
       justifyContent: 'center',
       position: 'relative',
     },
-    lightningSubBadge: {
+    railSubBadge: {
       position: 'absolute',
       bottom: -2,
       right: -2,

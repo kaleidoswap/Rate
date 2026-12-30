@@ -1,5 +1,6 @@
 import React from 'react';
 import PaymentSuccessOverlay from './PaymentSuccessOverlay';
+import { resolvePaymentVisual } from './FlowVisual';
 import { useAppLanguage } from '../localization/useAppLanguage';
 
 import type { RgbBackupStatus } from '../services/protocols/rgbBackup';
@@ -24,10 +25,11 @@ interface Props {
 export default function DepositSuccessOverlay({ visible, ticker, rgbContract, network, account, amountLabel, fiatLabel, amountIsBalanceChange, onDone, onActivity, backup, receivedAt, onBackup }: Props) {
   const { language } = useAppLanguage();
   const it = language === 'it';
-  const isRgb = /rgb/i.test(`${network ?? ''} ${account ?? ''}`);
+  const visual = resolvePaymentVisual(account, network);
   return <PaymentSuccessOverlay
     visible={visible}
-    visual={isRgb ? 'rgb' : 'spark'}
+    visual={visual.kind}
+    visualSubNetwork={visual.subNetwork}
     title={it ? 'Pagamento ricevuto' : 'Payment received'}
     amountLabel={amountLabel ? `+${amountLabel}` : ticker}
     fiatLabel={amountLabel ? fiatLabel : undefined}

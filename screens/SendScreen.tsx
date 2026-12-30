@@ -26,9 +26,10 @@ import { HoldToConfirm } from '../components/HoldToConfirm';
 import { AmountText } from '../components/AmountText';
 import { ProviderSheet } from '../components/payments/ProviderSheet';
 import { NetworkIcon } from '../components/NetworkIcon';
+import { AssetIcon } from '../components/AssetIcon';
 import { AmountEditorModal } from '../components/AmountEditorModal';
 import PaymentSuccessOverlay from '../components/PaymentSuccessOverlay';
-import { FlowVisual } from '../components/FlowVisual';
+import { FlowVisual, resolvePaymentVisual } from '../components/FlowVisual';
 import { SendDestinationsHint } from '../components/payments/SendDestinationsHint';
 import { CrossChainSendPanel } from '../components/payments/CrossChainSendPanel';
 import { detectCrossChainAddress } from '../utils/crosschain';
@@ -842,9 +843,7 @@ export default function SendScreen({ navigation, route }: Props) {
               onPress={() => { if (!active) { feedback.select(); setSparkToken(token); setAssetAmount(''); } }}
               style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[2], minHeight: 44, paddingHorizontal: t.spacing[3], borderRadius: t.borderRadius.full,
                 borderWidth: 1.5, borderColor: active ? t.colors.primary[500] : t.colors.border.light, backgroundColor: active ? t.colors.primary[50] : t.colors.surface.primary }}>
-              {!token ? <Ionicons name="logo-bitcoin" size={16} color={t.colors.networks.bitcoin} />
-                : /^USD/i.test(token.ticker) ? <Ionicons name="logo-usd" size={16} color={t.colors.success[500]} />
-                : <NetworkIcon network="spark" size={16} />}
+              <AssetIcon ticker={token ? token.ticker : 'BTC'} size={18} showBadge={false} />
               <Text style={{ ...text, fontWeight: '600', color: active ? t.colors.primary[500] : t.colors.text.primary }}>{label}</Text>
             </PressableScale>
           );
@@ -1066,7 +1065,10 @@ export default function SendScreen({ navigation, route }: Props) {
         {!busy && !moreQuotes && preview.plan.status === 'ready' && !shownOffers.some(o => o.quote) && !blockedReasons.length &&
           <Text style={{ ...muted, textAlign: 'center' }}>No price is available for this request yet. Refresh to check again.</Text>}
         {selected && !selected.executable && <Text style={{ ...muted, textAlign: 'center' }}>This account can quote but cannot pay yet.</Text>}
-        {busy && <FlowVisual kind="rgb" state="active" size={112} />}
+        {busy && (() => {
+          const payVisual = resolvePaymentVisual(selected?.accountName || selectedAccount || undefined, selected?.route.to);
+          return <FlowVisual kind={payVisual.kind} subNetwork={payVisual.subNetwork} state="active" size={112} />;
+        })()}
         {!busy && moreQuotes && <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[2] }}>
           <ActivityIndicator size="small" color={t.colors.text.tertiary} />
           <Text style={small}>Checking other ways to pay…</Text>
@@ -1155,20 +1157,28 @@ export default function SendScreen({ navigation, route }: Props) {
         onConfirmAssetUnits={u => { setAssetAmount(u > 0 ? String(u) : ''); setShowAmountEditor(false); }} />
       <NostrContactsSelector visible={showContacts} onClose={() => setShowContacts(false)} onConnectNostr={() => navigation.navigate('NostrSettings')}
         onSelectContact={c => { setShowContacts(false); const dest = c.lightning_address || c.node_pubkey; if (dest) { setInput(dest); setContactName(c.name); } }} />
-      <PaymentSuccessOverlay
-        visible={!!celebrateAttempt}
-        visual={target?.kind === 'rgb' || /rgb/i.test(`${celebrateAttempt?.accountName ?? ''} ${celebrateAttempt?.provider ?? ''}`) ? 'rgb' : 'spark'}
-        title="Sent"
-        amountLabel={celebrateAttempt?.recipient}
-        subtitle={celebrateAttempt?.recipientName ? `to ${celebrateAttempt.recipientName}` : undefined}
-        rows={celebrateAttempt ? [
-          { label: 'From', value: celebrateAttempt.accountName || celebrateAttempt.provider || '' },
-          { label: 'Total', value: celebrateAttempt.total },
-          ...(celebrateAttempt.feeDisplay ? [{ label: 'Fee', value: celebrateAttempt.feeDisplay }] : []),
-        ] : []}
-        onDone={() => { setCelebrateAttempt(null); navigation.goBack(); }}
-        secondary={{ label: 'See receipt', onPress: () => { setCelebrateAttempt(null); setReceiptExpanded(true); } }}
-      />
+      {(() => {
+        const sentVisual = target?.kind === 'rgb'
+          ? { kind: 'rgb' as const, subNetwork: undefined }
+          : resolvePaymentVisual(celebrateAttempt?.accountName || celebrateAttempt?.provider, celebrateAttempt?.destinationRail);
+        return (
+          <PaymentSuccessOverlay
+            visible={!!celebrateAttempt}
+            visual={sentVisual.kind}
+            visualSubNetwork={sentVisual.subNetwork}
+            title="Sent"
+            amountLabel={celebrateAttempt?.recipient}
+            subtitle={celebrateAttempt?.recipientName ? `to ${celebrateAttempt.recipientName}` : undefined}
+            rows={celebrateAttempt ? [
+              { label: 'From', value: celebrateAttempt.accountName || celebrateAttempt.provider || '' },
+              { label: 'Total', value: celebrateAttempt.total },
+              ...(celebrateAttempt.feeDisplay ? [{ label: 'Fee', value: celebrateAttempt.feeDisplay }] : []),
+            ] : []}
+            onDone={() => { setCelebrateAttempt(null); navigation.goBack(); }}
+            secondary={{ label: 'See receipt', onPress: () => { setCelebrateAttempt(null); setReceiptExpanded(true); } }}
+          />
+        );
+      })()}
     </SafeAreaView>
   );
 }
