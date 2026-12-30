@@ -24,8 +24,22 @@ test('confirmed payments offer activity and a new request', () => {
   expect(ui.getByText('New request')).toBeTruthy();
 });
 test('a detected payment says what arrived and where it stands', () => {
-  const ui = render(<ReceiveOutcomeCard status="pending" detectedAmount="100 USDT" message="Received. It counts once the sender’s bitcoin transaction confirms." />);
+  const ui = render(
+    <ReceiveOutcomeCard
+      status="pending"
+      detectedAmount="100 USDT"
+      fiatAmount="≈ $100.00 USD"
+      assetTicker="USDT"
+      layer="rgb"
+      confirmations={1}
+      minConfirmations={3}
+      message="Received. It counts once the sender’s bitcoin transaction confirms."
+    />,
+  );
+  expect(ui.getByText('Pending')).toBeTruthy();
   expect(ui.getByText('+100 USDT')).toBeTruthy();
+  expect(ui.getByText('≈ $100.00 USD')).toBeTruthy();
+  expect(ui.getByText('1 / 3 · 2 confirmations left')).toBeTruthy();
   expect(ui.getByText(/counts once the sender/)).toBeTruthy();
   expect(ui.queryByText(/sender does not need/)).toBeNull();
 });

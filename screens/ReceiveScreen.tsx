@@ -88,6 +88,9 @@ import { rgbLibModule } from '../services/protocols/rgbL1';
 import { rgbOnlineOptions } from '../services/protocols/rgbOnlineOptions';
 import { UTEXO_USDT, isKnownRgbUsdtAsset, preinstalledRgbAssets } from '../services/protocols/utexoUsdt';
 import { formatBitcoinAmount } from '../utils/bitcoinUnits';
+import { formatAssetAmount } from '../utils/assetAmount';
+import { getRgbAssetMetadata } from '../services/rgbWallet';
+import { MempoolClient, isMempoolNetwork } from '../services/mempool/MempoolClient';
 import { claimArkadeLightningReceive, createArkadeLightningReceive, type ArkadeLightningReceive } from '../services/kaleidoPay/arkadeIntents';
 import { BarkBoardingPanel } from '../components/receive/BarkBoardingPanel';
 import NostrContactsSelector from '../components/NostrContactsSelector';
@@ -155,6 +158,7 @@ interface DepositMonitorState {
   assetId?: string;
   amount?: number;
   amountSource?: DepositDetectionEvent['amountSource'];
+  txid?: string;
 }
 
 function formatDepositLayer(layer?: DepositLayer): string {
@@ -294,6 +298,8 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   const [showAmountEditor, setShowAmountEditor] = useState(false);
   const [showDepositSuccess, setShowDepositSuccess] = useState(false);
   const [depositMonitor, setDepositMonitor] = useState<DepositMonitorState>({ status: 'idle' });
+  const [detectedRgbMeta, setDetectedRgbMeta] = useState<{ assetId: string; ticker: string; name?: string; precision: number } | null>(null);
+  const [pendingConfirmations, setPendingConfirmations] = useState<number | null>(null);
   // The Spark BTC L1 deposit address currently on screen (if any).
   // Spark on-chain deposits must be claimed in — useSparkAutoClaim polls this.
   const sparkDepositAddress =
@@ -440,6 +446,56 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     void tick();
     return stop;
   }, [arkadeReceive, isFocused, isAppActive, showDepositSuccess, handleDepositDetected, handleDepositStatus]);
+  // Resolve metadata for newly received RGB assets not yet in Redux inventory
+  // so pending/confirmed screens immediately show ticker, formatted amount, and fiat.
+  useEffect(() => {
+    const id = depositMonitor.assetId;
+    if (!id || !id.startsWith('rgb:')) {
+      setDetectedRgbMeta(null);
+      return;
+    }
+    const existing = assets.find((a) => a.asset_id === id);
+    if (existing) {
+      setDetectedRgbMeta({ assetId: id, ticker: existing.ticker, name: existing.name, precision: existing.precision ?? 0 });
+      return;
+    }
+    if (isKnownRgbUsdtAsset(id)) {
+      setDetectedRgbMeta({ assetId: id, ticker: 'USDT', name: 'Tether USD', precision: 6 });
+    }
+    let cancelled = false;
+    const adapter = rgbAccountAdapter();
+    if (!adapter) return;
+    void getRgbAssetMetadata(adapter, id)
+      .then((meta) => {
+        if (cancelled || !meta) return;
+        const ticker = meta.ticker || meta.name || (isKnownRgbUsdtAsset(id) ? 'USDT' : 'RGB');
+        setDetectedRgbMeta({ assetId: id, ticker, name: meta.name, precision: meta.precision ?? 0 });
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [depositMonitor.assetId, assets]);
+
+  // Poll live Bitcoin confirmations while a transfer/deposit with a txid is confirming.
+  useEffect(() => {
+    const txid = depositMonitor.txid;
+    if (depositMonitor.status !== 'pending' || !txid || !isFocused || !isAppActive) {
+      if (depositMonitor.status !== 'pending') setPendingConfirmations(null);
+      return;
+    }
+    const chain = depositMonitor.protocol ? receiveAccountChain(depositMonitor.protocol) : receiveAccountChain('RGB');
+    if (!isMempoolNetwork(chain)) return;
+    const client = new MempoolClient(chain);
+    let cancelled = false;
+    const poll = () => {
+      void client.getTxConfirmations(txid)
+        .then((c) => { if (!cancelled) setPendingConfirmations(c); })
+        .catch(() => undefined);
+    };
+    poll();
+    const timer = setInterval(poll, 15_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [depositMonitor.status, depositMonitor.txid, depositMonitor.protocol, isFocused, isAppActive]);
+
   const fiatRates = useFiatRates();
 
 
@@ -1516,7 +1572,14 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   // Arkade and Bark complete a Lightning receive from this device (a swap the
   // app claims), so the payer's money only lands while the app stays open.
   const claimsOnDevice = receiveMethods.some((m) => m.layer === 'lightning' && (m.protocol === 'ARKADE' || m.protocol === 'BARK'));
-  const detectedAmount = depositAmountLabel(depositMonitor.amount, depositMonitor.assetId, assets);
+  const detectedAmount = useMemo(() => {
+    const base = depositAmountLabel(depositMonitor.amount, depositMonitor.assetId, assets);
+    if (base) return base;
+    if (depositMonitor.amount && depositMonitor.amount > 0 && detectedRgbMeta && detectedRgbMeta.assetId === depositMonitor.assetId) {
+      return `${formatAssetAmount(depositMonitor.amount, detectedRgbMeta.precision)} ${detectedRgbMeta.ticker}`;
+    }
+    return undefined;
+  }, [depositMonitor.amount, depositMonitor.assetId, assets, detectedRgbMeta]);
   const detectedFiatLabel = useMemo(() => {
     const raw = depositMonitor.amount;
     if (!raw || !Number.isFinite(raw) || raw <= 0 || !detectedAmount) return undefined;
@@ -1535,21 +1598,23 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
       return fmt((raw / 1e8) * rate);
     }
     const matched = assets.find(a => a.asset_id === depositMonitor.assetId);
-    const tickerUpper = (matched?.ticker ?? selectedAsset.ticker ?? '').toUpperCase();
+    const meta = detectedRgbMeta && detectedRgbMeta.assetId === depositMonitor.assetId ? detectedRgbMeta : null;
+    const tickerUpper = (matched?.ticker ?? meta?.ticker ?? selectedAsset.ticker ?? '').toUpperCase();
     if (/^(USDT|USDB|USDC|USD|UTEXO USDT)$/.test(tickerUpper)) {
-      const precision = matched?.precision ?? 6;
+      const precision = matched?.precision ?? meta?.precision ?? 6;
       const usdVal = raw / Math.pow(10, precision);
       const usdRate = fiatRates['usd'];
       const converted = code === 'USD' || !usdRate || !rate ? usdVal : usdVal * (rate / usdRate);
       return fmt(converted);
     }
     return undefined;
-  }, [depositMonitor.amount, depositMonitor.assetId, detectedAmount, preferredCurrency, fiatRates, assets, selectedAsset.ticker]);
+  }, [depositMonitor.amount, depositMonitor.assetId, detectedAmount, preferredCurrency, fiatRates, assets, detectedRgbMeta, selectedAsset.ticker]);
   const mintReceipt = mintInvoice && depositMonitor.layer === 'rgb';
   const mintMatched = mintReceipt && receiveAccountChain('RGB') === 'signet' && depositMonitor.assetId === UTEXO_USDT.signet;
   // The contract in the transfer identifies a first Mint receipt even before the inventory refreshes.
   let receivedTicker = assets.find(a => a.asset_id === depositMonitor.assetId)?.ticker
-    ?? (isKnownRgbUsdtAsset(depositMonitor.assetId) ? 'USDT'
+    ?? (detectedRgbMeta && detectedRgbMeta.assetId === depositMonitor.assetId ? detectedRgbMeta.ticker
+      : isKnownRgbUsdtAsset(depositMonitor.assetId) ? 'USDT'
       : depositMonitor.assetId?.startsWith('rgb:') ? 'RGB asset'
       : depositMonitor.assetId && depositMonitor.assetId !== selectedAsset.asset_id ? depositMonitor.assetId
       : selectedAsset.ticker);
@@ -1561,11 +1626,46 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
       hint={claimsOnDevice ? 'Keep this screen open until it arrives' : undefined} />
   );
 
-  const renderOutcome = () => <ReceiveOutcomeCard status={requestPresentation} onRefresh={refreshRequest}
-    detectedAmount={detectedAmount} fiatAmount={detectedFiatLabel} message={depositMonitor.message}
-    requestedAmount={assetFamily === 'BTC' && currentAmountSats > 0 ? `${currentAmountSats.toLocaleString('en-US')} sats` : requestedRgbAmount}
-    onActivity={claimsOnDevice && requestPresentation === 'pending' ? undefined : () => navigation.navigate('Dashboard', { screen: 'Activity' })}
-    hint={claimsOnDevice ? 'Keep this screen open until the payment arrives.' : undefined} />;
+  const outcomeAccountLabel = depositMonitor.protocol === 'RGB'
+    ? rgbLabel
+    : depositMonitor.protocol === 'ARKADE'
+      ? 'Arkade'
+      : depositMonitor.protocol === 'SPARK'
+        ? 'Spark'
+        : depositMonitor.protocol === 'BARK'
+          ? 'Bark'
+          : assetFamily === 'RGB' ? rgbLabel : undefined;
+  const outcomeNetworkLabel = depositMonitor.layer
+    ? formatDepositLayer(depositMonitor.layer)
+    : activeChain ? chainLabel(activeChain) : undefined;
+  const outcomeAssetName = assets.find(a => a.asset_id === depositMonitor.assetId)?.name
+    ?? (detectedRgbMeta && detectedRgbMeta.assetId === depositMonitor.assetId ? detectedRgbMeta.name : undefined)
+    ?? (receivedTicker === 'BTC' ? 'Bitcoin' : receivedTicker);
+
+  const renderOutcome = () => (
+    <ReceiveOutcomeCard
+      status={requestPresentation}
+      onRefresh={refreshRequest}
+      detectedAmount={detectedAmount}
+      fiatAmount={detectedFiatLabel}
+      message={depositMonitor.message}
+      requestedAmount={assetFamily === 'BTC' && currentAmountSats > 0 ? `${formatBitcoinAmount(currentAmountSats, bitcoinUnit)} ${bitcoinUnit}` : requestedRgbAmount}
+      assetTicker={receivedTicker}
+      assetName={outcomeAssetName}
+      assetId={depositMonitor.assetId}
+      accountLabel={outcomeAccountLabel}
+      networkLabel={outcomeNetworkLabel}
+      layer={depositMonitor.layer ?? (assetFamily === 'RGB' ? 'rgb' : undefined)}
+      confirmations={pendingConfirmations}
+      minConfirmations={depositMonitor.layer === 'rgb' || assetFamily === 'RGB' ? (rgbOptions.minConfirmations ?? 1) : 1}
+      onActivity={claimsOnDevice && requestPresentation === 'pending' ? undefined : () => navigation.navigate('Dashboard', { screen: 'Activity' })}
+      onDone={() => {
+        setDepositMonitor({ status: 'idle' });
+        navigation.goBack();
+      }}
+      hint={claimsOnDevice ? 'Keep this screen open until the payment arrives.' : undefined}
+    />
+  );
 
   const shareAsset = assetFamily !== 'BTC'
     ? (requestedRgbAmount ?? (selectedAsset.asset_id === NEW_RGB_ASSET_ID ? 'Any RGB asset' : selectedAsset.ticker))
@@ -1891,11 +1991,13 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
               onManageAddress={() => { cancelReceiveWork(); navigation.navigate('LightningAddress'); }}
               onOpenOffer={() => { cancelReceiveWork(); navigation.navigate('MerchantOffer'); }}
             />
-          ) : <>
-            {renderAssetTabs()}
-            {!awaitingPrefilledAsset && renderOptionsPill()}
-            {showRgbInvoiceOptions && <PaymentNetworkLabel request={address} network={routeTarget?.chain} />}
-            {showRgbInvoiceOptions && (rgbPrecision === undefined
+          ) : (() => {
+            const hideControlsForOutcome = showOutcome && (requestPresentation === 'pending' || requestPresentation === 'confirmed' || requestPresentation === 'claimed');
+            return <>
+            {!hideControlsForOutcome && renderAssetTabs()}
+            {!hideControlsForOutcome && !awaitingPrefilledAsset && renderOptionsPill()}
+            {!hideControlsForOutcome && showRgbInvoiceOptions && <PaymentNetworkLabel request={address} network={routeTarget?.chain} />}
+            {!hideControlsForOutcome && showRgbInvoiceOptions && (rgbPrecision === undefined
               ? <Text style={styles.rgbOpenAmount}>Any amount</Text>
               : <Input
                   label={`Amount (${selectedAsset.ticker || selectedAsset.name})`}
@@ -1911,7 +2013,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
                   style={styles.rgbAmount}
                 />)}
             {requestContent}
-            {showRgbInvoiceOptions && <RgbInvoiceOptions
+            {!hideControlsForOutcome && showRgbInvoiceOptions && <RgbInvoiceOptions
               key={`${selectedAsset.asset_id}:${route.method}`}
               support={rgbOnchain ? rgbSupport : { ...NO_RGB_RECEIVE_SUPPORT, expiry: true }}
               options={rgbOptions}
@@ -1923,10 +2025,11 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
               onCreateUtxos={rgbSupport.createUtxos ? () => setShowCreateUtxos(true) : undefined}
             />}
 
-            {networkType === 'bark' && arkadeSubMode === 'boarding' && <BarkBoardingPanel />}
+            {!hideControlsForOutcome && networkType === 'bark' && arkadeSubMode === 'boarding' && <BarkBoardingPanel />}
             {/* With a QR on screen the status sits right under it; otherwise here. */}
-            {!qrOnScreen && renderStatus()}
-          </>}
+            {!hideControlsForOutcome && !qrOnScreen && renderStatus()}
+          </>;
+          })()}
 
         </ScrollView>
         {pinnedActions && <View style={styles.pinnedActions}>{pinnedActions}</View>}

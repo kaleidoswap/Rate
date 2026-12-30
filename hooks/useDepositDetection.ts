@@ -33,6 +33,7 @@ export interface DepositDetectionEvent {
   assetId?: string;
   amount?: number; // atomic units; balance changes may aggregate multiple deposits
   amountSource?: 'balance' | 'payment';
+  txid?: string;
 }
 
 interface UseDepositDetectionArgs {
@@ -250,7 +251,17 @@ async function readRgbTransfer(
     );
     const { stage, message } = rgbReceiveStage(transfer);
     // An any-asset invoice learns its asset from the transfer: name it so the amount can show.
-    return { layer: method.layer, status: stage, protocol: method.protocol, assetId: transfer?.assetId ?? method.assetId, amount: transfer?.amount || undefined, amountSource: 'payment', message, rawStatus: transfer?.status ?? 'none' };
+    return {
+      layer: method.layer,
+      status: stage,
+      protocol: method.protocol,
+      assetId: transfer?.assetId ?? method.assetId,
+      amount: transfer?.amount || undefined,
+      amountSource: 'payment',
+      txid: transfer?.txid,
+      message,
+      rawStatus: transfer?.status ?? 'none',
+    };
   } catch {
     return null;
   }
@@ -296,7 +307,7 @@ export function useDepositDetection({
     const emitStatus = (event: DepositDetectionEvent) => {
       if (cancelled || firedRef.current) return;
       // The amount too: an incoming transfer or mempool deposit learns or changes it while pending.
-      const key = `${event.layer}:${event.status}:${event.protocol ?? ''}:${event.rawStatus ?? ''}:${event.assetId ?? ''}:${event.amount ?? ''}`;
+      const key = `${event.layer}:${event.status}:${event.protocol ?? ''}:${event.rawStatus ?? ''}:${event.assetId ?? ''}:${event.amount ?? ''}:${event.txid ?? ''}`;
       if (statusKeyRef.current === key) return;
       statusKeyRef.current = key;
       onStatusRef.current?.(event);

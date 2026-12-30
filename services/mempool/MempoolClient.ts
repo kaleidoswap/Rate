@@ -139,6 +139,20 @@ export class MempoolClient {
     return toStatus(await this.json(`${this.api}/tx/${txid}/status`));
   }
 
+  async getTipHeight(): Promise<number> {
+    const text = (await (await this.request(`${this.api}/blocks/tip/height`)).text()).trim();
+    const n = Number(text);
+    if (!Number.isSafeInteger(n) || n < 0) throw new Error(`Invalid tip height: ${text}`);
+    return n;
+  }
+
+  async getTxConfirmations(txid: string): Promise<number> {
+    const status = await this.getTxStatus(txid);
+    if (!status.confirmed || status.blockHeight == null) return 0;
+    const tip = await this.getTipHeight();
+    return Math.max(1, tip - status.blockHeight + 1);
+  }
+
   /** Recommended rates; `precise` keeps sub-sat/vB decimals. */
   async getFeeRates(): Promise<FeeRates> {
     const precise = await this.json<FeeRates>(`${this.api}/v1/fees/precise`).catch(() => null);
