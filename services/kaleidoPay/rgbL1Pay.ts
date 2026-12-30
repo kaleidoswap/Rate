@@ -9,6 +9,7 @@ import { PaymentNotSentError, PaymentUncertainError } from './errors';
 import type { Network, PaymentResult } from './index';
 import { connectRgbPayAccounts, type RgbPayAdapter } from './rgbPay';
 import { DEFAULT_RGB_FEE_RATES, rgbFeeRates, type RgbFeeRates } from '../rgbWallet';
+import { describeRgbError, recordRgbDiagnostic } from '../protocols/rgbDiagnostics';
 
 const FEE_RATE_MAX_AGE_MS = 10 * 60_000;
 
@@ -70,23 +71,36 @@ export function rgbL1PayAdapter(l1: any, feeRate: () => number | undefined = () 
     decodeRgbInvoice: ({ invoice }) => l1.account.decodeRgbInvoice(invoice),
     sendAsset: async ({ asset_id, recipientId, amount, feeRate: chosen }) => {
       const rate = chosen ?? feeRate();
+      recordRgbDiagnostic('send_start', `amount=${amount} feeRate=${rate ?? 'default'}`);
       try {
-        return await l1.sendAsset({ token: asset_id, recipient: recipientId, amount, ...(rate ? { feeRate: rate } : {}) });
+        const res = await l1.sendAsset({ token: asset_id, recipient: recipientId, amount, ...(rate ? { feeRate: rate } : {}) });
+        recordRgbDiagnostic('send_ok', `txid=${res?.txid ? 'present' : 'none'}`);
+        return res;
       } catch (error: any) {
+        recordRgbDiagnostic('send_failed', describeRgbError(error));
         // Only definite validation/preparation failures are safe to call unpaid.
         // Transport errors and timeouts must remain unknown: never auto-resend.
-        if (error?.code === 'RGB_INVOICE_INVALID') throw new PaymentNotSentError(error.message);
-        if (error?.code === 'ERR_RGB_INSUFFICIENT_ALLOCATION_SLOTS') {
+        const code = String(error?.code ?? error?.cause?.code ?? '');
+        const msg = String(error?.message ?? '');
+        const has = (tag: string) => code === tag || msg.includes(tag);
+        if (code === 'RGB_INVOICE_INVALID') throw new PaymentNotSentError(error.message);
+        if (has('ERR_RGB_INSUFFICIENT_ALLOCATION_SLOTS')) {
           throw new PaymentNotSentError('Your RGB wallet needs a free receive slot for asset change. Open RGB wallet tools → slots, create some and wait for confirmation.');
         }
-        if (error?.code === 'ERR_RGB_INSUFFICIENT_BITCOINS') {
+        if (has('ERR_RGB_INSUFFICIENT_BITCOINS')) {
           throw new PaymentNotSentError('Not enough bitcoin for the RGB transfer and network fee. Add bitcoin to this RGB wallet on the selected network.');
         }
-        if (error?.code === 'ERR_RGB_INSUFFICIENT_ASSIGNMENTS') {
+        if (has('ERR_RGB_INSUFFICIENT_ASSIGNMENTS')) {
           throw new PaymentNotSentError('Not enough spendable RGB assets. Some assets may be reserved by a pending transfer. Sync your wallet and check Activity.');
         }
-        if (error?.code === 'ERR_RGB_INVALID_TRANSPORT_ENDPOINTS') {
-          throw new PaymentNotSentError('The invoice’s RGB delivery service could not be reached. Check your connection and ask the recipient for a fresh invoice.');
+        if (has('ERR_RGB_INVALID_TRANSPORT_ENDPOINTS') || has('ERR_RGB_UNSUPPORTED_TRANSPORT_TYPE')) {
+          throw new PaymentNotSentError('The invoice’s RGB delivery service could not be reached or is unsupported. Ask the recipient for a fresh invoice.');
+        }
+        if (has('ERR_RGB_INVALID_RECIPIENT_DATA') || has('ERR_RGB_INVALID_RECIPIENT_ID') || has('ERR_RGB_INVALID_INVOICE')) {
+          throw new PaymentNotSentError('This RGB invoice could not be validated. Ask the recipient for a fresh invoice.');
+        }
+        if (has('ERR_RGB_ASSET_NOT_FOUND')) {
+          throw new PaymentNotSentError('This RGB asset was not found in your local wallet. Sync your RGB wallet and try again.');
         }
         // The ERR_RGB_* code belongs to the diagnostics report, not to the user.
         throw new PaymentUncertainError(`The RGB wallet could not confirm submission. Check your connection and verify this payment in Activity. Don’t pay this twice until its status is known.`);
