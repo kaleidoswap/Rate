@@ -146,7 +146,7 @@ test('explains an incompatible maker market endpoint rather than an unexplained 
 
 test('accepts the decimal comma from a localized mobile keyboard without multiplying the amount', async () => {
   const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
-  await act(async () => {});
+  await waitFor(() => expect(view.queryByText('Loading swap prices…')).toBeNull(), { timeout: 3000 });
   fireEvent.changeText(view.getByLabelText('Amount to swap in sats'), '1,5');
   expect(mockDispatch).toHaveBeenCalledWith({ type: 'swap/setFromAmount', payload: '1.5' });
 });

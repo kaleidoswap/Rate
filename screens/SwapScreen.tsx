@@ -199,7 +199,7 @@ export default function SwapScreen({ navigation, route }: Props) {
   // Lite hides the venue filter and maker configuration.
   const policy = usePolicy();
   const [swapProgress, setSwapProgress] = useState<SwapProgress>('idle');
-  const [pairsLoading, setPairsLoading] = useState(false);
+  const [pairsLoading, setPairsLoading] = useState(true);
   // A venue whose prices failed to load, so an empty list says why.
   const [pairsFailed, setPairsFailed] = useState(false);
   const [makerApiUnavailable, setMakerApiUnavailable] = useState(false);
@@ -366,9 +366,12 @@ export default function SwapScreen({ navigation, route }: Props) {
     setPairsLoading(true);
     setPairsFailed(false);
     setMakerApiUnavailable(false);
+    setTradingPairs([]);
     setMakerCatalog(null);
+    setMakerPick(null);
     const loadingStarted = Date.now();
     let failed = false;
+    let loadedCatalog: MakerCatalog | null = null;
     try {
       let makerPairs: SwapPair[] = [];
       let flashnetPairs: SwapPair[] = [];
@@ -437,6 +440,7 @@ export default function SwapScreen({ navigation, route }: Props) {
           const makerUrl = kaleidoswapMakerUrl(targetNetwork, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(targetNetwork);
           if (makerUrl) {
             const catalog = await loadMakerCatalog(makerUrl, targetNetwork);
+            loadedCatalog = catalog;
             setMakerCatalog(catalog);
             setMakerV2Routes(catalog.routes.some(route => !!route.action));
           } else {
@@ -453,7 +457,29 @@ export default function SwapScreen({ navigation, route }: Props) {
         setMakerV2Routes(false);
       }
 
-      setTradingPairs([...makerPairs, ...flashnetPairs]);
+      const allPairs = [...makerPairs, ...flashnetPairs];
+      setTradingPairs(allPairs);
+      // Reconcile from/to selection (or initial maker v2 route) BEFORE clearing
+      // pairsLoading so the user never sees a frame with stale/wrong assets.
+      if (allPairs.length > 0) {
+        if (!findPair(allPairs, swapState.fromAsset, swapState.toAsset)) {
+          const preferred = allPairs.find(p => p.base.ticker === 'BTC') || allPairs[0];
+          if (preferred) {
+            dispatch(setFromAsset(preferred.base.ticker));
+            dispatch(setToAsset(preferred.quote.ticker));
+          }
+        }
+      } else if (loadedCatalog && !loadedCatalog.halted) {
+        const execRoutes = loadedCatalog.routes.filter(r => r.action === 'reverse-v2' || r.action === 'submarine-v2');
+        if (execRoutes.length > 0) {
+          const sources = makerRouteSources(execRoutes);
+          const first = sources[0]?.key;
+          if (first) {
+            const targets = makerRouteTargets(execRoutes, first);
+            setMakerPick({ from: first, to: targets.length === 1 ? targets[0].key : undefined });
+          }
+        }
+      }
     } catch (error) {
       console.error('[SwapScreen] Failed to load trading pairs:', error);
       failed = true;
@@ -1137,7 +1163,34 @@ export default function SwapScreen({ navigation, route }: Props) {
   const providerShortfall = (offer: SwapOffer) => offer.quote ? quoteChannelShortfall(offer.quote, liquidity, quoteLegLabel) : null;
   const recommendedProvider = bestSwapOffer(providerOffers.filter(offer => !providerShortfall(offer)))?.id;
 
-  const renderSwapInterface = () => (
+  const renderSwapInterface = () => {
+    if (pairsLoading) {
+      return (
+        <View style={styles.swapContainer}>
+          <View style={styles.makerInfoRow}>
+            <ActivityIndicator size="small" color={theme.colors.primary[500]} />
+            <Text style={styles.makerInfoLabel}>Loading swap prices…</Text>
+          </View>
+          <View style={[styles.swapInputContainer, { minHeight: 118, justifyContent: 'space-between', opacity: 0.65 }]}>
+            <View style={{ width: 64, height: 12, borderRadius: 6, backgroundColor: theme.colors.surface.secondary }} />
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ width: 120, height: 32, borderRadius: 10, backgroundColor: theme.colors.surface.secondary }} />
+              <View style={{ width: 108, height: 40, borderRadius: 20, backgroundColor: theme.colors.surface.secondary }} />
+            </View>
+            <View style={{ width: 140, height: 12, borderRadius: 6, backgroundColor: theme.colors.surface.secondary }} />
+          </View>
+          <View style={[styles.swapInputContainer, { minHeight: 118, justifyContent: 'space-between', opacity: 0.65, marginTop: theme.spacing[3] }]}>
+            <View style={{ width: 72, height: 12, borderRadius: 6, backgroundColor: theme.colors.surface.secondary }} />
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ width: 100, height: 32, borderRadius: 10, backgroundColor: theme.colors.surface.secondary }} />
+              <View style={{ width: 108, height: 40, borderRadius: 20, backgroundColor: theme.colors.surface.secondary }} />
+            </View>
+            <View style={{ width: 120, height: 12, borderRadius: 6, backgroundColor: theme.colors.surface.secondary }} />
+          </View>
+        </View>
+      );
+    }
+    return (
     <View style={styles.swapContainer}>
       {makerApiUnavailable && <Callout tone="warning" title="RGB swaps unavailable with this maker" message="This maker cannot provide RGB Lightning swaps in this version of Rate. Choose another maker in Settings, or use Send and Receive for supported payments." />}
       {renderPairsNotice()}
@@ -1319,7 +1372,8 @@ export default function SwapScreen({ navigation, route }: Props) {
       />
       </>}
     </View>
-  );
+    );
+  };
 
   // A maker route in the same two cards. The amount typed is the Lightning side (what a swap
   // into Lightning delivers, what a swap out of Lightning costs); the other card is an estimate.
