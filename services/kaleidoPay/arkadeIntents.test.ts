@@ -268,6 +268,30 @@ test('a provider that does not speak the swap contract is refused once, then sho
   } finally { off(); }
 });
 
+test('a refusal of one invoice is not held against the provider', async () => {
+  const { off } = connect();
+  try {
+    const preview = previewTarget(invoiceTarget(), undefined, 'cltv');
+    const solver = (await quotePaymentOffers(preview)).find(o => o.route.sourceId === 'arkade' && o.id.endsWith(SOLVER))!;
+    mockClient.quote.mockRejectedValueOnce(new ProviderRefusedError('other', 'The provider refused: invoice cltv too large.'));
+    await expect(executePaymentOffer(preview, solver, 'cltv')).rejects.toThrow('longer payment window');
+    const again = (await quotePaymentOffers(previewTarget(invoiceTarget(), undefined, 'cltv-2'))).find(o => o.route.sourceId === 'arkade' && o.id.endsWith(SOLVER))!;
+    expect(again.unavailable).toBeUndefined();
+    expect(again.quote).toBeDefined();
+  } finally { off(); }
+});
+
+test('what is remembered about a provider is never stored, and an earlier stored list is dropped', async () => {
+  const { off } = connect();
+  try {
+    mockStorage.set('kaleidopay-arkade-unsupported-providers', JSON.stringify({ [SOLVER]: Date.now() + 86_400_000 }));
+    const offers = (await quotePaymentOffers(previewTarget(invoiceTarget(), undefined, 'stored'))).filter(o => o.route.sourceId === 'arkade');
+    expect(offers.find(o => o.id.endsWith(SOLVER))?.quote).toBeDefined();
+    await Promise.resolve();
+    expect(mockStorage.has('kaleidopay-arkade-unsupported-providers')).toBe(false);
+  } finally { off(); }
+});
+
 test('a provider that already holds a price for the invoice says to wait or ask for a fresh one', async () => {
   const { off } = connect();
   try {

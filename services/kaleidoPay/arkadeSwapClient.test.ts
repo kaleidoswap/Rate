@@ -16,7 +16,7 @@ const swapOf = (over: Record<string, unknown> = {}) => ({
   market: { solver: 'ln-solver', discoveryPubkey: 'ff'.repeat(32) },
   ...over,
 });
-const refusal = (reason: string) => Object.assign(new Error(`solver refused: ${reason}`), { name: 'SwapRefusal', reason });
+const refusal = (reason: string, errorCode?: string) => Object.assign(new Error(`solver refused: ${reason}`), { name: 'SwapRefusal', reason, errorCode });
 function setup(swap: any = swapOf(), listed: any[] = []) {
   const client = {
     ready: Promise.resolve(), start: jest.fn(async () => {}), swaps: jest.fn(async () => listed),
@@ -133,12 +133,15 @@ describe('Lightning from Arkade', () => {
   });
 
   test.each([
-    ['unsupported_payload', 'protocol', /does not support this kind of swap yet/],
-    ['quote_conflict', 'conflict', /already holds a price for this invoice/],
-    ['invoice_expired', 'other', /The provider refused: invoice expired\./],
-  ])('a %s refusal reads as "%s"', async (reason, kind, message) => {
+    ['unsupported_payload', undefined, 'protocol', /does not support this kind of swap yet/],
+    // The same reason with an error code is about this one invoice, not about the provider.
+    ['unsupported_payload', 'invoice_cltv_too_large', 'other', /The provider refused: invoice cltv too large\./],
+    ['unsupported_payload', 'invoice_no_route', 'other', /The provider refused: invoice no route\./],
+    ['quote_conflict', undefined, 'conflict', /already holds a price for this invoice/],
+    ['invoice_expired', undefined, 'other', /The provider refused: invoice expired\./],
+  ])('a %s refusal (code %s) reads as "%s"', async (reason, code, kind, message) => {
     const { opts, client } = setup();
-    client.quote.mockRejectedValue(refusal(reason));
+    client.quote.mockRejectedValue(refusal(reason, code));
     const error = await quoteLightningSend(opts, 'lntbs1invoice', SOLVER).catch(e => e);
     expect(error).toBeInstanceOf(ProviderRefusedError);
     expect(error.kind).toBe(kind);

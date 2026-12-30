@@ -679,26 +679,22 @@ export async function arkadeSwapHistory(
 
 const providerKey = (provider: IntentsProvider): string => provider.market.discovery_pubkey?.toLowerCase() ?? '';
 
-// Providers that answered that they do not speak the swap client's contract. Kept for a day,
-// so a payment is not offered through one of them again right away.
+// Providers that answered that they do not speak the swap client's contract, so a payment is
+// not offered through one of them again right away. Kept for this run of the app only: a
+// provider wrongly remembered would lose the user Lightning from Arkade, so nothing is stored.
 const UNSUPPORTED_KEY = 'kaleidopay-arkade-unsupported-providers';
-const UNSUPPORTED_TTL_MS = 24 * 60 * 60 * 1000;
-let unsupported: Map<string, number> | null = null;
+let unsupported: Set<string> | null = null;
 async function unsupportedProviders(): Promise<Set<string>> {
   if (!unsupported) {
-    unsupported = new Map();
-    try {
-      const saved = JSON.parse((await AsyncStorage.getItem(UNSUPPORTED_KEY)) ?? '{}');
-      for (const [key, until] of Object.entries(saved)) if (typeof until === 'number') unsupported.set(key, until);
-    } catch { /* start empty */ }
+    unsupported = new Set();
+    // Earlier builds stored this list for a day and filled it too easily: drop what they left.
+    void AsyncStorage.removeItem(UNSUPPORTED_KEY).catch(() => undefined);
   }
-  const now = Date.now();
-  return new Set([...unsupported].filter(([, until]) => until > now).map(([key]) => key));
+  return new Set(unsupported);
 }
 async function rememberUnsupported(key: string): Promise<void> {
   await unsupportedProviders();
-  unsupported!.set(key, Date.now() + UNSUPPORTED_TTL_MS);
-  await AsyncStorage.setItem(UNSUPPORTED_KEY, JSON.stringify(Object.fromEntries(unsupported!))).catch(() => undefined);
+  unsupported!.add(key);
 }
 /** Test seam: forget which providers refused. */
 export function forgetUnsupportedProviders(): void { unsupported = null; }
