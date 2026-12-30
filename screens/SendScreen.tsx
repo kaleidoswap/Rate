@@ -987,32 +987,134 @@ export default function SendScreen({ navigation, route }: Props) {
   const renderReview = () => {
     if (!preview) return null;
     const amountLabel = preview.request.asset ? formatSpend(preview.request.asset.amount, preview.request.asset) : formatSats(preview.request.amountSat);
-    if (preview.code.kind === 'rgb') return <View style={{ gap: t.spacing[4] }}>
-      <Text style={caption}>Review RGB transfer</Text>
-      <AmountText style={{ ...text, fontSize: t.typography.fontSize['3xl'], fontWeight: '700' }}>{amountLabel}</AmountText>
-      <Text style={muted} numberOfLines={2}>To {recipientName}</Text>
-      <View style={[card, { gap: t.spacing[3] }]}>
-        <Text style={text}>{selected?.accountName || 'RGB wallet'} · {selected ? paymentAccountNetwork(selected.route.sourceId) ?? preview.request.network : preview.request.network}</Text>
-        <Text style={text}>{rgbAsset?.available === undefined ? 'Available balance could not be loaded' : `Available: ${formatSpend(rgbAsset.available, rgbAsset)}`}</Text>
-        {rgbBitcoin !== undefined && <Text style={text}>Bitcoin available for fees: {formatSats(rgbBitcoin)}</Text>}
-        <Text style={text}>Bitcoin network fee: {quote ? `approximately ${quote.feeSat} sats` : 'Not available'}</Text>
-        <Text style={small}>The recipient receives {amountLabel}. The network fee is paid separately in bitcoin.</Text>
-      </View>
-      {feeOptions && <View style={{ gap: t.spacing[2] }}>
-        <SegmentedTabs<RgbFeeSpeed> scrollable={false} fill value={feeSpeed} onChange={chooseSpeed}
-          options={feeOptions.map(o => ({ key: o.speed, label: `${SPEED_LABEL[o.speed]} · ${formatSats(o.feeSat)}` }))} />
-        <Text style={small}>Slower costs less, faster confirms sooner.</Text>
-      </View>}
-      {!busy && quote?.feeSat !== undefined && rgbBitcoin !== undefined && rgbBitcoin < quote.feeSat &&
-        <Text accessibilityRole="alert" style={{ ...text, color: t.colors.warning[500] }}>
-          {zeroRgbFeeBalance ? 'This RGB wallet has no bitcoin for fees.' : 'The estimated fee exceeds the bitcoin available in this RGB wallet.'}
-          {' Add bitcoin to this RGB wallet on the network shown above.'}
-          {!zeroRgbFeeBalance && feeOptions ? ' You can also try a lower fee.' : ''}
-        </Text>}
-      {expired && <Text style={muted}>Refresh the transfer details before sending.</Text>}
-      {busy && <FlowVisual kind="rgb" state="active" size={112} />}
-      <Button title="Edit amount or invoice" variant="secondary" onPress={resetToInput} />
-    </View>;
+    if (preview.code.kind === 'rgb') {
+      const rgbTicker = preview.request.asset?.ticker ?? rgbAsset?.ticker ?? 'RGB';
+      const rgbNet = selected ? paymentAccountNetwork(selected.route.sourceId) ?? preview.request.network : preview.request.network;
+      const effectiveFeeSat = feeOption?.feeSat ?? quote?.feeSat;
+      const feeFiat = effectiveFeeSat ? fiatOfSats(effectiveFeeSat) : '';
+      const assetFiat = fiatOfAttempt({ recipient: amountLabel } as PaymentAttempt);
+      const lowFeeBtc = effectiveFeeSat !== undefined && rgbBitcoin !== undefined && rgbBitcoin < effectiveFeeSat;
+      const SPEED_ETA: Record<RgbFeeSpeed, string> = { slow: '~30 min', normal: '~10 min', fast: 'Next block' };
+      return <View style={{ gap: t.spacing[4] }}>
+        {/* Header bar: eyebrow + compact Edit pill */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={caption}>Review RGB transfer</Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Edit amount or invoice"
+            onPress={() => { feedback.select(); resetToInput(); }}
+            hitSlop={8}
+            style={{ paddingHorizontal: t.spacing[3], paddingVertical: t.spacing[1], borderRadius: t.borderRadius.full, backgroundColor: t.colors.primary[500] + '1A' }}
+          >
+            <Text style={{ color: t.colors.primary[500], fontSize: t.typography.fontSize.xs, fontWeight: '700' }}>Edit</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Centered Hero: asset badge + bold amount + fiat + recipient pill */}
+        <View style={{ alignItems: 'center', gap: t.spacing[2], paddingVertical: t.spacing[1] }}>
+          <AssetIcon ticker={rgbTicker} protocol="RGB" size={48} showBadge />
+          <View style={{ alignItems: 'center', gap: 2 }}>
+            <Text style={small}>You send</Text>
+            <AmountText style={{ ...text, fontSize: t.typography.fontSize['3xl'], fontWeight: '700' }}>{amountLabel}</AmountText>
+            {!!assetFiat && <Text style={{ ...small, fontWeight: '600' }}>{assetFiat}</Text>}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[1.5], maxWidth: '100%', paddingHorizontal: t.spacing[3], paddingVertical: t.spacing[1.5], borderRadius: t.borderRadius.full, backgroundColor: t.colors.surface.primary, borderWidth: 1, borderColor: t.colors.border.light }}>
+            <Text style={small}>To</Text>
+            <Text style={{ ...small, color: t.colors.text.primary, fontFamily: t.typography.fontFamily.mono, flexShrink: 1 }} numberOfLines={1} ellipsizeMode="middle">{recipientName}</Text>
+          </View>
+        </View>
+
+        {/* Structured key-value summary card */}
+        <View style={[card, { gap: t.spacing[2.5], padding: t.spacing[4] }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[3] }}>
+            <Text style={small}>From</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[1.5], flexShrink: 1 }}>
+              <NetworkIcon network="rgb" size={14} />
+              <Text style={{ ...text, fontSize: t.typography.fontSize.sm, fontWeight: '600' }} numberOfLines={1}>
+                {selected?.accountName || 'RGB wallet'}{rgbNet ? ` · ${rgbNet}` : ''}
+              </Text>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[3] }}>
+            <Text style={small}>Asset balance</Text>
+            <AmountText style={{ ...text, fontSize: t.typography.fontSize.sm, fontWeight: '600' }}>
+              {rgbAsset?.available === undefined ? 'Unavailable' : formatSpend(rgbAsset.available, rgbAsset)}
+            </AmountText>
+          </View>
+          <View style={{ height: 1, backgroundColor: t.colors.border.light, marginVertical: t.spacing[0.5] }} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[3] }}>
+            <Text style={small}>Bitcoin network fee</Text>
+            <AmountText style={{ ...text, fontSize: t.typography.fontSize.sm, fontWeight: '600' }}>
+              {effectiveFeeSat !== undefined ? `~${formatSats(effectiveFeeSat)}${feeFiat ? ` (${feeFiat})` : ''}` : 'Not available'}
+            </AmountText>
+          </View>
+          {rgbBitcoin !== undefined && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[3] }}>
+              <Text style={small}>BTC for fees</Text>
+              <AmountText style={{ ...text, fontSize: t.typography.fontSize.sm, fontWeight: '600', color: lowFeeBtc ? t.colors.warning[500] : t.colors.success[500] }}>
+                {formatSats(rgbBitcoin)}
+              </AmountText>
+            </View>
+          )}
+        </View>
+
+        {/* Clean 3-card fee speed selector (no awkward wrapping) */}
+        {feeOptions && (
+          <View style={{ gap: t.spacing[2] }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={caption}>Fee speed</Text>
+              <Text style={small}>Paid separately in BTC</Text>
+            </View>
+            <View style={{ flexDirection: 'row', gap: t.spacing[2] }}>
+              {feeOptions.map((o) => {
+                const active = o.speed === feeSpeed;
+                return (
+                  <PressableScale
+                    key={o.speed}
+                    scaleTo={0.97}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                    accessibilityLabel={`${SPEED_LABEL[o.speed]}, ${formatSats(o.feeSat)}, ${SPEED_ETA[o.speed]}`}
+                    onPress={() => chooseSpeed(o.speed)}
+                    style={{
+                      flex: 1,
+                      alignItems: 'center',
+                      paddingVertical: t.spacing[2.5],
+                      paddingHorizontal: t.spacing[2],
+                      borderRadius: t.borderRadius.lg,
+                      borderWidth: 1.5,
+                      borderColor: active ? t.colors.primary[500] : t.colors.border.light,
+                      backgroundColor: active ? t.colors.primary[500] + '18' : t.colors.surface.primary,
+                      gap: 2,
+                    }}
+                  >
+                    <Text style={{ fontSize: t.typography.fontSize.xs, fontWeight: '700', color: active ? t.colors.primary[500] : t.colors.text.primary }}>
+                      {SPEED_LABEL[o.speed]}
+                    </Text>
+                    <AmountText style={{ fontSize: t.typography.fontSize.xs, fontWeight: '600', color: t.colors.text.primary }}>
+                      {formatSats(o.feeSat)}
+                    </AmountText>
+                    <Text style={{ fontSize: t.typography.fontSize.xs, color: t.colors.text.tertiary }}>
+                      {SPEED_ETA[o.speed]}
+                    </Text>
+                  </PressableScale>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {!busy && lowFeeBtc && (
+          <Callout
+            tone="warning"
+            icon="warning-outline"
+            message={`${zeroRgbFeeBalance ? 'This RGB wallet has no bitcoin for fees.' : 'The estimated fee exceeds the bitcoin available in this RGB wallet.'} Add bitcoin to this RGB wallet on the network shown above.${!zeroRgbFeeBalance && feeOptions ? ' You can also try a lower fee.' : ''}`}
+          />
+        )}
+        {expired && <Text style={[muted, { textAlign: 'center' }]}>Refresh the transfer details before sending.</Text>}
+        {busy && <FlowVisual kind="rgb" state="active" size={112} />}
+      </View>;
+    }
     const via = selected?.route.kind === 'swap';
     return <>
       <View style={{ alignItems: 'center', gap: 2, paddingTop: t.spacing[2], paddingBottom: t.spacing[4] }}>
