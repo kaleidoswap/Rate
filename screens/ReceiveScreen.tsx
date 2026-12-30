@@ -1523,14 +1523,14 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     const matched = assets.find(a => a.asset_id === depositMonitor.assetId);
     const tickerUpper = (matched?.ticker ?? selectedAsset.ticker ?? '').toUpperCase();
     if (/^(USDT|USDB|USDC|USD|UTEXO USDT)$/.test(tickerUpper)) {
-      const precision = matched?.precision ?? selectedAsset.precision ?? 6;
+      const precision = matched?.precision ?? 6;
       const usdVal = raw / Math.pow(10, precision);
       const usdRate = fiatRates['usd'];
       const converted = code === 'USD' || !usdRate || !rate ? usdVal : usdVal * (rate / usdRate);
       return fmt(converted);
     }
     return undefined;
-  }, [depositMonitor.amount, depositMonitor.assetId, detectedAmount, preferredCurrency, fiatRates, assets, selectedAsset.ticker, selectedAsset.precision]);
+  }, [depositMonitor.amount, depositMonitor.assetId, detectedAmount, preferredCurrency, fiatRates, assets, selectedAsset.ticker]);
   const mintReceipt = mintInvoice && depositMonitor.layer === 'rgb';
   const mintMatched = mintReceipt && receiveAccountChain('RGB') === 'signet' && depositMonitor.assetId === UTEXO_USDT.signet;
   // The contract in the transfer identifies a first Mint receipt even before the inventory refreshes.
