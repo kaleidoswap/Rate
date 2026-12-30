@@ -140,11 +140,15 @@ export class ProviderRefusedError extends Error {
 
 function refusalOf(error: unknown): ProviderRefusedError | null {
   if (error instanceof ProviderRefusedError) return error;
-  const e = error as { name?: string; reason?: string; message?: string } | null;
+  const e = error as { name?: string; reason?: string; errorCode?: string; message?: string } | null;
   if (e?.name !== 'SwapRefusal') return null;
-  if (e.reason === 'unsupported_payload') return new ProviderRefusedError('protocol', 'This provider does not support this kind of swap yet.');
+  // `unsupported_payload` alone means the provider could not read the request, which is how one
+  // that lacks the swap contract answers (the client's own version fallback reads it the same way).
+  // With an error code it is a refusal of this one request: an invoice it cannot pay, a window too long.
+  if (e.reason === 'unsupported_payload' && !e.errorCode) return new ProviderRefusedError('protocol', 'This provider does not support this kind of swap yet.');
   if (e.reason === 'quote_conflict') return new ProviderRefusedError('conflict', 'This provider already holds a price for this invoice. Wait a few minutes, or ask for a fresh invoice.');
-  return new ProviderRefusedError('other', e.reason ? `The provider refused: ${e.reason.replace(/_/g, ' ')}.` : e.message ?? 'The provider refused.');
+  const why = e.errorCode ?? e.reason;
+  return new ProviderRefusedError('other', why ? `The provider refused: ${why.replace(/_/g, ' ')}.` : e.message ?? 'The provider refused.');
 }
 
 /** True for the client's own refusals, all thrown before any value moves. */

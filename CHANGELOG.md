@@ -114,6 +114,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Fixed
+- **One refused invoice no longer turns a swap provider off.** A provider
+  refusing a single invoice (a payment window too long, no route) was taken
+  for a provider that does not support swaps at all and hidden for a day,
+  which left Arkade without Lightning. Only a provider that cannot read the
+  request is set aside, for the current run of the app, and the list earlier
+  builds stored is dropped.
 - **A maker swap's lockup can be funded from the wallet.** "Fund lockup from
   on-chain wallet" called a method the wallet does not have and always
   answered that the wallet was not connected. It now sends the amount the
