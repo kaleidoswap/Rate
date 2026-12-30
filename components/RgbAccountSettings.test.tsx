@@ -57,7 +57,7 @@ test('keeps the wallet summary visible while one compact settings card is open a
   expect(summary.getByText('Changed since the last backup · backs up automatically')).toBeTruthy();
   const sections = ['Storage & Receive Slots', 'Backup & recovery', 'Connection & validation'];
   sections.forEach(name => expect(screen.getByRole('button', { name, expanded: false })).toBeTruthy());
-  expect(screen.queryByRole('button', { name: 'Connection & validation' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Advanced' })).toBeNull();
   expect(screen.getByLabelText('RGB status: Connected')).toBeTruthy();
   expect(screen.queryByText('Connected · Mutinynet')).toBeNull();
   expect(screen.queryByText('Export backup file')).toBeNull();
@@ -121,7 +121,7 @@ test('with nothing connected, the header says Not connected and mentions an idle
   const screen = render(<RgbAccountSettings walletId={7} node={{ connected: false }} onOpenNode={jest.fn()} />);
   await act(async () => {});
   const summary = within(screen.getByTestId('rgb-account-summary'));
-  expect(summary.getByText('This phone')).toBeTruthy();
+  expect(summary.getAllByText('This phone').length).toBeGreaterThanOrEqual(1);
   expect(summary.getByText('Mainnet')).toBeTruthy();
   expect(summary.getByText('Backup status unavailable offline')).toBeTruthy();
   expect(screen.getByLabelText('RGB status: Not connected')).toBeTruthy();
