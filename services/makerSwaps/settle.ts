@@ -1,6 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
-import { RefusedTransaction, spentOutpoints, type EsploraTx } from './chain'
+import { paidOut, RefusedTransaction, spentOutpoints, type EsploraTx } from './chain'
 import { masterKey, sdkChain, sdkNetwork, type SwapContext } from './context'
 import { reversePreimage } from './create'
 import { isSwapDone, MAKER_FAILED } from './phase'
@@ -64,7 +64,9 @@ async function send(ctx: SwapContext, swap: MakerSwap, tx: SwapSdk.BtcLikeTransa
     throw new Error('The swap transaction does not spend this swap’s lock. It was not sent.')
   }
   await putSecret(swap.id, 'settleTx', hex)
-  await updateSwap(ctx.walletId, swap.id, { settleTxid: txid, settleBroadcastAt: undefined })
+  await updateSwap(ctx.walletId, swap.id, {
+    settleTxid: txid, settleBroadcastAt: undefined, ...(swap.kind === 'reverse' && !swap.rgb ? { arrives: paidOut(hex) } : {}),
+  })
   await followSettlement(ctx, swap.id)
 }
 

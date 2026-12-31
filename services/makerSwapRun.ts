@@ -9,7 +9,7 @@ import { createArkadeLightningReceive } from './kaleidoPay/arkadeIntents';
 import { arkadeReceiveOptions, receiveAccountChain } from './kaleidoPay/connect';
 import { sendPreparingSlots } from './kaleidoPay/rgbL1Pay';
 import { isPairRoute, makerPairRoutes, pairInvoiceSats, pairOutput } from './makerPairs';
-import { createPair, payPair, swapContext, swapErrorText, type SwapAsset, type SwapPair } from './makerSwaps';
+import { btcClaimFee, createPair, payPair, swapContext, swapErrorText, swapReceives, type SwapAsset, type SwapPair } from './makerSwaps';
 import { swapAssets } from './makerSwaps/context';
 import { makerRouteOtherSide, type MakerRoute } from './makerRoutes';
 import {
@@ -51,10 +51,10 @@ export async function onchainWalletStarting(): Promise<'mainnet' | 'mutinynet' |
 const sparkPays = (network: Network): boolean => chainOf('SPARK') === network;
 
 /** The routes the wallet's own accounts can pay and receive, or could once one is turned on. */
-export function makerRoutesInApp(routes: MakerRoute[], network: Network, halted: boolean): MakerRoute[] {
+export function makerRoutesInApp(routes: MakerRoute[], network: Network, halted: boolean, claimFeeSat = 0): MakerRoute[] {
   // Spark has no Mutinynet: nothing in the app can pay a Lightning invoice there.
   const payable = (route: MakerRoute) => network === 'mainnet' || sparkPays(network) || (route.action !== 'reverse-v2' && route.action !== 'receive-arkade');
-  return [...routes.filter(route => !!route.action && payable(route)), ...makerPairRoutes(routes, halted)];
+  return [...routes.filter(route => !!route.action && payable(route)), ...makerPairRoutes(routes, halted, claimFeeSat)];
 }
 
 /** Why this wallet cannot finish a route, or null. Asked before the review, not after the slide. */
@@ -188,7 +188,19 @@ export async function prepareMakerPair({ route, amount, makerUrl }: { route: Mak
 const PAIR_TOLERANCE = 0.005;
 /** True when an agreed pair costs more, or delivers less, than the estimate for `amount`. */
 export function makerPairNeedsReview(pair: SwapPair, route: MakerRoute, amount: number): boolean {
-  return !isPairRoute(route) || pair.into.amount > amount * (1 + PAIR_TOLERANCE) || pair.out.amount < pairOutput(route, amount) * (1 - PAIR_TOLERANCE);
+  return !isPairRoute(route) || pair.into.amount > amount * (1 + PAIR_TOLERANCE) || swapReceives(pair.out) < pairOutput(route, amount) * (1 - PAIR_TOLERANCE);
+}
+
+/** What collecting bitcoin from a swap costs now, in sats; 0 while the on-chain wallet can't say. */
+export async function makerClaimFee(network: Network): Promise<number> {
+  if (!hasOnchainWallet(network)) return 0;
+  try { return btcClaimFee(await (await swapContext()).esplora.feeRate()); } catch { return 0; }
+}
+
+/** The on-chain wallet's bitcoin, read again after a swap; null when it can't say. */
+export async function onchainBitcoin(): Promise<{ confirmed: number; unconfirmed: number; total: number } | null> {
+  const wallet = rgbAccountAdapter();
+  return rgbAccountIsOnDevice() && wallet?.isConnected() ? wallet.getBtcBalance().catch(() => null) : null;
 }
 
 /** Pays an agreed pair from the on-chain wallet, once. */

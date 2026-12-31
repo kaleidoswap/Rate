@@ -147,6 +147,12 @@ describe('on-chain bitcoin and USDT', () => {
     expect(makerRouteSats('1.1234567', 6)).toBeNull();
     expect(makerFeeText(toBtc, 20_000_000)).toBe('0.21 USDT');
   });
+  test('counts what collecting the bitcoin costs this wallet, and nothing for USDT', () => {
+    const [usdt, btc] = makerPairRoutes(legs, false, 1_064);
+    expect(makerRouteOtherSide(btc, 20_000_000).amount).toBe(makerRouteOtherSide(toBtc, 20_000_000).amount - 1_064);
+    expect(btc.minerFee).toBe(toBtc.minerFee + 1_064);
+    expect(makerRouteOtherSide(usdt, 90_000)).toEqual(makerRouteOtherSide(toUsdt, 90_000));
+  });
   test('needs both halves and a maker that is open', () => {
     expect(makerPairRoutes(legs.slice(0, 3), false).map(r => r.id)).toEqual(['pair:USDT-RGB:BTC']);
     expect(makerPairRoutes(legs, true)).toEqual([]);

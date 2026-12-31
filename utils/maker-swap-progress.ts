@@ -82,7 +82,7 @@ export function makerSwapRows(
     if (now - into.createdAt >= DAY_MS && (progress.tone === 'done' || into.closedAt)) continue;
     rows.push({
       ...progress, id: into.id, createdAt: into.createdAt,
-      summary: `${formatSwapAmount(into.asset, into.amount)} → ${formatSwapAmount(out.asset, out.amount)}`,
+      summary: `${formatSwapAmount(into.asset, into.amount)} → ${formatSwapAmount(out.asset, out.arrives ?? out.amount)}`,
       txid: out.settleTxid ?? into.settleTxid ?? into.lockTxid, error: out.lastError ?? into.lastError,
     });
   }

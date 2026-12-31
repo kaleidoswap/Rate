@@ -14,6 +14,7 @@ import { RawTx, Transaction } from '@scure/btc-signer'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { Esplora, RefusedTransaction, spentOutpoints } from './chain'
 import type { SwapContext } from './context'
+import { swapReceives } from './index'
 import { createPair, payPair } from './pair'
 import { createReverse, createSubmarine, fundSubmarine } from './create'
 import { swapPhase } from './phase'
@@ -374,6 +375,15 @@ describe('on-chain → on-chain', () => {
 })
 
 describe('claim fees', () => {
+  test('bitcoin: shows what arrives, estimated first and then as signed', async () => {
+    const w = world(); w.state.feeRate = 10
+    expect(swapReceives(await reverse(w, 'BTC'))).toBe(99_000 - 1_120)
+    w.state.reverseTx = LOCK; w.lock(99_000, 990)
+    expect(swapReceives((await step(w, 'rev1'))[1])).toBe(900) // the claim's only output
+    await AsyncStorage.clear()
+    const x = world()
+    expect(swapReceives(await reverse(x, 'USDT-RGB'))).toBe(48_750_000)
+  })
   test('pays the network’s rate when the lock can fund it, not the maker’s lower one', async () => {
     const w = world(); w.state.htlcSat = 3000n; w.state.claimFeeRate = 1n
     await reverse(w, 'USDT-RGB'); w.state.reverseTx = LOCK; w.lock(3000, 990); w.state.feeRate = 9

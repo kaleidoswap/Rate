@@ -8,7 +8,7 @@ import {
   addSwap, decodeResponse, encodeResponse, getSwap, putSecret, readSecret, storedKeyIndex, takeKeyIndex, updateSwap, type MakerSwap, type SwapAsset,
 } from './store'
 import { swapErrorText, type SwapSdk } from './sdk'
-import { checkReversePayout, claimFeeRate, checkSubmarineLock, expectedLock, MAX_HTLC_SAT, pairTerms, readInvoice, rgbTerms, type PairTerms } from './terms'
+import { btcClaimFee, checkReversePayout, claimFeeRate, checkSubmarineLock, expectedLock, MAX_HTLC_SAT, pairTerms, readInvoice, rgbTerms, type PairTerms } from './terms'
 
 /** Blocks a reverse swap must leave for the lock to confirm and the claim to go out. */
 const MIN_CLAIM_BLOCKS = 12
@@ -127,7 +127,7 @@ export async function createReverse(ctx: SwapContext, params: { makerUrl: string
   if (rgb && claimFeeRate(rgb, floor) < floor) throw new Error('The maker left too little bitcoin to collect the USDT at today’s network fee. The swap was not started.')
   return save(ctx, {
     id: created.id, kind: 'reverse', asset: params.asset, network: ctx.network, makerUrl, invoice: created.invoice!, invoiceSat: sats,
-    amount, address: created.lockupAddress, timeoutHeight: created.timeoutBlockHeight, keyIndex,
+    amount, ...(rgb ? {} : { arrives: Math.max(0, amount - btcClaimFee(await ctx.esplora.feeRate())) }), address: created.lockupAddress, timeoutHeight: created.timeoutBlockHeight, keyIndex,
     response: encodeResponse(created), preimageNonce, preimageHash, createdAt: Date.now(), status: 'swap.created',
     ...(rgb ? { rgb } : {}),
   }, swapAuth)

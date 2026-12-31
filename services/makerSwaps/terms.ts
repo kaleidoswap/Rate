@@ -111,6 +111,11 @@ export function checkReversePayout(amount: number, sats: number, pair: PairTerms
   }
 }
 
+/** Size of a claim of bitcoin from its lock. */
+const BTC_CLAIM_VBYTES = 112
+/** What collecting bitcoin from a swap costs at `feeRate` sat/vB. */
+export const btcClaimFee = (feeRate: number): number => Math.ceil(BTC_CLAIM_VBYTES * feeRate)
+
 /** Size of a claim that pays its fee from the lock, and the least its USDT output may hold. */
 const CLAIM_VBYTES = 200
 const MIN_COLORED_SAT = 546

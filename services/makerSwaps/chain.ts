@@ -93,6 +93,11 @@ export class Esplora {
   }
 }
 
+/** What a raw transaction pays out, in sats. */
+export function paidOut(hex: string): number {
+  return Number(RawTx.decode(hexToBytes(hex)).outputs.reduce((sum, { amount }) => sum + amount, 0n))
+}
+
 /** The outpoints a raw transaction spends, as `txid:vout`. */
 export function spentOutpoints(hex: string): string[] {
   return RawTx.decode(hexToBytes(hex)).inputs.map(({ txid, index }) => `${bytesToHex(txid)}:${index}`)

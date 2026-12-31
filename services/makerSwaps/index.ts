@@ -10,10 +10,14 @@ import { advanceSwap } from './settle'
 import { listSwaps, type MakerSwap } from './store'
 
 export { swapAssets, swapContext, type SwapContext } from './context'
+export { btcClaimFee } from './terms'
 export { createPair, payPair, type SwapPair } from './pair'
 export { swapErrorText } from './sdk'
 export { swapPhase, type SwapPhase } from './phase'
 export { type MakerSwap, type SwapAsset } from './store'
+
+/** What the wallet receives from a swap, in the asset's smallest unit. */
+export const swapReceives = (swap: MakerSwap): number => swap.arrives ?? swap.amount
 
 export const needsWork = (swap: MakerSwap) => !isSwapDone(swap) && swapPhase(swap) !== 'unpaid'
 

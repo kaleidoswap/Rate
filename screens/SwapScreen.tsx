@@ -48,9 +48,9 @@ import {
 import { resolveDefaultMakerV2Url, type MakerV2SwapRecord } from '../services/makerV2';
 import {
   hasOnchainWallet, lightningPayoutAccount, makerPairNeedsReview, makerRouteBlocked, makerRoutesInApp, makerSwapNeedsReview, makerSwapOtherSats,
-  onchainWalletStarting, payMakerPair, payMakerSwap, prepareMakerPair, prepareMakerSwap,
+  makerClaimFee, onchainBitcoin, onchainWalletStarting, payMakerPair, payMakerSwap, prepareMakerPair, prepareMakerSwap,
 } from '../services/makerSwapRun';
-import type { SwapPair as MakerSwapPair } from '../services/makerSwaps';
+import { swapReceives, type SwapPair as MakerSwapPair } from '../services/makerSwaps';
 import { preinstalledRgbUsdtContract } from '../services/protocols/utexoUsdt';
 import { formatSwapAmount } from '../utils/swap-amount';
 import { useMakerSwaps } from '../hooks/useMakerSwaps';
@@ -64,6 +64,8 @@ import { formatUsd } from '../utils/portfolio';
 import ToastService from '../services/ToastService';
 import { inventoryBtc, inventoryTokens } from '../utils/asset-inventory';
 import { useAssetInventory } from '../hooks/useAssetInventory';
+import { snapshotWalletKey } from '../services/balanceSnapshot';
+import { setBtcBalance } from '../store/slices/walletSlice';
 import {
   SwapPair, SwapVenueFilter, SwapProgress,
   findPair, allTickers, tradableTickers, findPairAsset, getPairAsset,
@@ -259,6 +261,7 @@ export default function SwapScreen({ navigation, route }: Props) {
   const [pairsLoading, setPairsLoading] = useState(true);
   // A venue whose prices failed to load, so an empty list says why.
   const [pairsFailed, setPairsFailed] = useState(false);
+  const [claimFeeSat, setClaimFeeSat] = useState(0);
   const [makerApiUnavailable, setMakerApiUnavailable] = useState(false);
   // v1 /api/v1/market/pairs is gone on the live maker; v2 routes can still exist.
   const [makerV2Routes, setMakerV2Routes] = useState(false);
@@ -286,6 +289,14 @@ export default function SwapScreen({ navigation, route }: Props) {
   // `unconfirmed`: no final status yet, so the swap may still complete.
   const [swapFailure, setSwapFailure] = useState<(SwapFailureCopy & { unconfirmed?: boolean }) | null>(null);
 
+  const btcBalanceRef = useRef(walletState?.btcBalance);
+  btcBalanceRef.current = walletState?.btcBalance;
+  const refreshOnchainBitcoin = async () => {
+    const walletKey = snapshotWalletKey(walletState?.activeWallet);
+    const onchain = await onchainBitcoin();
+    const known: any = btcBalanceRef.current;
+    if (walletKey && onchain && known) dispatch(setBtcBalance({ walletKey, balance: { ...known, byProtocol: { ...known.byProtocol, RGB: onchain } } }));
+  };
   // After any swap, refresh balances everywhere: the global asset list (so a
   // freshly bought Spark token like USDB appears in Assets/Dashboard), the local
   // picker list, and the pair list. Spark inbound token transfers can settle a
@@ -296,6 +307,7 @@ export default function SwapScreen({ navigation, route }: Props) {
     const sync = () => {
       if (walletId) dispatch(syncAssets(walletId) as any);
       loadAvailableAssets();
+      void refreshOnchainBitcoin();
     };
     const sparkAdapter: any = protocolManager.getAdapterIfAvailable('SPARK');
     Promise.resolve(sparkAdapter?.refreshBalances?.()).catch(() => {}).finally(sync);
@@ -496,7 +508,8 @@ export default function SwapScreen({ navigation, route }: Props) {
         try {
           const makerUrl = kaleidoswapMakerUrl(targetNetwork, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(targetNetwork);
           if (makerUrl) {
-            const catalog = await loadMakerCatalog(makerUrl, targetNetwork);
+            const [catalog, claimFee] = await Promise.all([loadMakerCatalog(makerUrl, targetNetwork), makerClaimFee(targetNetwork)]);
+            setClaimFeeSat(claimFee);
             loadedCatalog = catalog;
             setMakerCatalog(catalog);
             setMakerV2Routes(catalog.routes.some(route => !!route.action));
@@ -1144,8 +1157,8 @@ export default function SwapScreen({ navigation, route }: Props) {
   };
 
   const executableMakerRoutes = useMemo<MakerRoute[]>(
-    () => (makerCatalog ? makerRoutesInApp(makerCatalog.routes, swapNetwork, makerCatalog.halted) : []),
-    [makerCatalog, swapNetwork],
+    () => (makerCatalog ? makerRoutesInApp(makerCatalog.routes, swapNetwork, makerCatalog.halted, claimFeeSat) : []),
+    [makerCatalog, swapNetwork, claimFeeSat],
   );
 
   const makerEnds = useMemo(
@@ -2043,7 +2056,7 @@ export default function SwapScreen({ navigation, route }: Props) {
           const otherText = agreed !== null ? `${agreed.toLocaleString('en-US')} sats`
             : other ? `≈ ${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })} ${other.unit}` : '—';
           const payText = makerPair ? formatSwapAmount(makerPair.into.asset, makerPair.into.amount) : asked.side === 'from' ? typedText : otherText;
-          const receiveText = makerPair ? formatSwapAmount(makerPair.out.asset, makerPair.out.amount) : asked.side === 'to' ? typedText : otherText;
+          const receiveText = makerPair ? formatSwapAmount(makerPair.out.asset, swapReceives(makerPair.out)) : asked.side === 'to' ? typedText : otherText;
           const payout = lightningPayoutAccount(swapNetwork);
           const intoLightning = pickedRoute.action === 'submarine-v2';
 
@@ -2100,7 +2113,7 @@ export default function SwapScreen({ navigation, route }: Props) {
                 }
                 const payment = await payMakerPair(pair).finally(() => { void makerSwaps.reload(); });
                 feedback.swap();
-                const arriving = formatSwapAmount(pair.out.asset, pair.out.amount);
+                const arriving = formatSwapAmount(pair.out.asset, swapReceives(pair.out));
                 setMakerPair(null);
                 setMakerDone(payment.state === 'unconfirmed'
                   ? { title: 'Payment not confirmed', subtitle: 'It may have been sent. Follow this swap in Your swaps before starting another.', waiting: true }

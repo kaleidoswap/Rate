@@ -28,6 +28,8 @@ export interface MakerSwap {
   invoiceSat: number
   /** What is locked on chain, in the asset's smallest unit. */
   amount: number
+  /** reverse, bitcoin: what reaches this wallet after the claim's network fee. An estimate until the claim is signed. */
+  arrives?: number
   address: string
   timeoutHeight: number
   keyIndex: number
