@@ -155,8 +155,14 @@ export function HoldToConfirm({
   }, [confirm, directAccessibilityConfirm, inactive, label, tr]);
 
   const hold = useMemo(
-    () =>
-      Gesture.LongPress()
+    () => {
+      const release = () => {
+        'worklet';
+        holdValid.value = false;
+        progress.value = withTiming(0, { duration: RELEASE_MS });
+        runOnJS(endHold)();
+      };
+      return Gesture.LongPress()
         .enabled(!inactive)
         .minDuration(HOLD_MS)
         .maxDistance(MAX_DRIFT)
@@ -172,11 +178,11 @@ export function HoldToConfirm({
           progress.value = 1;
           runOnJS(confirmHeld)();
         })
-        .onFinalize(() => {
-          holdValid.value = false;
-          progress.value = withTiming(0, { duration: RELEASE_MS });
-          runOnJS(endHold)();
-        }),
+        // iOS can end a hold released early without finalizing it, so the lifted finger counts too.
+        .onTouchesUp(release)
+        .onTouchesCancelled(release)
+        .onFinalize(release);
+    },
     [beginHold, confirmHeld, endHold, holdValid, inactive, progress],
   );
 

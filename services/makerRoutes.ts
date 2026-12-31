@@ -113,12 +113,6 @@ export function makerRouteUnit(route: MakerRoute): { unit: string; decimals: num
   const meta = route.kind === 'pair' ? END_TICKER[route.rawFrom] : undefined;
   return meta?.precision ? { unit: meta.ticker, decimals: meta.precision } : { unit: 'sats', decimals: 0 };
 }
-/** The maker's percentage on the typed amount, in the unit it was typed in. */
-export function makerFeeText(route: MakerRoute, amount: number): string {
-  const { unit, decimals } = makerRouteUnit(route);
-  const fee = Math.round(amount * route.feePercent / 100) / 10 ** decimals;
-  return `${fee.toLocaleString('en-US', { maximumFractionDigits: decimals ? 4 : 0 })} ${unit}`;
-}
 /** What a swap of the typed amount costs in sats: the maker's percentage and the network fees. */
 export function makerCostSat(route: MakerRoute, amount: number): { swap: number; network: number } {
   const sats = route.kind === 'pair' && route.rawFrom !== 'BTC' ? amount * route.rate : amount;

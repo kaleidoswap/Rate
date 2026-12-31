@@ -1530,7 +1530,7 @@ export default function SwapScreen({ navigation, route }: Props) {
         <View style={styles.swapInputContainer}>
           <View style={styles.swapInputHeader}>
             <Text style={styles.swapLabel}>{side === 'from' ? 'You pay' : other && !typed ? 'You receive about' : 'You receive'}</Text>
-            {side === 'from' && most > 0 && (
+            {side === 'from' && most > 0 && most >= asked!.min && (
               <View style={styles.presetRow}>
                 {([['25%', 0.25], ['50%', 0.5], ['MAX', 1]] as const).map(([label, part]) => {
                   const amount = part === 1 ? most : Math.floor(most * part);
@@ -1558,8 +1558,8 @@ export default function SwapScreen({ navigation, route }: Props) {
                 style={styles.amountInput}
               />
             ) : (
-              <View>
-                <Text style={[styles.amountText, !other && styles.amountTextPlaceholder]}>
+              <View style={{ flex: 1, minWidth: 110 }}>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.amountText, !other && styles.amountTextPlaceholder]}>
                   {other ? `≈ ${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })}` : '—'}
                   {!!other && <Text style={styles.amountUnit}> {other.unit}</Text>}
                 </Text>
@@ -1601,7 +1601,11 @@ export default function SwapScreen({ navigation, route }: Props) {
             {!!wait && quoteRow('Arrives in', `about ${wait} min`)}
           </Animated.View>
         ) : !!asked && sats === null && !blocked && (
-          <Text style={styles.makerRange}>You can swap from {amountText(asked.min)} to {amountText(most >= asked.min ? most : asked.max)}</Text>
+          <Text style={styles.makerRange}>
+            {asked.side === 'from' && spendable !== undefined && most < asked.min
+              ? `You need at least ${amountText(asked.min + sendFee)} for this swap`
+              : `You can swap from ${amountText(asked.min)} to ${amountText(most || asked.max)}`}
+          </Text>
         )}
         {!!blocked && <Callout tone="info" message={blocked} style={{ marginTop: theme.spacing[3] }} />}
 
@@ -1722,7 +1726,15 @@ export default function SwapScreen({ navigation, route }: Props) {
           stopCounting();
           if (id.startsWith('maker:')) {
             const key = id.slice('maker:'.length);
-            if (side === 'to') { if (makerFromKey) setMakerPick({ from: makerFromKey, to: key }); return; }
+            if (side === 'to') {
+              if (!makerFromKey) return;
+              // The amount stays only where it still means the same thing.
+              const was = pickedRoute && makerRouteAmount(pickedRoute).side;
+              const next = findMakerRoute(executableMakerRoutes, makerFromKey, key);
+              if (was && next && makerRouteAmount(next).side !== was) setMakerAmount('');
+              setMakerPick({ from: makerFromKey, to: key });
+              return;
+            }
             // A source with one destination needs no second choice.
             const targets = makerRouteTargets(executableMakerRoutes, key);
             const keep = makerPick?.to && targets.some(t => t.key === makerPick.to) ? makerPick.to : undefined;

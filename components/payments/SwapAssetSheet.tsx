@@ -44,7 +44,7 @@ export function SwapAssetSheet({ visible, title, options, selectedId, onSelect, 
                 <View>
                   <Text numberOfLines={1} style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.lg, fontWeight: '700' }}>{option.name}</Text>
                   {!!option.network && <Text numberOfLines={1} style={small}>{option.network}</Text>}
-                  {!!option.balance && <Text numberOfLines={1} style={small}>You have {option.balance}</Text>}
+                  {!!option.balance && <Text numberOfLines={1} adjustsFontSizeToFit style={small}>{option.balance}</Text>}
                 </View>
               </PressableScale>
             </Animated.View>

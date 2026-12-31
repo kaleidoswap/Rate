@@ -1,4 +1,4 @@
-import { loadMakerCatalog, parseMakerCatalog, makerNetworkMatches, makerRoot, makerSendOffers, parseMakerReceiveReceipt, findMakerRoute, makerFeeText, makerRouteAmount, makerRouteOtherSide, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets, makerRouteUnit } from './makerRoutes';
+import { loadMakerCatalog, parseMakerCatalog, makerNetworkMatches, makerRoot, makerSendOffers, parseMakerReceiveReceipt, findMakerRoute, makerRouteAmount, makerRouteOtherSide, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets, makerRouteUnit } from './makerRoutes';
 import { makerPairRoutes, pairInvoiceSats } from './makerPairs';
 const url = 'https://maker.signet.kaleidoswap.com';
 const pair = { pairId: 'BTC@ARKD/BTC@LN', hash: 'h', rate: 1, fees: { percentage: 0.5 }, limits: { minimal: 10000, maximal: 100000 } };
@@ -145,7 +145,6 @@ describe('on-chain bitcoin and USDT', () => {
     expect(makerRouteOtherSide(toBtc, 20_000_000)).toMatchObject({ unit: 'sats', amount: expect.closeTo(34_200, -3) });
     expect(makerRouteSats('12.5', makerRouteUnit(toBtc).decimals)).toBe(12_500_000);
     expect(makerRouteSats('1.1234567', 6)).toBeNull();
-    expect(makerFeeText(toBtc, 20_000_000)).toBe('0.21 USDT');
   });
   test('counts what collecting the bitcoin costs this wallet, and nothing for USDT', () => {
     const [usdt, btc] = makerPairRoutes(legs, false, 1_064);

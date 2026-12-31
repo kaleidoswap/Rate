@@ -12,7 +12,7 @@ jest.mock('../utils/haptics', () => ({
 
 const label = 'Pay 1,010 sats';
 
-type HoldHandlers = { enabled: boolean; onBegin?: () => void; onStart?: () => void; onFinalize?: () => void };
+type HoldHandlers = { enabled: boolean; onBegin?: () => void; onStart?: () => void; onFinalize?: () => void; onTouchesUp?: () => void };
 
 let latestHold: HoldHandlers = { enabled: true };
 
@@ -26,6 +26,8 @@ function installHoldSpy() {
       maxDistance() { return chain; },
       onBegin(cb: () => void) { handlers.onBegin = cb; return chain; },
       onStart(cb: () => void) { handlers.onStart = cb; return chain; },
+      onTouchesUp(cb: () => void) { handlers.onTouchesUp = cb; return chain; },
+      onTouchesCancelled() { return chain; },
       onFinalize(cb: () => void) { handlers.onFinalize = cb; return chain; },
     };
     return chain as unknown as ReturnType<typeof Gesture.LongPress>;
@@ -64,6 +66,17 @@ test('a tap or a short hold cannot confirm a payment', () => {
     press(false);
   });
   expect(Alert.alert).not.toHaveBeenCalled();
+  expect(onConfirm).not.toHaveBeenCalled();
+});
+
+test('lifting the finger empties the button even when the gesture is never finalized', () => {
+  const onConfirm = jest.fn();
+  const ui = render(<HoldToConfirm label={label} onConfirm={onConfirm} />);
+  act(() => { latestHold.onBegin?.(); });
+  expect(ui.getAllByText('Keep holding').length).toBeGreaterThan(0);
+  act(() => { latestHold.onTouchesUp?.(); });
+  expect(ui.queryByText('Keep holding')).toBeNull();
+  act(() => { latestHold.onStart?.(); });
   expect(onConfirm).not.toHaveBeenCalled();
 });
 
