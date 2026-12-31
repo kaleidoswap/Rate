@@ -87,6 +87,8 @@ export interface MakerV2SubmarineQuote {
   createdAt: number;
   /** When its payment was started or handed to the user. Unset: the swap was only agreed, and never paid. */
   startedAt?: number;
+  /** The user pays it from another wallet. */
+  external?: boolean;
   txid?: string;
   swapTree?: unknown;
   redeemScript?: string;
@@ -121,6 +123,8 @@ export interface MakerV2ReverseQuote {
   createdAt: number;
   /** When its payment was started or handed to the user. Unset: the swap was only agreed, and never paid. */
   startedAt?: number;
+  /** The user pays it from another wallet. */
+  external?: boolean;
   txid?: string;
   swapTree?: unknown;
   redeemScript?: string;

@@ -25,6 +25,13 @@ export function makerSwapProgress(swap: MakerV2SwapRecord): MakerSwapProgress {
   return { label: 'Waiting for the payment', tone: 'active' };
 }
 
+/** What the user still has to pay from another wallet, or null. */
+export function makerSwapToPay(swap: MakerV2SwapRecord): string | null {
+  const waiting = swap.kind === 'submarine' ? ['invoice.set', 'swap.created'] : ['swap.created'];
+  if (!swap.external || swap.txid || !waiting.includes(swap.status)) return null;
+  return swap.kind === 'submarine' ? swap.address : swap.invoice;
+}
+
 /** The swaps worth showing: paid ones on this network, still open or from the last day. */
 export function visibleMakerSwaps(swaps: MakerV2SwapRecord[], network: string, now: number): MakerV2SwapRecord[] {
   return swaps.filter(swap => {

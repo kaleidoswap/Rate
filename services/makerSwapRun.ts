@@ -119,6 +119,7 @@ export async function payMakerSwap(id: string, network: Network): Promise<MakerP
   }
   await patchMakerV2Swap(id, { startedAt: Date.now() });
   if (swap.kind === 'submarine' ? !hasOnchainWallet(network) : !sparkPays(network)) {
+    await patchMakerV2Swap(id, { external: true });
     return { state: 'external', pay: swap.kind === 'submarine' ? swap.address : swap.invoice };
   }
   try {

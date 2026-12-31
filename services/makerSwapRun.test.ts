@@ -125,5 +125,6 @@ test('without a paying account on this network the user pays from elsewhere', as
   await saved({});
   mockChains.RGB = 'mainnet';
   expect(await payMakerSwap('s1', 'mutinynet')).toEqual({ state: 'external', pay: 'tb1lock' });
+  expect((await loadMakerV2Swaps())[0]).toMatchObject({ external: true });
   expect(mockSend).not.toHaveBeenCalled();
 });

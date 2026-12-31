@@ -1,4 +1,4 @@
-import { makerSwapProgress, visibleMakerSwaps } from './maker-swap-progress';
+import { makerSwapProgress, makerSwapToPay, visibleMakerSwaps } from './maker-swap-progress';
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
@@ -24,6 +24,14 @@ test.each([
 test('a failed swap says when the bitcoin comes back, only if it was sent', () => {
   expect(makerSwapProgress(into({ status: 'swap.expired', txid: 'x' })).detail).toContain('from block 3,721,000');
   expect(makerSwapProgress(into({ status: 'swap.expired' })).detail).toContain('received no payment');
+});
+
+test('offers the invoice or address again only while the user still has to pay it elsewhere', () => {
+  expect(makerSwapToPay(out({ external: true, invoice: 'lntbs1' }))).toBe('lntbs1');
+  expect(makerSwapToPay(into({ external: true, address: 'tb1' }))).toBe('tb1');
+  expect(makerSwapToPay(out({ invoice: 'lntbs1' }))).toBeNull();
+  expect(makerSwapToPay(out({ external: true, invoice: 'lntbs1', status: 'transaction.mempool' }))).toBeNull();
+  expect(makerSwapToPay(into({ external: true, address: 'tb1', txid: 'x' }))).toBeNull();
 });
 
 test('shows paid swaps of this network: recent ones, and older ones still open', () => {

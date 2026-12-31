@@ -81,6 +81,7 @@ import { useAppTheme } from '../theme/ThemeProvider';
 import { feedback } from '../utils/feedback';
 import { swapStatusVisual } from '../utils/paymentStatus';
 import { Card, Button, Input, MainHeader, AssetIcon, AssetSelector, PressableScale, Sheet, AmountText, Callout } from '../components';
+import QRCode from 'react-native-qrcode-svg';
 import { NetworkIcon, networkIconForLabel } from '../components/NetworkIcon';
 import { CopyButton } from '../components/CopyButton';
 import { HoldToConfirm } from '../components/HoldToConfirm';
@@ -214,7 +215,7 @@ export default function SwapScreen({ navigation, route }: Props) {
   const [makerExecError, setMakerExecError] = useState<string | null>(null);
   // Agreed with the maker but not paid yet: a retry pays this one instead of agreeing another.
   const [makerPrepared, setMakerPrepared] = useState<MakerV2SwapRecord | null>(null);
-  const [makerDone, setMakerDone] = useState<{ title: string; subtitle: string; txid?: string; invoice?: string } | null>(null);
+  const [makerDone, setMakerDone] = useState<{ title: string; subtitle: string; txid?: string; invoice?: string; qr?: string; waiting?: boolean } | null>(null);
   // Lite hides the venue filter and maker configuration.
   const policy = usePolicy();
   const [swapProgress, setSwapProgress] = useState<SwapProgress>('idle');
@@ -2005,9 +2006,15 @@ export default function SwapScreen({ navigation, route }: Props) {
             return (
               <View style={{ gap: theme.spacing[3] }}>
                 <View style={{ alignItems: 'center', gap: theme.spacing[2], paddingVertical: theme.spacing[2] }}>
-                  <View style={[styles.progressDot, styles.successDot, styles.progressDotDone]}>
-                    <Ionicons name="checkmark" size={30} color={theme.colors.text.inverse} />
-                  </View>
+                  {makerDone.qr ? (
+                    <View accessibilityLabel="Payment code" style={{ padding: theme.spacing[3], borderRadius: theme.borderRadius.lg, backgroundColor: '#FFFFFF' }}>
+                      <QRCode value={makerDone.qr} size={200} color="#000000" backgroundColor="#FFFFFF" ecl="M" />
+                    </View>
+                  ) : (
+                    <View style={[styles.progressDot, makerDone.waiting ? { backgroundColor: theme.colors.warning[500] } : styles.successDot, styles.progressDotDone]}>
+                      <Ionicons name={makerDone.waiting ? 'time-outline' : 'checkmark'} size={30} color={theme.colors.text.inverse} />
+                    </View>
+                  )}
                   <Text style={styles.confirmTitle}>{makerDone.title}</Text>
                   <Text style={{ color: theme.colors.text.secondary, textAlign: 'center', fontSize: theme.typography.fontSize.sm }}>
                     {makerDone.subtitle}
@@ -2064,11 +2071,11 @@ export default function SwapScreen({ navigation, route }: Props) {
                 feedback.swap();
                 setMakerPrepared(null);
                 setMakerDone(payment.state === 'unconfirmed'
-                  ? { title: 'Payment not confirmed', subtitle: 'It may have been sent. Follow this swap in Your swaps before starting another.' }
+                  ? { title: 'Payment not confirmed', subtitle: 'It may have been sent. Follow this swap in Your swaps before starting another.', waiting: true }
                   : payment.state === 'external'
                   ? intoLightning
-                    ? { title: 'Send the bitcoin', subtitle: `Send exactly ${makerSwapOtherSats(swap).toLocaleString('en-US')} sats to this address.`, invoice: payment.pay }
-                    : { title: 'Pay the invoice', subtitle: 'Pay it from any Lightning wallet, then keep this app open: it collects your bitcoin.', invoice: payment.pay }
+                    ? { title: 'Send the bitcoin', subtitle: `Send exactly ${makerSwapOtherSats(swap).toLocaleString('en-US')} sats to this address.`, invoice: payment.pay, qr: `bitcoin:${payment.pay}?amount=${(makerSwapOtherSats(swap) / 1e8).toFixed(8)}`, waiting: true }
+                    : { title: 'Pay the invoice', subtitle: 'Pay it from any Lightning wallet, then keep this app open: it collects your bitcoin.', invoice: payment.pay, qr: payment.pay.toUpperCase(), waiting: true }
                   : { title: 'Swap started', subtitle: intoLightning
                     ? `${receiveText} arrive in ${payout} after the transaction confirms.`
                     : 'Your bitcoin arrives after a few confirmations. Keep the app open: it collects it for you.' });
