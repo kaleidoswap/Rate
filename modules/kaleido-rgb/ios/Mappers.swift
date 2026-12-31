@@ -165,9 +165,44 @@ enum Mappers {
       assignment: try assignment(try r.obj("assignment")),
       transportEndpoints: try r.strings("transportEndpoints"),
       publicKey: r.stringOrNil("publicKey"),
-      encryption: .optional,
+      encryption: try encryption(r.stringOrNil("encryption")) ?? .optional,
       expirationTimestamp: try r.u64OrNil("expirationTimestamp")
     )
+  }
+
+  static func encryption(_ value: String?) throws -> Encryption? {
+    switch value {
+    case nil: return nil
+    case "REQUIRED": return .required
+    case "UNSUPPORTED": return .unsupported
+    case "OPTIONAL": return .optional
+    default: throw InvalidArgument(description: "Unknown encryption setting")
+    }
+  }
+
+  static func encryptionName(_ value: Encryption) -> String {
+    switch value {
+    case .required: return "REQUIRED"
+    case .unsupported: return "UNSUPPORTED"
+    case .optional: return "OPTIONAL"
+    }
+  }
+
+  static func evmChains(_ a: Args) throws -> [UInt64: EvmChain] {
+    guard a.has("evmChains") else { return [:] }
+    var chains: [UInt64: EvmChain] = [:]
+    for (key, value) in try a.raw("evmChains") {
+      guard let chainId = UInt64(key), let chain = value as? [String: Any] else {
+        throw InvalidArgument(description: "Invalid EVM chain configuration")
+      }
+      let config = Args(chain)
+      chains[chainId] = EvmChain(
+        rpcUrl: try config.string("rpcUrl"),
+        minMintLockBlocks: try config.u64("minMintLockBlocks"),
+        maxMintLockBlocks: try config.u64("maxMintLockBlocks")
+      )
+    }
+    return chains
   }
 
   static func refreshFilter(_ f: Args) throws -> RefreshFilter {
@@ -330,7 +365,7 @@ enum Mappers {
       "recipientId": i.recipientId, "assetSchema": i.assetSchema.map { schemaName($0) }, "assetId": i.assetId,
       "assignment": js(i.assignment), "assignmentName": i.assignmentName, "network": networkName(i.network),
       "expirationTimestamp": i.expirationTimestamp.map { Double($0) }, "transportEndpoints": i.transportEndpoints,
-      "unknownQueryParams": i.unknownQueryParams,
+      "publicKey": i.publicKey, "encryption": encryptionName(i.encryption), "unknownQueryParams": i.unknownQueryParams,
     ]
   }
 

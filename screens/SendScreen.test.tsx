@@ -43,8 +43,9 @@ jest.mock('../services/kaleidoPay', () => ({
   formatSpend: (v: number) => `${v} sats`, bestOffer: (offers: any[]) => offers.filter(o => o.quote).sort((a, b) => a.quote.totalSat - b.quote.totalSat)[0],
 }));
 let mockFeeOptions: any = null;
+let mockAskSlots: any = null;
 const mockSetSpeed = jest.fn();
-jest.mock('../services/kaleidoPay/rgbL1Pay', () => ({ rgbL1FeeOptions: () => mockFeeOptions, setRgbL1FeeSpeed: (s: string) => mockSetSpeed(s) }));
+jest.mock('../services/kaleidoPay/rgbL1Pay', () => ({ rgbL1FeeOptions: () => mockFeeOptions, setRgbL1FeeSpeed: (s: string) => mockSetSpeed(s), setRgbSlotApproval: (ask: any) => { mockAskSlots = ask; } }));
 jest.mock('../services/orchestra/client', () => ({
   isOrchestraConfigured: () => true, getRoutes: jest.fn(async () => []),
   getEstimate: jest.fn(async () => ({ estimatedOut: '4990000', feeAmount: '10000', totalFeeAmount: '10000', feeBps: 20, feeAsset: 'USDB', route: ['USDB', 'USDC'] })),
@@ -687,4 +688,20 @@ test('an empty wallet is told to receive first instead of being asked for an amo
   fireEvent.press(screen.getByText('Receive bitcoin'));
   expect(navigation.navigate).toHaveBeenCalledWith('Receive');
   mockState = baseState();
+});
+
+test('an RGB send that needs a slot asks first, with what it costs', async () => {
+  const { Alert } = require('react-native');
+  const screen = render(<SendScreen navigation={nav()} route={{ params: {} }} />);
+  await act(async () => {});
+  const plan = { num: 3, size: 1000, feeSat: 478, feeRate: 2 };
+  for (const [button, answer] of [['Cancel', false], ['Prepare and send', true]] as const) {
+    const asked = mockAskSlots(plan);
+    const [, message, buttons] = jest.mocked(Alert.alert).mock.lastCall as any;
+    expect(message).toMatch(/3,000 sats.*478 sats/);
+    buttons.find((b: any) => b.text === button).onPress();
+    await expect(asked).resolves.toBe(answer);
+  }
+  screen.unmount();
+  expect(mockAskSlots).toBeNull();
 });

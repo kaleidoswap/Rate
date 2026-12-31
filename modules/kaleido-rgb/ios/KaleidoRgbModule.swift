@@ -1,7 +1,8 @@
 import ExpoModulesCore
 import Foundation
 
-let rgbLibVersion = "0.3.0-beta.9"
+/// `-bfa` marks builds that carry the proxy v1 and EVM bridge options over the bridge.
+let rgbLibVersion = "0.3.0-beta.9-bfa"
 
 struct NotOnline: Error {}
 
@@ -207,7 +208,7 @@ public class KaleidoRgbModule: Module {
         vanillaSyncLookback: try a.u32("vanillaSyncLookback"),
         failedWitnessReceiveGraceSecs: try a.u32OrNil("failedWitnessReceiveGraceSecs") ?? 0,
         proxyAuthKeys: [:],
-        evmChains: [:]
+        evmChains: try Mappers.evmChains(a)
       ))
       return nil
     }
@@ -234,7 +235,7 @@ public class KaleidoRgbModule: Module {
         expirationTimestamp: try a.u64("expirationTimestamp"),
         transportEndpoints: try a.strings("transportEndpoints"),
         minConfirmations: try a.u8("minConfirmations"),
-        encryption: nil,
+        encryption: try Mappers.encryption(a.stringOrNil("encryption")),
         quota: nil
       ))
     }
@@ -247,7 +248,7 @@ public class KaleidoRgbModule: Module {
         expirationTimestamp: try a.u64("expirationTimestamp"),
         transportEndpoints: try a.strings("transportEndpoints"),
         minConfirmations: try a.u8("minConfirmations"),
-        encryption: nil,
+        encryption: try Mappers.encryption(a.stringOrNil("encryption")),
         quota: nil,
         address: a.stringOrNil("address")
       ))

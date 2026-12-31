@@ -13,6 +13,7 @@ import org.rgbtools.BitcoinNetwork
 import org.rgbtools.BlockTime
 import org.rgbtools.BtcBalance
 import org.rgbtools.Encryption
+import org.rgbtools.EvmChain
 import org.rgbtools.IndexerConfig
 import org.rgbtools.InvoiceData
 import org.rgbtools.Keys
@@ -114,9 +115,23 @@ object Mappers {
     assignment = assignment(r.obj("assignment")),
     transportEndpoints = r.strings("transportEndpoints"),
     publicKey = r.stringOrNull("publicKey"),
-    encryption = Encryption.OPTIONAL,
+    encryption = encryption(r.stringOrNull("encryption")) ?: Encryption.OPTIONAL,
     expirationTimestamp = r.uLongOrNull("expirationTimestamp"),
   )
+
+  fun encryption(value: String?): Encryption? = value?.let { name ->
+    Encryption.entries.firstOrNull { it.name == name } ?: throw InvalidArgument("Unknown encryption mode: $name")
+  }
+
+  fun evmChains(a: Args): Map<ULong, EvmChain> {
+    if (!a.has("evmChains")) return emptyMap()
+    val chains = a.obj("evmChains")
+    return a.raw("evmChains").keys.associate { key ->
+      val chainId = key.toULongOrNull() ?: throw InvalidArgument("Invalid EVM chain ID: $key")
+      val chain = chains.obj(key)
+      chainId to EvmChain(chain.string("rpcUrl"), chain.uLong("minMintLockBlocks"), chain.uLong("maxMintLockBlocks"))
+    }
+  }
 
   fun refreshFilter(f: Args): RefreshFilter {
     val status = f.string("status")
@@ -244,7 +259,7 @@ object Mappers {
     "recipientId" to i.recipientId, "assetSchema" to i.assetSchema?.name, "assetId" to i.assetId,
     "assignment" to toJs(i.assignment), "assignmentName" to i.assignmentName, "network" to i.network.name,
     "expirationTimestamp" to i.expirationTimestamp?.toDouble(), "transportEndpoints" to i.transportEndpoints,
-    "unknownQueryParams" to i.unknownQueryParams,
+    "publicKey" to i.publicKey, "encryption" to i.encryption.name, "unknownQueryParams" to i.unknownQueryParams,
   )
 
   private fun toJs(b: BlockTime?): Map<String, Any?>? = b?.let { mapOf("height" to it.height.toDouble(), "timestamp" to it.timestamp.toDouble()) }

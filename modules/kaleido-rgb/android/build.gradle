@@ -17,4 +17,6 @@ android {
 dependencies {
   // RGB-Tools' official Kotlin bindings; needs compileSdk 36 (aar-metadata minCompileSdk).
   implementation "org.rgbtools:rgb-lib-android:0.3.0-beta.9"
+  // Shipped by rgb-lib-android; keep the version its pom asks for.
+  compileOnly "net.java.dev.jna:jna:5.17.0"
 }

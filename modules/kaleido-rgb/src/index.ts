@@ -18,8 +18,8 @@ export * from './types'
 export * from './errors'
 export { legacyBdkCacheAction } from './legacy'
 
-/** The rgb-lib release this module is built on. */
-export const RGB_LIB_VERSION = '0.3.0-beta.7-upstream-dev-bfa.8-bfa'
+/** The rgb-lib release this module is built on; must match what the native modules report. */
+export const RGB_LIB_VERSION = '0.3.0-beta.9-bfa'
 /** rgb-lib's old defaults (before expirations became mandatory in 0.3.0-beta.7). */
 export const DEFAULT_RECEIVE_SECONDS = 86_400
 export const DEFAULT_SEND_SECONDS = 3_600
@@ -122,8 +122,12 @@ export function restoreBackupForWallet(
   })
 }
 
-export function decodeInvoice(invoice: string): Promise<InvoiceData> {
-  return call((m) => m.decodeInvoice({ invoice }))
+export async function decodeInvoice(invoice: string): Promise<InvoiceData> {
+  const data = await call((m) => m.decodeInvoice({ invoice }))
+  if (data.publicKey) return data
+  // The first beta.9 builds (0.21.0) leave the recipient key out of the decoded invoice.
+  const publicKey = /[?&]pk=([0-9a-f]{64})(?:&|$)/i.exec(invoice.trim())?.[1]
+  return publicKey ? { ...data, publicKey, encryption: data.encryption ?? 'OPTIONAL' } : data
 }
 
 /** The absolute folder wallets open in (`subdir` inside the module's data folder). */

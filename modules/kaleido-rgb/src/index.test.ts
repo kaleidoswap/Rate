@@ -99,6 +99,26 @@ describe('wallets from rgb-lib before 0.3.0-beta.7 (the old BDK cache)', () => {
   });
 });
 
+describe('native sources', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const read = (file: string) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  const kt = 'android/src/main/java/com/kaleidoswap/rgb/';
+
+  // The mocks above cannot see what the native mappers drop on the way across.
+  test.each([
+    ['iOS', 'ios/KaleidoRgbModule.swift', 'ios/Mappers.swift'],
+    ['Android', `${kt}KaleidoRgbModule.kt`, `${kt}Mappers.kt`],
+  ])('%s reports this version and carries keys, encryption and EVM chains', (_, moduleFile, mappersFile) => {
+    const [mod, mappers] = [read(moduleFile), read(mappersFile)];
+    expect(mod).toContain(`"${RGB_LIB_VERSION}"`);
+    expect(mod).toMatch(/evmChains[:=\s]+(try )?Mappers\.evmChains\(a\)/);
+    expect(mod.match(/Mappers\.encryption\(/g)).toHaveLength(2);
+    expect(mappers).toMatch(/"publicKey"(:| to) i\.publicKey/);
+    expect(mappers).toMatch(/"encryption"(:| to) /);
+  });
+});
+
 describe('calls', () => {
   test('preserves BFA signing preferences and both deadlines in native calls', async () => {
     expect(supportsBfa()).toBe(false);
@@ -179,6 +199,12 @@ describe('calls', () => {
     await restoreBackup('/cache/b', 'pw');
     expect(mockNative.restoreBackup).toHaveBeenLastCalledWith({ backupPath: '/cache/b', password: 'pw', subdir: null });
     expect(await decodeInvoice('rgb:inv')).toEqual({ recipientId: 'rid' });
+    // 0.21.0 binaries drop the recipient key: it is read from the invoice itself.
+    const pk = 'ab'.repeat(32);
+    expect(await decodeInvoice(`rgb:~/~/~/sbc:wvout:x?expiry=1&pk=${pk}&endpoints=rpcs://p`)).toEqual({ recipientId: 'rid', publicKey: pk, encryption: 'OPTIONAL' });
+    expect(await decodeInvoice('rgb:~/~/~/sbc:wvout:x?pk=short')).toEqual({ recipientId: 'rid' });
+    mockNative.decodeInvoice.mockResolvedValueOnce({ recipientId: 'rid', publicKey: 'native', encryption: 'REQUIRED' });
+    expect(await decodeInvoice(`rgb:x?pk=${pk}`)).toEqual({ recipientId: 'rid', publicKey: 'native', encryption: 'REQUIRED' });
   });
 });
 

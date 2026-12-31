@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Modal } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { RgbUtxoSheet } from './RgbUtxoSheet';
 import { IssueAssetSheet } from './IssueAssetSheet';
@@ -54,6 +54,10 @@ describe('RgbUtxoSheet', () => {
     const screen = render(<RgbUtxoSheet visible onClose={jest.fn()} adapter={adapter} onCreated={onCreated} />);
     await screen.findAllByText('60,000 sats');
     fireEvent.press(screen.getByText('Prepare receive slots'));
+    // iOS shows a second modal only when it sits inside the open one.
+    const modals = screen.UNSAFE_getAllByType(Modal);
+    expect(modals).toHaveLength(2);
+    expect(modals[0].findAllByType(Modal).length).toBeGreaterThan(modals[1].findAllByType(Modal).length);
     fireEvent.press(screen.getByText('5'));
     fireEvent.press(screen.getByText('Create 5 slots'));
     await confirmAlert('Create');
