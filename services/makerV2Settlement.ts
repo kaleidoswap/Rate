@@ -21,6 +21,8 @@ import type { Network } from './kaleidoPay';
 
 /** Confirmations the maker's lockup needs before the preimage is shown to the network. */
 export const LOCKUP_CONFIRMATIONS = 3;
+/** Blocks that must be left before the timeout when the preimage is first shown. */
+export const CLAIM_MARGIN_BLOCKS = 3;
 const MAX_FEE_RATE = 100;
 /** A fee may take at most this share of what is being moved. */
 const MAX_FEE_SHARE = 0.25;
@@ -125,6 +127,10 @@ async function claimReverse(record: MakerV2ReverseQuote, network: Network, deps:
   if (lockup.confirmations < LOCKUP_CONFIRMATIONS) {
     return { state: 'waiting', detail: `Waiting for confirmations (${lockup.confirmations} of ${LOCKUP_CONFIRMATIONS}).` };
   }
+  // Past the timeout the maker can take the bitcoin back too: a claim now could lose both sides.
+  if (record.timeoutBlockHeight - (await chain.tip()) < CLAIM_MARGIN_BLOCKS) {
+    return { state: 'blocked', detail: 'There was not enough time left to claim this swap. Your Lightning payment comes back by itself.' };
+  }
   const mnemonic = await deps.mnemonic();
   if (!mnemonic) return { state: 'waiting', detail: 'Unlock the wallet to claim this swap.' };
   if (deriveSwapPublicKey(mnemonic, record.keyIndex) !== record.claimPublicKey) return { state: 'blocked', detail: 'This swap belongs to another wallet.' };
@@ -209,5 +215,6 @@ export function runMakerV2Settlement(deps: SettleDeps): Promise<void> {
 export function needsSettlement(swap: MakerV2SwapRecord): boolean {
   if (!canSettle(swap) || swap.settledAt) return false;
   if (swap.kind === 'reverse') return !!swap.claimTxid || classifyMakerV2Status('reverse', swap.status) !== 'failed';
-  return !!swap.refundTxid || !!swap.txid || classifyMakerV2Status('submarine', swap.status) === 'refundable';
+  if (classifyMakerV2Status('submarine', swap.status) === 'settled') return false;
+  return !!swap.refundTxid || !!swap.txid || !!swap.startedAt || classifyMakerV2Status('submarine', swap.status) === 'refundable';
 }

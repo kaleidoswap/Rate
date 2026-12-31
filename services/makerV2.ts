@@ -85,6 +85,8 @@ export interface MakerV2SubmarineQuote {
   keyIndex: number;
   status: string;
   createdAt: number;
+  /** When its payment was started or handed to the user. Unset: the swap was only agreed, and never paid. */
+  startedAt?: number;
   txid?: string;
   swapTree?: unknown;
   redeemScript?: string;
@@ -117,6 +119,8 @@ export interface MakerV2ReverseQuote {
   keyIndex: number;
   status: string;
   createdAt: number;
+  /** When its payment was started or handed to the user. Unset: the swap was only agreed, and never paid. */
+  startedAt?: number;
   txid?: string;
   swapTree?: unknown;
   redeemScript?: string;
@@ -217,6 +221,17 @@ function assertLockupAddress(tree: Parameters<typeof makerSwapTree>[0], address:
   }
 }
 
+/** The whole-satoshi amount of a BOLT11 invoice, or null. */
+export function lightningInvoiceSats(invoice: string): number | null {
+  try {
+    const msat = Number((decodeBolt11Raw(invoice) as any).sections?.find((x: any) => x.name === 'amount')?.value);
+    return Number.isSafeInteger(msat) && msat > 0 && msat % 1000 === 0 ? msat / 1000 : null;
+  } catch { return null; }
+}
+
+/** How far the maker's figure may be from its own published price: 1% plus 100 units. */
+const priceSlack = (expected: number) => Math.ceil(expected / 100) + 100;
+
 async function nextKeyIndex(): Promise<number> {
   const raw = await AsyncStorage.getItem(KEY_INDEX_STORAGE_KEY).catch(() => null);
   const next = raw && /^\d+$/.test(raw) ? Number(raw) + 1 : 1;
@@ -259,6 +274,8 @@ export async function createMakerV2SubmarineSwap(
     from: string;
     to: string;
     invoice: string;
+    /** What the published price asks for this invoice. A maker asking for more is refused. */
+    expected: number;
     pairHash?: string;
     mnemonic?: string | null;
     network?: Network;
@@ -288,6 +305,10 @@ export async function createMakerV2SubmarineSwap(
   if (!id || !address) {
     throw new Error('The maker response did not include a swap id or lockup address.');
   }
+  const asked = Number(created.expectedAmount);
+  if (!Number.isSafeInteger(asked) || asked <= 0 || asked > params.expected + priceSlack(params.expected)) {
+    throw new Error('The maker asked for more than its published price. Nothing was paid.');
+  }
   const network = params.network ?? networkOfAddress(address);
   const makerPublicKey = typeof created.claimPublicKey === 'string' ? created.claimPublicKey : undefined;
   // A bitcoin lockup is checked against the swap's own script. (An RGB lockup carries more than this script.)
@@ -305,7 +326,7 @@ export async function createMakerV2SubmarineSwap(
     to: params.to,
     invoice: params.invoice.trim(),
     address,
-    expectedAmount: Number(created.expectedAmount ?? 0),
+    expectedAmount: asked,
     timeoutBlockHeight: Number(created.timeoutBlockHeight ?? 0),
     refundPublicKey,
     keyIndex,
@@ -327,6 +348,8 @@ export async function createMakerV2ReverseSwap(
     from?: string;
     to: string;
     invoiceAmount: number;
+    /** What the published price pays for this amount. A maker paying less is refused. */
+    expected: number;
     pairHash?: string;
     mnemonic?: string | null;
     network?: Network;
@@ -368,6 +391,11 @@ export async function createMakerV2ReverseSwap(
   // The invoice must be locked to this wallet's preimage, and a bitcoin lockup to this swap's own script.
   const invoiceHash = String((decodeBolt11Raw(invoice) as any).sections?.find((x: any) => x.name === 'payment_hash')?.value ?? '');
   if (invoiceHash.toLowerCase() !== preimage.hashHex) throw new Error('The maker returned an invoice for another payment hash. Nothing was paid.');
+  if (lightningInvoiceSats(invoice) !== params.invoiceAmount) throw new Error('The maker returned an invoice for another amount. Nothing was paid.');
+  const paidOut = Number(created.onchainAmount);
+  if (!Number.isSafeInteger(paidOut) || paidOut <= 0 || paidOut < params.expected - priceSlack(params.expected)) {
+    throw new Error('The maker offered less than its published price. Nothing was paid.');
+  }
   if (params.to === 'BTC') {
     if (!makerPublicKey || !network) throw new Error('The maker response is missing what is needed to check the lockup address. Nothing was paid.');
     assertLockupAddress({ kind: 'reverse', makerPublicKey, ourPublicKey: claimPublicKey, paymentHash: preimage.hashHex, timeoutBlockHeight: Number(created.timeoutBlockHeight ?? 0), network: btcNetworkOf(network) }, lockupAddress);
@@ -382,7 +410,7 @@ export async function createMakerV2ReverseSwap(
     invoice,
     invoiceAmount: params.invoiceAmount,
     lockupAddress,
-    onchainAmount: Number(created.onchainAmount ?? 0),
+    onchainAmount: paidOut,
     timeoutBlockHeight: Number(created.timeoutBlockHeight ?? 0),
     claimPublicKey,
     preimageHash: preimage.hashHex,
@@ -434,18 +462,30 @@ export async function loadMakerV2Swaps(): Promise<MakerV2SwapRecord[]> {
   }
 }
 
-export async function saveMakerV2Swap(record: MakerV2SwapRecord): Promise<void> {
-  const existing = await loadMakerV2Swaps();
-  const next = [record, ...existing.filter((item) => item.id !== record.id)].slice(0, 50);
-  await AsyncStorage.setItem(SWAPS_STORAGE_KEY, JSON.stringify(next));
+let writing: Promise<unknown> = Promise.resolve();
+/** One change to the saved swaps at a time: two overlapping ones would lose the first. */
+function changeSwaps(change: (swaps: MakerV2SwapRecord[]) => MakerV2SwapRecord[]): Promise<void> {
+  const run = writing.then(async () => AsyncStorage.setItem(SWAPS_STORAGE_KEY, JSON.stringify(change(await loadMakerV2Swaps()))));
+  writing = run.catch(() => undefined);
+  return run;
 }
 
-export async function updateMakerV2SwapStatus(id: string, status: string, txid?: string): Promise<void> {
-  const existing = await loadMakerV2Swaps();
-  const next = existing.map((item) =>
-    item.id === id ? { ...item, status, ...(txid ? { txid } : {}) } : item,
-  );
-  await AsyncStorage.setItem(SWAPS_STORAGE_KEY, JSON.stringify(next));
+const MAX_FINISHED_SWAPS = 50;
+/** Paid and still open: forgetting it would lose the way to its claim or refund. */
+export const isMakerSwapOpen = (swap: MakerV2SwapRecord): boolean => {
+  if (swap.settledAt || (!swap.startedAt && !swap.txid)) return false;
+  const phase = classifyMakerV2Status(swap.kind, swap.status);
+  if (swap.kind === 'reverse') return !!swap.claimTxid || (phase !== 'failed' && phase !== 'settled');
+  return phase !== 'settled' && phase !== 'failed';
+};
+
+export function saveMakerV2Swap(record: MakerV2SwapRecord): Promise<void> {
+  return changeSwaps(existing => [record, ...existing.filter(item => item.id !== record.id)]
+    .filter((item, index) => index < MAX_FINISHED_SWAPS || isMakerSwapOpen(item)));
+}
+
+export function updateMakerV2SwapStatus(id: string, status: string, txid?: string): Promise<void> {
+  return patchMakerV2Swap(id, { status, ...(txid ? { txid } : {}) });
 }
 
 /**
@@ -548,10 +588,8 @@ export async function requestCooperativeSubmarineRefund(
 }
 
 /** Change a saved swap. Fields set to undefined are removed. */
-export async function patchMakerV2Swap(id: string, patch: Partial<MakerV2SubmarineQuote> & Partial<MakerV2ReverseQuote>): Promise<void> {
-  const current = await loadMakerV2Swaps();
-  const next = current.map(item => (item.id === id ? ({ ...item, ...patch } as MakerV2SwapRecord) : item));
-  await AsyncStorage.setItem(SWAPS_STORAGE_KEY, JSON.stringify(next));
+export function patchMakerV2Swap(id: string, patch: Partial<MakerV2SubmarineQuote> & Partial<MakerV2ReverseQuote>): Promise<void> {
+  return changeSwaps(current => current.map(item => (item.id === id ? ({ ...item, ...patch } as MakerV2SwapRecord) : item)));
 }
 
 export const ESPLORA_BY_NETWORK: Record<Network, string> = {
@@ -635,14 +673,4 @@ export async function resumePendingMakerV2Swaps(fetcher: typeof fetch = fetch): 
     }
   }
   return updated;
-}
-
-/** Estimate output amount after maker percentage fee (mirrors rate-extension's maker-routes math). */
-export function estimateMakerRouteOutput(amount: number, rate: number, feePercent: number): { fee: number; receive: number } {
-  if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(rate) || rate <= 0) {
-    return { fee: 0, receive: 0 };
-  }
-  const gross = amount * rate;
-  const fee = gross * (feePercent / 100);
-  return { fee, receive: Math.max(0, gross - fee) };
 }

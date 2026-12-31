@@ -4,7 +4,7 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { deriveReversePreimage, deriveSwapPublicKey, loadMakerV2Swaps, saveMakerV2Swap, type MakerV2ReverseQuote, type MakerV2SubmarineQuote } from './makerV2';
 import { makerSwapTree, TEST_NETWORK } from './makerV2Settle';
-import { canSettle, LOCKUP_CONFIRMATIONS, needsSettlement, runMakerV2Settlement, settleMakerV2Swap } from './makerV2Settlement';
+import { canSettle, CLAIM_MARGIN_BLOCKS, LOCKUP_CONFIRMATIONS, needsSettlement, runMakerV2Settlement, settleMakerV2Swap } from './makerV2Settlement';
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('light-bolt11-decoder', () => ({ decode: (invoice: string) => ({ sections: [{ name: 'payment_hash', value: invoice.replace(/^lntbs1/, '') }] }) }));
@@ -106,6 +106,15 @@ describe('claiming a swap out of Lightning', () => {
     expect(c.sent).toEqual([]);
   });
 
+  test('shows no preimage when the timeout is too close', async () => {
+    const record = reverseRecord();
+    const late = chain({ address: record.lockupAddress, lockHeight: 3_717_890, tip: TIMEOUT - CLAIM_MARGIN_BLOCKS + 1 });
+    expect(await settleMakerV2Swap(record, deps(late.fetcher))).toMatchObject({ state: 'blocked', detail: expect.stringContaining('not enough time') });
+    expect(late.sent).toEqual([]);
+    const inTime = chain({ address: record.lockupAddress, lockHeight: 3_717_890, tip: TIMEOUT - CLAIM_MARGIN_BLOCKS });
+    expect(await settleMakerV2Swap(record, deps(inTime.fetcher))).toMatchObject({ state: 'claimed' });
+  });
+
   test('a locked wallet or a missing on-chain wallet waits instead of failing', async () => {
     const record = reverseRecord();
     const c = chain({ address: record.lockupAddress, lockHeight: 3_717_890 });
@@ -159,6 +168,9 @@ test('only bitcoin swaps are finished here, and a finished or dead swap needs no
   expect(needsSettlement(reverseRecord({ settledAt: 5 }))).toBe(false);
   expect(needsSettlement(submarineRecord({ status: 'swap.expired', txid: undefined }))).toBe(true);
   expect(needsSettlement(submarineRecord({ status: 'invoice.set', txid: undefined }))).toBe(false);
+  // Paid, but the transaction id never came back: the maker is asked for it.
+  expect(needsSettlement(submarineRecord({ status: 'invoice.set', txid: undefined, startedAt: 1 }))).toBe(true);
+  expect(needsSettlement(submarineRecord({ status: 'transaction.claimed' }))).toBe(false);
 });
 
 test('a pass refreshes the maker\'s status, settles what it can and marks a confirmed claim as done', async () => {
