@@ -2097,7 +2097,7 @@ export default function SwapScreen({ navigation, route }: Props) {
             } catch (e: any) {
               feedback.error();
               // Nothing was paid. Terms refused here are dropped, so a retry agrees new ones.
-              if (!/insufficient|not enough|Try again/i.test(e?.message ?? '')) setMakerPrepared(null);
+              if (!/insufficient|not enough|time limit. Nothing was paid. Try again/i.test(e?.message ?? '')) setMakerPrepared(null);
               setMakerExecError(e instanceof Error ? e.message : 'Swap failed. Try again.');
             } finally {
               setMakerExecuting(false);

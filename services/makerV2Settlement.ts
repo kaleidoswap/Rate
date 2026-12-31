@@ -149,7 +149,9 @@ async function claimReverse(record: MakerV2ReverseQuote, network: Network, deps:
   const tooLate = async () => record.timeoutBlockHeight - (await chain.tip()) < CLAIM_MARGIN_BLOCKS;
   if (record.claimTxid) {
     // Only a claim the network has seen is past the time limit: until then its preimage is secret.
-    if (!record.claimBroadcastAt && record.claimHex && !(await chain.known(record.claimTxid))) {
+    const known = !!record.claimBroadcastAt || await chain.known(record.claimTxid);
+    if (known && !record.claimBroadcastAt) await patchMakerV2Swap(record.id, { claimBroadcastAt: Date.now() });
+    if (!known && record.claimHex) {
       if (await tooLate()) return { state: 'blocked', detail: TOO_LATE };
       await sendClaim(chain, record.id, record.claimTxid, record.claimHex);
       return { state: 'claimed', txid: record.claimTxid, broadcast: true };
@@ -185,12 +187,14 @@ async function refundSubmarine(record: MakerV2SubmarineQuote, network: Network, 
   if (record.refundTxid) {
     const pending = await rebroadcast(chain, record.refundTxid, record.refundHex);
     // The address may have been paid more than once: go on until nothing is left there.
-    if (pending || !(await chain.unspent(record.address)).some(o => o.confirmed)) return { state: 'refunded', txid: record.refundTxid, broadcast: pending };
+    if (pending || !(await chain.unspent(record.address)).length) return { state: 'refunded', txid: record.refundTxid, broadcast: pending };
   }
   const phase = classifyMakerV2Status('submarine', record.status);
   const outputs = await chain.unspent(record.address);
   // An unconfirmed output can be replaced, and a refund of it would then block the rest.
-  const lockup = outputs.find(o => o.confirmed);
+  // Someone else's small change must not go before the real amount while that one is still confirming.
+  const allConfirmed = outputs.every(o => o.confirmed);
+  const lockup = outputs.find(o => o.confirmed && (allConfirmed || o.amountSat >= record.expectedAmount));
   if (!lockup && outputs.length) return phase === 'refundable' ? { state: 'waiting', detail: 'Waiting for your payment to confirm.' } : { state: 'idle' };
   if (!lockup) {
     // Never funded, or this wallet's own payment is not on the explorer yet: nothing to conclude.

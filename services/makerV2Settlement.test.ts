@@ -197,6 +197,9 @@ describe('taking back a swap into Lightning', () => {
     const replaceable = { txid: '33'.repeat(32), vout: 0, value: 900_000, status: { confirmed: false } };
     const record = submarineRecord();
     await saveMakerV2Swap(record);
+    const early = chain({ address: record.address, tip: TIMEOUT, utxos: [{ ...ours, status: { confirmed: false } }, dust] });
+    expect(await settleMakerV2Swap(record, deps(early.fetcher))).toMatchObject({ state: 'waiting' });
+    expect(early.sent).toEqual([]);
     const both = chain({ address: record.address, tip: TIMEOUT, utxos: [replaceable, dust, ours] });
     expect(await settleMakerV2Swap(record, deps(both.fetcher))).toMatchObject({ state: 'refunded', broadcast: true });
     const first = (await loadMakerV2Swaps())[0] as MakerV2SubmarineQuote;

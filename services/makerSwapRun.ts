@@ -62,17 +62,36 @@ export async function prepareMakerSwap({ route, sats, network, makerUrl }: { rou
     return createMakerV2ReverseSwap({ ...common, invoiceAmount: sats, expected: makerRouteOtherSide(route, sats).amount });
   }
   if (route.action !== 'submarine-v2') throw new Error('This swap is not available here.');
-  const invoice = await payoutInvoice(route, sats, network);
-  // Arkade's provider adds its fee to the invoice, so the price follows the invoice and not what was typed.
-  const invoiceSats = lightningInvoiceSats(invoice);
-  if (!invoiceSats) throw new Error('Could not create the Lightning invoice for this swap.');
-  return createMakerV2SubmarineSwap({ ...common, invoice, expected: makerRouteOtherSide(route, invoiceSats).amount });
+  let failure: unknown;
+  for (const makeInvoice of payoutInvoices(route, sats, network)) {
+    try {
+      const invoice = await makeInvoice();
+      // Arkade's provider adds its fee to the invoice, so the price follows the invoice and not what was typed.
+      const invoiceSats = lightningInvoiceSats(invoice);
+      if (!invoiceSats) throw new Error('Could not create the Lightning invoice for this swap.');
+      return await createMakerV2SubmarineSwap({ ...common, invoice, expected: makerRouteOtherSide(route, invoiceSats).amount });
+    } catch (error) { failure = error; }
+  }
+  if (/invoice_no_route|internal_hop_unsupported/.test(failure instanceof Error ? failure.message : '')) {
+    throw new Error('KaleidoSwap cannot reach your account over Lightning right now. Nothing was paid. Try again later.', { cause: failure });
+  }
+  throw failure;
 }
 
-async function payoutInvoice(route: MakerRoute, sats: number, network: Network): Promise<string> {
+/** The ways to be paid over Lightning, in the order to try them. */
+function payoutInvoices(route: MakerRoute, sats: number, network: Network): (() => Promise<string>)[] {
   const account = lightningPayoutAccount(network);
   if (!account) throw new Error(makerRouteBlocked(route, network) ?? 'No account can receive this swap.');
-  if (account === 'Arkade') return (await createArkadeLightningReceive(arkadeReceiveOptions()!, sats)).invoice.trim();
+  if (account === 'Arkade') {
+    const options = arkadeReceiveOptions()!;
+    const from = (providerId?: string) => async () => (await createArkadeLightningReceive({ ...options, providerId }, sats)).invoice.trim();
+    // The maker settles its own invoice without a Lightning route; another provider's needs one.
+    return [from('kaleidoswap'), from()];
+  }
+  return [() => sparkInvoice(route, sats)];
+}
+
+async function sparkInvoice(route: MakerRoute, sats: number): Promise<string> {
   const spark: any = protocolManager.getAdapterIfAvailable('SPARK');
   // Without the BTC_LN layer Spark returns a Spark invoice, which the maker cannot pay.
   const made = await spark.createInvoice({ layer: 'BTC_LN', amount: sats, description: `KaleidoSwap ${route.from} → ${route.to}` });

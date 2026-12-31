@@ -53,6 +53,15 @@ test('prices the swap on the invoice Arkade asks for, not on what was typed', as
   expect(mockSubmarine).toHaveBeenCalledWith(expect.objectContaining({ invoice: 'lntbs:25100', expected: 26_105, mnemonic: 'seed words', network: 'mutinynet' }));
 });
 
+test('asks the maker for the Arkade invoice first, then the others, and says so when none can be reached', async () => {
+  const prepare = () => prepareMakerSwap({ route: submarine, sats: 25_000, network: 'mutinynet', makerUrl: 'https://m' });
+  mockArkadeInvoice.mockImplementation(async ({ providerId }) => ({ invoice: providerId ? 'own:25100' : 'other:25100' }));
+  mockSubmarine.mockImplementation(async ({ invoice }) => { if (invoice.startsWith('own')) throw new Error('Maker swap rejected: internal_hop_unsupported'); return { id: 's2' }; });
+  expect(await prepare()).toEqual({ id: 's2' });
+  mockSubmarine.mockRejectedValue(new Error('Maker swap rejected: invoice_no_route: no route'));
+  await expect(prepare()).rejects.toThrow('KaleidoSwap cannot reach your account over Lightning right now. Nothing was paid.');
+});
+
 test('only terms worse than the estimate need a second look', () => {
   const into = (expectedAmount: number) => ({ kind: 'submarine', expectedAmount }) as any;
   const out = (onchainAmount: number) => ({ kind: 'reverse', onchainAmount }) as any;
