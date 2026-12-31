@@ -62,11 +62,21 @@ export class Esplora {
     return { txid: spend.txid, confirmed: spend.status?.confirmed === true }
   }
 
-  /** Whole sat/vB to confirm within `blocks`: by default the next half hour or so. */
-  async feeRate(blocks: 3 | 10 = 3): Promise<number> {
-    const estimates = await get(`${this.url}/fee-estimates`).then((r) => r?.json(), () => null) as Record<string, number> | null
-    const rate = Number(estimates?.[blocks])
-    return Number.isFinite(rate) && rate > 0 ? Math.min(Math.max(Math.ceil(rate), 2), 300) : 2
+  /** Whole sat/vB for the next half hour or so. */
+  async feeRate(): Promise<number> {
+    return (await this.estimate('3').catch(() => null)) ?? 2
+  }
+
+  /** The least a claim must pay to confirm in time. Fails rather than guess: a claim that can't confirm gives the secret away. */
+  async claimFloor(): Promise<number> {
+    const rate = await this.estimate('10')
+    if (!rate) throw new Error('The Bitcoin indexer returned no fee estimate.')
+    return rate
+  }
+
+  private async estimate(blocks: '3' | '10'): Promise<number | null> {
+    const rate = Number((await (await get(`${this.url}/fee-estimates`))?.json())?.[blocks])
+    return Number.isFinite(rate) && rate > 0 ? Math.min(Math.max(Math.ceil(rate), 2), 300) : null
   }
 
   /** Sends a transaction; fine to repeat for one the network already has. */

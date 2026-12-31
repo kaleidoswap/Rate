@@ -115,7 +115,7 @@ function world() {
     abortHtlcSpend: jest.fn(async () => undefined), finishHtlcSpend: jest.fn(async () => undefined),
   }
   const esplora = {
-    url: 'https://esplora.example', tip: async () => state.tip, feeRate: async () => state.feeRate, tx: async (id: string) => state.txs[id] ?? null, txHex: async () => 'lockhex',
+    url: 'https://esplora.example', tip: async () => state.tip, feeRate: async () => state.feeRate, claimFloor: async () => state.feeRate, tx: async (id: string) => state.txs[id] ?? null, txHex: async () => 'lockhex',
     addressTxs: async () => Object.values(state.txs), spender: async (id: string, v: number) => state.spends[`${id}:${v}`] ?? null,
     broadcast: jest.fn(async (hex: string, txid: string) => {
       if (state.broadcastFails) throw new Error('offline')
@@ -384,6 +384,13 @@ describe('claim fees', () => {
     const w = world(); w.state.feeRate = 9
     await expect(reverse(w, 'USDT-RGB')).rejects.toThrow('too little bitcoin')
   })
+  test('keeps the preimage while the lock cannot pay the network’s rate', async () => {
+    const w = world(); await reverse(w, 'USDT-RGB'); w.state.reverseTx = LOCK; w.lock(1000, 990); w.state.feeRate = 9
+    expect((await step(w, 'rev1'))[1].lastError).toMatch('too high')
+    expect(w.state.broadcast).toEqual([])
+    w.state.feeRate = 2
+    expect((await step(w, 'rev1'))[0]).toBe('claiming')
+  })
   test.each([0n, -1n])('refuses a claim rate of %s', async (rate) => {
     const w = world(); w.state.claimFeeRate = rate
     await expect(reverse(w, 'USDT-RGB')).rejects.toThrow('unusable USDT terms')
@@ -398,6 +405,12 @@ describe('sending through the indexer', () => {
   }
   const realFetch = global.fetch
   afterEach(() => { global.fetch = realFetch })
+  test('a claim’s fee floor is never guessed', async () => {
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({}) })) as any
+    const esplora = new Esplora('https://esplora.example')
+    await expect(esplora.claimFloor()).rejects.toThrow('no fee estimate')
+    expect(await esplora.feeRate()).toBe(2)
+  })
   test('only a node’s own refusal is final', async () => {
     await expect(answer(400, 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}')).rejects.toBeInstanceOf(RefusedTransaction)
     for (const [status, body] of [[429, 'slow down'], [502, 'bad gateway'], [400, 'bad request']] as const) {
