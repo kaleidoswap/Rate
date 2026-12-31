@@ -207,7 +207,7 @@ export function assetDetailForItem(item: AssetListItem, bitcoinUnit: 'BTC' | 'sa
       balance: { spendable: item.amount }, fiatValue: item.usdValue,
       btcNetwork: item.btcNetwork,
       btcUnitUsd: item.unitUsd,
-      locations: item.holdings.map(h => ({ label: btcNetworkLabel(h.network, h.chain), amount: h.amount, unit: 'sats' })),
+      locations: item.holdings.map(h => ({ label: btcNetworkLabel(h.network, h.chain), amount: h.amount, unit: 'sats', network: h.network, chain: h.chain })),
     };
   }
   if (item.key === LITE_USD_KEY || item.holdings.length !== 1) return undefined;

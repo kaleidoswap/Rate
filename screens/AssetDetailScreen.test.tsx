@@ -208,3 +208,14 @@ test('the bitcoin page hides empty accounts, names the shared test network once 
   fireEvent.press(screen.getByLabelText('Move funds between your accounts'));
   expect(navigation.navigate).toHaveBeenCalledWith('MoveFunds');
 });
+
+test('before the balance loads, the bitcoin page follows the same rules with the accounts it was opened with', () => {
+  const { screen } = open({ asset_id: 'BTC', ticker: 'BTC', name: 'Bitcoin', unit: 'sats', balance: { spendable: 0 }, locations: [
+    { label: 'On-chain · Mutinynet (test)', amount: 48_635, unit: 'sats', network: 'onchain', chain: 'Mutinynet' },
+    { label: 'Lightning · Mutinynet (test)', amount: 0, unit: 'sats', network: 'lightning', chain: 'Mutinynet' },
+    { label: 'Arkade · Mutinynet (test)', amount: 25_471, unit: 'sats', network: 'arkade', chain: 'Mutinynet' },
+  ] });
+  expect(screen.queryByText(/Lightning/)).toBeNull();
+  expect(screen.getAllByText(/Mutinynet/)).toHaveLength(1);
+  expect(screen.getByLabelText('Move funds between your accounts')).toBeTruthy();
+});

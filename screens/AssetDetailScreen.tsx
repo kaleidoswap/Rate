@@ -25,7 +25,7 @@ import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { loadBtcBalance } from '../store/slices/walletSlice';
 import { feedback } from '../utils/feedback';
 import { formatAssetAmount } from '../utils/assetAmount';
-import { btcNetworkLabel } from '../utils/asset-list-model';
+import { btcNetworkLabel, type AssetNetwork } from '../utils/asset-list-model';
 import { getAssetFamily } from '../utils/account-routing';
 import { headlineBitcoin, type BtcNetwork } from '../utils/wallet-balance-summary';
 import { useRgbTransferWatch } from '../hooks/useRgbTransferWatch';
@@ -58,7 +58,7 @@ interface AssetParam {
   unitUsd?: number;
   btcUnitUsd?: number;
   btcNetwork?: BtcNetwork;
-  locations?: Array<{ label: string; amount: number; unit?: string }>;
+  locations?: Array<{ label: string; amount: number; unit?: string; network?: AssetNetwork; chain?: string }>;
 }
 
 interface Props {
@@ -181,14 +181,16 @@ export default function AssetDetailScreen({ navigation, route }: Props) {
     : `${NETWORK_LABEL[protocol]} asset`;
 
   // Empty accounts say nothing here, and a test chain they all share is named once, in the title.
-  const btcAccounts = Object.entries(btc?.networks ?? {}).filter(([key]) => !scope || scope === key);
-  const heldAccounts = btcAccounts.some(([, amount]) => Number(amount) > 0) ? btcAccounts.filter(([, amount]) => Number(amount) > 0) : btcAccounts;
-  const chains = heldAccounts.map(([key]) => btc?.networkChains?.[key as BtcNetwork]);
-  const sharedChain = isBTC && chains.length && chains.every(chain => chain && chain === chains[0]) ? chains[0] : undefined;
-  const btcLocations = heldAccounts.map(([key, amount], i) =>
-    ({ label: btcNetworkLabel(key as BtcNetwork, sharedChain ? undefined : chains[i]), amount: Number(amount), unit: 'sats' }));
-  const canMove = isBTC && heldAccounts.some(([, amount]) => Number(amount) > 0)
-    && btcAccounts.filter(([key]) => key === 'onchain' || key === 'arkade' || key === 'spark').length > 1;
+  // Until the balance is loaded, the row it was opened from says the same.
+  const opened = (asset.locations ?? []).flatMap(l => l.network ? [{ network: l.network, amount: l.amount, chain: l.chain }] : []);
+  const live = Object.entries(btc?.networks ?? {}).filter(([key]) => !scope || scope === key)
+    .map(([key, amount]) => ({ network: key as BtcNetwork, amount: Number(amount), chain: btc?.networkChains?.[key as BtcNetwork] }));
+  const btcAccounts = !isBTC ? [] : live.length ? live : opened;
+  const funded = btcAccounts.filter(a => a.amount > 0);
+  const shownAccounts = funded.length ? funded : btcAccounts;
+  const sharedChain = shownAccounts.every(a => a.chain === shownAccounts[0].chain) ? shownAccounts[0]?.chain : undefined;
+  const btcLocations = shownAccounts.map(a => ({ label: btcNetworkLabel(a.network, sharedChain ? undefined : a.chain), amount: a.amount, unit: 'sats' }));
+  const canMove = funded.length > 0 && btcAccounts.filter(a => a.network === 'onchain' || a.network === 'arkade' || a.network === 'spark').length > 1;
   const locations = isBTC
     ? btcLocations.length ? btcLocations : asset.locations ?? []
     : asset.locations && asset.locations.length > 1 ? asset.locations
