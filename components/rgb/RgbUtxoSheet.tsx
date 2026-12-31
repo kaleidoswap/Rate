@@ -1,20 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { Sheet } from '../Sheet';
 import { Callout } from '../Callout';
 import { Button } from '../Button';
 import { CopyButton } from '../CopyButton';
-import { SegmentedTabs } from '../SegmentedTabs';
 import { feedback } from '../../utils/feedback';
 import { formatAssetAmount } from '../../utils/assetAmount';
-import { listRgbUtxos, summarizeUtxos, type RgbUtxo } from '../../utils/rgb-receive';
-import {
-  RGB_UTXO_COUNTS, RGB_UTXO_SIZES, createUtxosEstimate, rgbWalletErrorMessage, rgbWalletSupport,
-  type RgbTransfer,
-} from '../../utils/rgb-wallet';
-import { DEFAULT_RGB_FEE_RATES, cancelRgbTransfer, createRgbUtxos, listRgbTransfers, rgbFeeRates, type RgbFeeRates } from '../../services/rgbWallet';
+import type { RgbUtxo } from '../../utils/rgb-receive';
+import { RgbCreateSlotsSheet } from './RgbCreateSlotsSheet';
+import { useRgbSlots } from './useRgbSlots';
 import { rgbAccountAdapter } from '../../services/protocols';
 
 export interface RgbAssetLabel {
@@ -23,11 +19,9 @@ export interface RgbAssetLabel {
   precision?: number;
 }
 
-type Speed = 'slow' | 'normal' | 'fast';
 type UtxoFilter = 'all' | 'asset' | 'free' | 'fee';
 type UtxoCategory = 'asset' | 'free' | 'fee';
 
-const SPEED_LABEL: Record<Speed, string> = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
 const sats = (n: number) => `${n.toLocaleString('en-US')} sats`;
 
 /**
@@ -47,84 +41,16 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
 }) {
   const t = useAppTheme();
   const adapter: any = given ?? rgbAccountAdapter();
-  const support = rgbWalletSupport(adapter);
-  const [state, setState] = useState<{ loading: boolean; error?: string; list?: RgbUtxo[] }>({ loading: false });
+  const { support, state, summary, load, unpaidInvoices, cancellingUnpaid, cancelUnpaidInvoices } = useRgbSlots(adapter, onCreated);
   const [filter, setFilter] = useState<UtxoFilter>('all');
   const [expandedOutpoint, setExpandedOutpoint] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showSlotSize, setShowSlotSize] = useState(false);
-  const [num, setNum] = useState<number>(3);
-  const [size, setSize] = useState<number>(3000);
-  const [speed, setSpeed] = useState<Speed>('normal');
-  const [fees, setFees] = useState<RgbFeeRates>(DEFAULT_RGB_FEE_RATES);
-  const [creating, setCreating] = useState(false);
-  const [unpaidInvoices, setUnpaidInvoices] = useState<RgbTransfer[]>([]);
-  const [cancellingUnpaid, setCancellingUnpaid] = useState(false);
-  const [result, setResult] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
-
-  const load = useCallback(async () => {
-    if (!support.listUtxos) return;
-    setState(s => ({ ...s, loading: true, error: undefined }));
-    try {
-      const [list, transfers] = await Promise.all([
-        listRgbUtxos(adapter),
-        support.listTransfers && support.cancelTransfer
-          ? listRgbTransfers(adapter, null).catch(() => [] as RgbTransfer[])
-          : Promise.resolve([] as RgbTransfer[]),
-      ]);
-      setState({ loading: false, list });
-      setUnpaidInvoices(
-        transfers.filter(tr => tr.status === 'waiting-counterparty' && tr.direction === 'incoming' && tr.batchTransferIdx != null),
-      );
-    } catch {
-      setState({ loading: false, error: 'Couldn’t load your slots. Pull to try again.' });
-    }
-  }, [adapter, support.listUtxos, support.listTransfers, support.cancelTransfer]);
-
-  const cancelUnpaidInvoices = () => {
-    if (!unpaidInvoices.length || cancellingUnpaid) return;
-    feedback.select();
-    const count = unpaidInvoices.length;
-    Alert.alert(
-      `Cancel ${count} unpaid invoice${count === 1 ? '' : 's'}?`,
-      'This cancels unpaid RGB receive requests and frees their reserved slots so you can reuse them right away.',
-      [
-        { text: 'Keep', style: 'cancel' },
-        {
-          text: 'Free slots',
-          style: 'destructive',
-          onPress: async () => {
-            setCancellingUnpaid(true);
-            try {
-              const seen = new Set<number>();
-              for (const tr of unpaidInvoices) {
-                if (tr.batchTransferIdx == null || seen.has(tr.batchTransferIdx)) continue;
-                seen.add(tr.batchTransferIdx);
-                await cancelRgbTransfer(adapter, tr.batchTransferIdx);
-              }
-              feedback.success();
-              onCreated?.();
-              await load();
-            } catch (e) {
-              Alert.alert('Could not free slots', rgbWalletErrorMessage(e, 'cancel'));
-            } finally {
-              setCancellingUnpaid(false);
-            }
-          },
-        },
-      ],
-    );
-  };
 
   useEffect(() => {
-    if (!visible) { setResult(null); setExpandedOutpoint(null); setShowCreateModal(false); return; }
+    if (!visible) { setExpandedOutpoint(null); setShowCreateModal(false); return; }
     void load();
-    if (support.createUtxos) void rgbFeeRates(adapter).then(setFees);
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const summary = useMemo(() => (state.list ? summarizeUtxos(state.list) : null), [state.list]);
-  const feeRate = fees[speed];
-  const estimate = createUtxosEstimate({ num, size, feeRate, bitcoinSats: summary?.bitcoinSats });
   const label = (assetId?: string) => assets.find(a => a.asset_id === assetId);
 
   const coloredSats = useMemo(() => (summary?.colored ?? []).reduce((acc, u) => acc + u.sats, 0), [summary]);
@@ -151,39 +77,6 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
     return items.filter(item => filter === 'all' || item.category === filter);
   }, [summary, filter]);
 
-  const create = () => {
-    feedback.select();
-    Alert.alert(
-      `Create ${num} slot${num === 1 ? '' : 's'}?`,
-      `${num} × ${sats(size)} plus about ${sats(estimate.feeSats)} in fees, from your plain bitcoin. The sats stay yours.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Create', onPress: async () => {
-            setCreating(true);
-            setResult(null);
-            try {
-              await createRgbUtxos(adapter, { num, size, feeRate });
-              feedback.success();
-              setResult({ tone: 'success', message: 'Created. They can be used once the transaction confirms, usually within an hour.' });
-              onCreated?.();
-              void load();
-            } catch (e) {
-              setResult({ tone: 'error', message: rgbWalletErrorMessage(e, 'utxos') });
-            } finally {
-              setCreating(false);
-            }
-          },
-        },
-      ],
-    );
-  };
-
-  const caption = (text: string) => (
-    <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 }}>{text}</Text>
-  );
-
-  const changeSats = Math.max(0, feeBtcSats - estimate.totalSats);
   const assetAccent = t.colors.accent[500];
 
   return (
@@ -321,7 +214,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                     size="sm"
                     loading={cancellingUnpaid}
                     disabled={cancellingUnpaid}
-                    onPress={cancelUnpaidInvoices}
+                    onPress={() => cancelUnpaidInvoices()}
                   />
                 </View>
               )}
@@ -498,7 +391,6 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
               fullWidth
               onPress={() => {
                 feedback.select();
-                setResult(null);
                 setShowCreateModal(true);
               }}
               icon={<Ionicons name="add-circle-outline" size={18} color={t.colors.text.inverse} />}
@@ -508,108 +400,8 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
 
       {/* Nested on purpose: iOS never presents a second modal that is a sibling of an open one. */}
       {support.createUtxos && (
-        <Sheet
-          visible={visible && showCreateModal}
-          onClose={() => setShowCreateModal(false)}
-          title="Prepare receive slots"
-          subtitle="Split plain bitcoin into colorable RGB slots"
-        >
-          <ScrollView contentContainerStyle={{ gap: t.spacing[3.5], paddingBottom: t.spacing[4] }} showsVerticalScrollIndicator={false}>
-            {/* Visual Split Preview */}
-            <View style={{
-              padding: t.spacing[3.5], borderRadius: t.borderRadius.lg,
-              backgroundColor: t.colors.background.primary,
-              borderWidth: 1, borderColor: t.colors.border.light,
-              gap: t.spacing[2.5],
-            }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>From spendable BTC</Text>
-                <Text style={{ color: t.colors.warning[500], fontSize: t.typography.fontSize.xs, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
-                  {sats(feeBtcSats)}
-                </Text>
-              </View>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing[1.5] }}>
-                {Array.from({ length: Math.min(num, 5) }).map((_, i) => (
-                  <View key={i} style={{
-                    paddingHorizontal: t.spacing[2.5], paddingVertical: 5, borderRadius: t.borderRadius.sm,
-                    backgroundColor: t.colors.primary[500] + '1F',
-                  }}>
-                    <Text style={{ color: t.colors.primary[500], fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
-                      {`Slot ${i + 1} · ${size >= 1000 ? `${size / 1000}k` : size}`}
-                    </Text>
-                  </View>
-                ))}
-                {num > 5 && (
-                  <View style={{
-                    paddingHorizontal: t.spacing[2.5], paddingVertical: 5, borderRadius: t.borderRadius.sm,
-                    backgroundColor: t.colors.surface.secondary,
-                  }}>
-                    <Text style={{ color: t.colors.text.secondary, fontSize: 11, fontWeight: '700' }}>
-                      {`+${num - 5} more`}
-                    </Text>
-                  </View>
-                )}
-              </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: t.spacing[2], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.colors.border.light }}>
-                <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>Change returned to you</Text>
-                <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.xs, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
-                  {sats(changeSats)}
-                </Text>
-              </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs }}>
-                  {`Estimated network fee${fees.live ? '' : ' (estimate)'}`}
-                </Text>
-                <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
-                  {`~${sats(estimate.feeSats)}`}
-                </Text>
-              </View>
-            </View>
-
-            <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, lineHeight: 18 }}>
-              Your bitcoin stays inside your wallet. Only the network fee is spent.
-            </Text>
-
-            {caption('Number of slots')}
-            <SegmentedTabs<string> scrollable={false} fill value={String(num)} onChange={(k) => setNum(Number(k))}
-              options={RGB_UTXO_COUNTS.map(n => ({ key: String(n), label: `${n}` }))} />
-
-            {caption('Network fee')}
-            <SegmentedTabs<Speed> scrollable={false} fill value={speed} onChange={setSpeed}
-              options={(['slow', 'normal', 'fast'] as Speed[]).map(s => ({
-                key: s,
-                label: `${SPEED_LABEL[s]} · ${sats(createUtxosEstimate({ num, size, feeRate: fees[s], bitcoinSats: summary?.bitcoinSats }).feeSats)}`,
-              }))} />
-
-            <Button
-              title={showSlotSize ? 'Hide slot size' : `Slot size: ${sats(size)}`}
-              variant="ghost"
-              size="sm"
-              onPress={() => setShowSlotSize(!showSlotSize)}
-            />
-            {showSlotSize && (
-              <SegmentedTabs<string> scrollable={false} fill value={String(size)} onChange={(k) => setSize(Number(k))}
-                options={RGB_UTXO_SIZES.map(n => ({ key: String(n), label: `${n.toLocaleString('en-US')} sats` }))} />
-            )}
-
-            {summary && !estimate.enough && (
-              <Callout
-                tone="warning"
-                message={`This needs about ${sats(estimate.totalSats)} of plain bitcoin; you have ${sats(summary.bitcoinSats)}. Pick fewer or smaller slots, or add bitcoin first.`}
-              />
-            )}
-            {result && <Callout tone={result.tone} message={result.message} />}
-
-            <Button
-              title={`Create ${num} slot${num === 1 ? '' : 's'}`}
-              onPress={create}
-              loading={creating}
-              disabled={creating || (!!summary && !estimate.enough)}
-              fullWidth
-              icon={<Ionicons name="add-circle-outline" size={16} color={t.colors.text.inverse} />}
-            />
-          </ScrollView>
-        </Sheet>
+        <RgbCreateSlotsSheet visible={visible && showCreateModal} onClose={() => setShowCreateModal(false)} adapter={adapter}
+          bitcoinSats={summary?.bitcoinSats} onCreated={() => { onCreated?.(); void load(); }} />
       )}
       </Sheet>
   );

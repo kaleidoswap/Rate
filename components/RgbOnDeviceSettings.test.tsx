@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { Alert } from 'react-native';
-import { RgbOnDeviceSettings, rgbStartError } from './RgbOnDeviceSettings';
+import { RgbOnDeviceSettings, rgbStartError, type RgbDeviceSections } from './RgbOnDeviceSettings';
 
 jest.mock('../localization/useAppLanguage', () => ({ useAppLanguage: () => ({ t: (text: string) => text }) }));
 
@@ -53,10 +53,11 @@ jest.mock('expo-file-system', () => ({
   Paths: { cache: { uri: 'file:///cache' } },
   File: class { exists = false; uri: string; constructor(dir: any, name: string) { this.uri = `${dir.uri}/${name}`; } delete() {} },
 }));
+let mockBackupListener: ((status: any) => void) | undefined;
 const mockRunBackup = jest.fn(async () => undefined);
 jest.mock('../services/protocols/rgbBackup', () => ({
   rgbBackupStatus: () => ({ state: 'idle' }),
-  onRgbBackupStatus: () => () => undefined,
+  onRgbBackupStatus: (listener: any) => { mockBackupListener = listener; return () => { mockBackupListener = undefined; }; },
   runRgbBackup: (...a: any[]) => (mockRunBackup as any)(...a),
   resetRgbBackupLineage: async () => { mockCalls.push('reset-lineage'); },
   exportRgbBackupFile: async (_seed: string, _network: string, account: any, path: string) => account.backup(path, 'derived-password'),
@@ -70,6 +71,17 @@ jest.mock('../services/ToastService', () => ({ __esModule: true, default: { getI
 const connectedL1 = (backupRequired = false) => ({ isConnected: () => true, account: { backupRequired: async () => backupRequired, backup: jest.fn(async () => undefined) } });
 const lastAlert = () => (Alert.alert as jest.Mock).mock.calls.at(-1);
 const press = (buttons: any[], text: string) => buttons.find((b) => b.text === text).onPress();
+
+let sections: RgbDeviceSections;
+/** Every control at once; the pages that lay them out are tested in RgbAccountSettings. */
+const settings = (props: { nodeActive?: boolean } = {}) => (
+  <RgbOnDeviceSettings walletId={7} {...props}>
+    {current => {
+      sections = current;
+      return <>{current.notice}{current.setup}{current.restore}{current.backup}{current.networks}{current.servers}{current.turnOff}</>;
+    }}
+  </RgbOnDeviceSettings>
+);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -85,7 +97,7 @@ beforeEach(() => {
 });
 
 test('Connect goes straight to the backup check, then saves mainnet and connects', async () => {
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
   expect(screen.getByText('Restore from cloud')).toBeTruthy();
   expect(screen.getByText('Restore from a backup file')).toBeTruthy();
@@ -96,14 +108,15 @@ test('Connect goes straight to the backup check, then saves mainnet and connects
   expect(mockCalls).toEqual(['save:mainnet', 'reconcile']);
   expect(mockReconcile).toHaveBeenCalledWith({ skipCloudRestore: true });
   // Connected: status, backups, export and disconnect.
-  expect(screen.getByText('Connected · Mainnet')).toBeTruthy();
-  expect(screen.queryByText('Mutinynet')).toBeNull();
+  expect(sections.connected).toBe(true);
+  expect(sections.enabledNetwork).toBe('mainnet');
+  expect(sections.backupSummary).toMatchObject({ value: 'Waiting', warning: true, failed: false });
   expect(screen.getByText('Changed since the last backup · backs up automatically')).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getByLabelText('Back up RGB data now')); });
   expect(mockRunBackup).toHaveBeenCalledWith(true);
   await act(async () => { fireEvent.press(screen.getByText('Export backup file')); });
   expect(mockAdapters.RGB_L1.account.backup).toHaveBeenCalledWith(expect.stringMatching(/kaleidoswap-rgb-.*\.rgbbackup$/), 'derived-password');
-  fireEvent.press(screen.getByText('Disconnect'));
+  fireEvent.press(screen.getByText('Turn off RGB on this phone'));
   const [offTitle, , offButtons] = lastAlert();
   expect(offTitle).toBe('Turn off RGB on this phone?');
   await act(async () => { await press(offButtons, 'Turn off'); });
@@ -115,18 +128,10 @@ test('the TestFlight settings guide to an explicit Mutinynet opt-in', async () =
   const features = require('../services/features') as typeof import('../services/features');
   const channel = jest.replaceProperty(features, 'CHANNEL', 'beta');
   try {
-    const screen = render(<RgbOnDeviceSettings walletId={7} />);
+    const screen = render(settings());
     await act(async () => {});
     expect(screen.getByText('Choose Signet for Utexo Mint or Mutinynet for faucet assets.')).toBeTruthy();
-    const mainnetId = 'rgb:A6Nr_ndv-Cx_t3_i-YfPXoL6-pT8ibp3-CR6LH5q-fQvTsp8';
-    const signetId = 'rgb:uVMNCuVU-U00Y_wv-6~7ZbW7-tEuUMcE-pB0wDzC-nt7Qsdc';
-    expect(screen.getByText(mainnetId)).toBeTruthy();
-    fireEvent.press(screen.getByText('Signet'));
-    expect(screen.getByText(signetId)).toBeTruthy();
-    expect(screen.queryByText(mainnetId)).toBeNull();
-    expect(mockSave).not.toHaveBeenCalled();
     fireEvent.press(screen.getByText('Mutinynet'));
-    expect(screen.queryByText(signetId)).toBeNull();
     fireEvent.press(screen.getByText('Connect'));
     await act(async () => {});
     expect(mockFindBackup).toHaveBeenCalledWith('seed words', 'mutinynet');
@@ -137,7 +142,7 @@ test('the TestFlight settings guide to an explicit Mutinynet opt-in', async () =
 });
 
 test('before it starts, the network is picked; Mutinynet is saved on connect', async () => {
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
   fireEvent.press(screen.getByText('Mutinynet'));
   await act(async () => {});
@@ -148,23 +153,34 @@ test('before it starts, the network is picked; Mutinynet is saved on connect', a
   expect(mockSave).toHaveBeenCalledWith('seed words', 'mutinynet');
 });
 
-test('the direct backup panel exposes cloud and file backup for a connected local wallet', async () => {
+test('a failed upload says why and when the last good one was', async () => {
   mockNetwork = 'mutinynet';
   mockAdapters.RGB_L1 = connectedL1(true);
-  const screen = render(<RgbOnDeviceSettings walletId={7} backupOnly />);
+  const screen = render(settings());
   await act(async () => {});
-  expect(screen.getByText('Connected · Mutinynet')).toBeTruthy();
-  expect(screen.queryByText('Disconnect')).toBeNull();
-  expect(screen.queryByLabelText('Share RGB diagnostics')).toBeNull();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Back up RGB data now')); });
+  act(() => mockBackupListener?.({ state: 'failed', error: 'offline', lastBackupAt: Date.now() }));
+  expect(sections.backupSummary).toMatchObject({ value: 'Failed', failed: true, warning: true, lastBackup: expect.stringMatching(/^Today, /) });
+  expect(screen.getByText(/Last backup failed · offline Last cloud backup · Today, /)).toBeTruthy();
+  await act(async () => { sections.backUpNow?.(); });
   expect(mockRunBackup).toHaveBeenCalledWith(true);
-  await act(async () => { fireEvent.press(screen.getByText('Export backup file')); });
-  expect(mockAdapters.RGB_L1.account.backup).toHaveBeenCalledTimes(1);
+});
+
+test('a wallet with nothing in the cloud is flagged, and an unread status is not', async () => {
+  mockNetwork = 'mainnet';
+  mockAdapters.RGB_L1 = connectedL1();
+  const empty = render(settings());
+  await act(async () => {});
+  expect(sections.backupSummary).toMatchObject({ value: 'None yet', warning: true, failed: false });
+  empty.unmount();
+  mockFindBackup.mockRejectedValue(new Error('offline'));
+  render(settings());
+  await act(async () => {});
+  expect(sections.backupSummary).toMatchObject({ value: 'Unavailable', warning: false });
 });
 
 test('a cloud backup found on Connect is restored only with consent, in one ask', async () => {
   mockFindBackup.mockResolvedValue({ createdAt: Date.UTC(2026, 0, 2) });
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
   fireEvent.press(screen.getByText('Connect'));
   await act(async () => {});
@@ -180,7 +196,7 @@ test('a cloud backup found on Connect is restored only with consent, in one ask'
 
 test('starting empty over a cloud backup is one confirmation, not two', async () => {
   mockFindBackup.mockResolvedValue({ createdAt: 1 });
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
   fireEvent.press(screen.getByText('Connect'));
   await act(async () => {});
@@ -192,7 +208,7 @@ test('starting empty over a cloud backup is one confirmation, not two', async ()
 });
 
 test('Restore from cloud with no backup says so and changes nothing', async () => {
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
   await act(async () => { fireEvent.press(screen.getByText('Restore from cloud')); });
   expect(screen.getByText(/There’s no RGB backup of this wallet/)).toBeTruthy();
@@ -201,7 +217,7 @@ test('Restore from cloud with no backup says so and changes nothing', async () =
 
 test('a backup check that fails never starts an empty wallet', async () => {
   mockFindBackup.mockRejectedValue(new Error('Backup server error (503).'));
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
   fireEvent.press(screen.getByText('Connect'));
   await act(async () => {});
@@ -212,7 +228,7 @@ test('a backup check that fails never starts an empty wallet', async () => {
 
 test('a start that fails, or reports nothing, shows the error and leaves it off', async () => {
   mockReconcile.mockResolvedValueOnce({ success: false, error: 'Indexer unreachable' });
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
   fireEvent.press(screen.getByText('Connect'));
   await act(async () => {});
@@ -227,7 +243,7 @@ test('a start that fails, or reports nothing, shows the error and leaves it off'
 });
 
 test('RGB data can be restored from an exported file before it starts', async () => {
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
   await act(async () => { fireEvent.press(screen.getByText('Restore from a backup file')); });
   const [title, , buttons] = lastAlert();
@@ -241,7 +257,7 @@ test('RGB data can be restored from an exported file before it starts', async ()
 test('a network already on this phone connects without questions; restore is not offered for it', async () => {
   mockPinned = 'mutinynet';
   mockReadyNets = ['mutinynet'];
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
   expect(screen.getByText('Mainnet')).toBeTruthy(); // the other network can still be picked
   expect(screen.queryByText('Restore from cloud')).toBeNull();
@@ -256,9 +272,8 @@ test('connected: switching asks first, explains the separate wallets, then switc
   mockNetwork = 'mainnet';
   mockPinned = 'mainnet';
   mockAdapters.RGB_L1 = connectedL1();
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
-  fireEvent.press(screen.getByLabelText('Choose RGB network'));
   fireEvent.press(screen.getByLabelText('Use Mutinynet'));
   const [title, message, buttons] = lastAlert();
   expect(title).toBe('Switch to Mutinynet?');
@@ -272,9 +287,8 @@ test('a failed switch shows why', async () => {
   mockNetwork = 'mainnet';
   mockAdapters.RGB_L1 = connectedL1();
   mockSwitch.mockResolvedValueOnce({ success: false, error: 'Couldn’t restore your RGB backup (offline).' });
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
-  fireEvent.press(screen.getByLabelText('Choose RGB network'));
   fireEvent.press(screen.getByLabelText('Use Mutinynet'));
   await act(async () => { await press(lastAlert()[2], 'Switch'); });
   expect(screen.getByText(/Couldn’t restore your RGB backup/)).toBeTruthy();
@@ -284,16 +298,16 @@ test('an app build that can’t switch keeps the first network and says to updat
   mockCanSwitch = false;
   mockNetwork = 'mainnet';
   mockAdapters.RGB_L1 = connectedL1();
-  const connected = render(<RgbOnDeviceSettings walletId={7} />);
+  const connected = render(settings());
   await act(async () => {});
   expect(connected.getByText('Update the app to switch networks.')).toBeTruthy();
-  expect(connected.queryByLabelText('Choose RGB network')).toBeNull();
+  expect(connected.queryByLabelText('Use Mutinynet')).toBeNull();
   connected.unmount();
   delete mockAdapters.RGB_L1;
   mockNetwork = null;
   mockPinned = 'mutinynet';
   mockLocked = 'mutinynet';
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
   expect(screen.getByText(/Mutinynet · Update the app to switch networks/)).toBeTruthy();
   expect(screen.queryByText('Mainnet')).toBeNull();
@@ -310,26 +324,28 @@ test('the indexer and proxy can be changed per wallet; saving reconnects', async
   mockNetwork = 'mutinynet';
   mockPinned = 'mutinynet';
   mockAdapters.RGB_L1 = connectedL1();
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
-  fireEvent.press(screen.getByText('Indexer and RGB proxy'));
+  expect(screen.queryByLabelText('RGB indexer URL')).toBeNull();
+  fireEvent.press(screen.getByLabelText('Indexer: Default'));
   expect(screen.getByLabelText('RGB indexer URL').props.value).toBe('https://default-indexer');
   fireEvent.changeText(screen.getByLabelText('RGB indexer URL'), 'https://my-esplora.example');
   await act(async () => { fireEvent.press(screen.getByText('Save and reconnect')); });
   expect(mockSaveEndpoints).toHaveBeenCalledWith('seed words', 'mutinynet', { indexerUrl: 'https://my-esplora.example', transportEndpoint: 'rpcs://default-proxy' });
   expect(mockReconcile).toHaveBeenCalled();
+  expect(screen.getByLabelText('Indexer: Custom')).toBeTruthy();
+  expect(screen.getByLabelText('RGB proxy: Default')).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getByText('Use defaults')); });
   expect(mockSaveEndpoints).toHaveBeenLastCalledWith('seed words', 'mutinynet', null);
 });
 
 test('while an RGB node is connected this wallet steps aside', async () => {
-  const onOpenNode = jest.fn();
-  const screen = render(<RgbOnDeviceSettings walletId={7} nodeActive onOpenNode={onOpenNode} />);
+  mockNetwork = 'mainnet';
+  mockAdapters.RGB_L1 = connectedL1();
+  const screen = render(settings({ nodeActive: true }));
   await act(async () => {});
-  expect(screen.getByText(/Your RGB Lightning Node is the RGB account/)).toBeTruthy();
-  expect(screen.queryByText('Connect')).toBeNull();
-  fireEvent.press(screen.getByText('Manage RGB node'));
-  expect(onOpenNode).toHaveBeenCalled();
+  expect(screen.toJSON()).toBeNull();
+  expect(sections.connected).toBe(false);
 });
 
 test('start errors read as plain words', () => {
@@ -342,9 +358,8 @@ test('start errors read as plain words', () => {
 test('connected wallet can select public Signet from all four networks', async () => {
   mockNetwork = 'mainnet';
   mockAdapters.RGB_L1 = connectedL1();
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
-  fireEvent.press(screen.getByLabelText('Choose RGB network'));
   for (const name of ['Mainnet', 'Mutinynet', 'Signet', 'Testnet']) expect(screen.getByLabelText(`Use ${name}`)).toBeTruthy();
   fireEvent.press(screen.getByLabelText('Use Signet'));
   expect(lastAlert()[0]).toBe('Switch to Signet?');
@@ -358,11 +373,11 @@ test('a failed connection shows its rgb-lib error, and the diagnostics can be sh
   const { Share } = require('react-native');
   const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' } as any);
   mockNetwork = 'mainnet';
-  const screen = render(<RgbOnDeviceSettings walletId={7} />);
+  const screen = render(settings());
   await act(async () => {});
   await act(async () => { recordRgbConnectionError('mainnet', Object.assign(new Error('Internal: unreleased lock file'), { code: 'ERR_RGB_INTERNAL' })); });
   expect(screen.getByText(/Last connection \(Mainnet\) failed\./)).toBeTruthy();
-  fireEvent.press(screen.getByLabelText('Share RGB diagnostics'));
+  sections.shareLogs?.();
   expect(share).toHaveBeenCalledWith(expect.objectContaining({ title: 'RGB diagnostics', message: expect.stringContaining('ERR_RGB_INTERNAL') }));
   resetRgbDiagnostics();
   (console.warn as jest.Mock).mockRestore?.();

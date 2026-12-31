@@ -1,15 +1,13 @@
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { useAppTheme } from '../../theme/ThemeProvider';
+import { Alert } from 'react-native';
 import { useAppLanguage } from '../../localization/useAppLanguage';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { refreshRgbAssets } from '../../store/slices/assetsSlice';
 import { rgbAccountAdapter } from '../../services/protocols';
 import { rgbWalletErrorMessage, rgbWalletSupport } from '../../utils/rgb-wallet';
 import { deleteFailedRgbTransfers } from '../../services/rgbWallet';
-import { feedback } from '../../utils/feedback';
 import { RgbUtxoSheet } from './RgbUtxoSheet';
+import { RgbSettingsRow } from './RgbSettingsList';
 import { DrainSheet } from './DrainSheet';
 import { loadBtcBalance } from '../../store/slices/walletSlice';
 
@@ -33,13 +31,11 @@ export function useRgbWalletSheets() {
   return { sheets, openUtxos: () => setOpen('utxos'), openDrain: () => setOpen('drain') };
 }
 
-/** Settings › RGB: UTXO & slot management and maintenance tools, for the RGB account in use. */
+/** Settings › RGB › Advanced: the maintenance rows the RGB account in use supports. */
 export function RgbWalletTools() {
-  const t = useAppTheme();
   const { t: translate } = useAppLanguage();
   const support = rgbWalletSupport(rgbAccountAdapter());
-  const { sheets, openUtxos, openDrain } = useRgbWalletSheets();
-  if (!support.kind) return null;
+  const { sheets, openDrain } = useRgbWalletSheets();
   const clearFailed = () => Alert.alert(
     'Remove failed transfers?',
     'Transfers that failed or expired moved nothing. Removing them only tidies your history.',
@@ -57,35 +53,10 @@ export function RgbWalletTools() {
       },
     ],
   );
-  const rows = [
-    ...(support.listUtxos || support.createUtxos ? [{ key: 'utxos', icon: 'cube-outline' as const, label: 'Manage UTXOs & Slots', detail: 'Assets, free receive slots and bitcoin for fees', onPress: openUtxos }] : []),
-    ...(support.deleteTransfer ? [{ key: 'clear', icon: 'trash-outline' as const, label: 'Remove failed transfers', detail: 'Tidy the history: failed and expired transfers moved nothing', onPress: clearFailed }] : []),
-    ...(support.drain ? [{ key: 'drain', icon: 'exit-outline' as const, label: 'Send all bitcoin', detail: 'Empty the plain bitcoin to one address; assets stay', onPress: openDrain }] : []),
-  ];
-  if (!rows.length) return null;
-
   return (
     <>
-      <View style={{ borderBottomColor: t.colors.border.light, borderBottomWidth: StyleSheet.hairlineWidth }}>
-        {rows.map((row, index) => (
-          <TouchableOpacity key={row.key} accessibilityRole="button" accessibilityLabel={translate(row.label)}
-            accessibilityHint={translate(row.detail)} activeOpacity={0.7} onPress={() => { feedback.select(); row.onPress(); }}
-            style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: t.spacing[2.5],
-              paddingHorizontal: t.spacing[3], paddingVertical: t.spacing[2], borderTopColor: t.colors.border.light,
-              borderTopWidth: index ? StyleSheet.hairlineWidth : 0 }}>
-            <Ionicons name={row.icon} size={18} color={row.key === 'utxos' ? t.colors.primary[500] : t.colors.text.secondary} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ fontSize: t.typography.fontSize.sm, fontWeight: '600', color: t.colors.text.primary }}>
-                {translate(row.label)}
-              </Text>
-              <Text style={{ fontSize: t.typography.fontSize.xs, color: t.colors.text.secondary, marginTop: 1 }} numberOfLines={1}>
-                {translate(row.detail)}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={t.colors.text.tertiary} />
-          </TouchableOpacity>
-        ))}
-      </View>
+      {support.deleteTransfer && <RgbSettingsRow label={translate('Remove failed transfers')} detail={translate('Only tidies your history')} onPress={clearFailed} />}
+      {support.drain && <RgbSettingsRow label={translate('Send all bitcoin')} detail={translate('Assets stay, but later transfers need new bitcoin for fees')} onPress={openDrain} />}
       {sheets}
     </>
   );

@@ -26,6 +26,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   has labeled copy and share actions.
 
 ### Changed
+- **RGB settings are organized by question.** The overview shows assets, free
+  receive slots, the last backup and the network, and each row opens one page.
+  A backup that failed is shown at the top with its action. Servers,
+  maintenance and turning RGB off are under Advanced.
 - **Activity names Lightning swaps through Arkade.** A payment through a
   swap reads "Lightning payment" and a receipt "Received over Lightning",
   instead of plain "Payment" and "Received". A refunded payment is one row,
