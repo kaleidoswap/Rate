@@ -25,7 +25,7 @@ export function MakerSwapList({ swaps, lightningSatsOf }: { swaps: MakerV2SwapRe
         const { label, detail, tone } = makerSwapProgress(swap);
         const color = tone === 'done' ? t.colors.success[500] : tone === 'attention' ? t.colors.warning[500] : t.colors.primary[500];
         const txid = swap.kind === 'reverse' ? swap.claimTxid : swap.refundTxid ?? swap.txid;
-        const toPay = makerSwapToPay(swap);
+        const toPay = makerSwapToPay(swap, Date.now());
         return (
           <View key={swap.id} style={{ gap: t.spacing[1], padding: t.spacing[4], borderRadius: t.borderRadius['2xl'], backgroundColor: t.colors.surface.primary }}>
             <Text accessibilityLiveRegion="polite" style={{ color, fontSize: t.typography.fontSize.base }}>{label}</Text>

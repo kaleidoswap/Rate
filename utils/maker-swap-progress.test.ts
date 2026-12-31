@@ -27,11 +27,12 @@ test('a failed swap says when the bitcoin comes back, only if it was sent', () =
 });
 
 test('offers the invoice or address again only while the user still has to pay it elsewhere', () => {
-  expect(makerSwapToPay(out({ external: true, invoice: 'lntbs1' }))).toBe('lntbs1');
-  expect(makerSwapToPay(into({ external: true, address: 'tb1' }))).toBe('tb1');
-  expect(makerSwapToPay(out({ invoice: 'lntbs1' }))).toBeNull();
-  expect(makerSwapToPay(out({ external: true, invoice: 'lntbs1', status: 'transaction.mempool' }))).toBeNull();
-  expect(makerSwapToPay(into({ external: true, address: 'tb1', txid: 'x' }))).toBeNull();
+  expect(makerSwapToPay(out({ external: true, invoice: 'lntbs1' }), NOW)).toBe('lntbs1');
+  expect(makerSwapToPay(into({ external: true, address: 'tb1' }), NOW)).toBe('tb1');
+  expect(makerSwapToPay(out({ invoice: 'lntbs1' }), NOW)).toBeNull();
+  expect(makerSwapToPay(out({ external: true, invoice: 'lntbs1', status: 'transaction.mempool' }), NOW)).toBeNull();
+  expect(makerSwapToPay(into({ external: true, address: 'tb1', txid: 'x' }), NOW)).toBeNull();
+  expect(makerSwapToPay(out({ external: true, invoice: 'lntbs1' }), NOW + 30 * 60 * 1000)).toBeNull();
 });
 
 test('shows paid swaps of this network: recent ones, and older ones still open', () => {

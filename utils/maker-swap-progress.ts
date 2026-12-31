@@ -25,10 +25,12 @@ export function makerSwapProgress(swap: MakerV2SwapRecord): MakerSwapProgress {
   return { label: 'Waiting for the payment', tone: 'active' };
 }
 
-/** What the user still has to pay from another wallet, or null. */
-export function makerSwapToPay(swap: MakerV2SwapRecord): string | null {
+/** How long the maker waits for a payment: its invoices expire after 30 minutes. */
+const PAY_WINDOW_MS = 29 * 60 * 1000;
+/** What the user still has to pay from another wallet, or null once it is paid or too old to pay. */
+export function makerSwapToPay(swap: MakerV2SwapRecord, now: number): string | null {
   const waiting = swap.kind === 'submarine' ? ['invoice.set', 'swap.created'] : ['swap.created'];
-  if (!swap.external || swap.txid || !waiting.includes(swap.status)) return null;
+  if (!swap.external || swap.txid || now - swap.createdAt > PAY_WINDOW_MS || !waiting.includes(swap.status)) return null;
   return swap.kind === 'submarine' ? swap.address : swap.invoice;
 }
 
