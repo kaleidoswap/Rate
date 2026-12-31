@@ -126,8 +126,10 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
                     <Text style={styles.rowTitle} numberOfLines={1}>{item.contactName ? `${label} · ${item.contactName}` : label}</Text>
                     <View style={styles.rowMeta}>
                         {item.timestamp != null && <Text style={styles.rowSubtitle}>{activityShortTime(item.timestamp)}</Text>}
-                        <View style={[styles.statusDot, { backgroundColor: st.color }]} />
-                        <Text style={[styles.statusText, { color: st.color }]}>{progressLabel}</Text>
+                        {item.status !== 'confirmed' && <>
+                            <View style={[styles.statusDot, { backgroundColor: st.color }]} />
+                            <Text style={[styles.statusText, styles.shrink, { color: st.color }]} numberOfLines={1}>{progressLabel}</Text>
+                        </>}
                     </View>
                 </View>
 
@@ -262,6 +264,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
         height: 5,
         borderRadius: 3,
     },
+    shrink: { flexShrink: 1 },
     statusText: {
         fontSize: theme.typography.fontSize.xs,
         fontWeight: '600',
