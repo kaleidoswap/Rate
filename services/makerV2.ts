@@ -455,8 +455,7 @@ const MAX_FINISHED_SWAPS = 50;
 export const isMakerSwapOpen = (swap: MakerV2SwapRecord): boolean => {
   if (swap.settledAt || (!swap.startedAt && !swap.txid)) return false;
   if (swap.kind === 'submarine' || swap.claimTxid) return true; // until the chain says it is over
-  const phase = classifyMakerV2Status(swap.kind, swap.status);
-  return phase !== 'failed' && phase !== 'settled';
+  return classifyMakerV2Status(swap.kind, swap.status) !== 'failed'; // "settled" is only the maker's word
 };
 
 export function saveMakerV2Swap(record: MakerV2SwapRecord): Promise<void> {

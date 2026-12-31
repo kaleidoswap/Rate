@@ -28,8 +28,6 @@ export interface ActivitySwap {
   lightning?: LightningLeg;
   /** Shown only once an account lists a part of it: the record alone does not prove a payment, or whose it was. */
   needsMatch?: boolean;
-  /** The maker says it paid this wallet: shown only once the account lists that money as received. */
-  needsReceipt?: boolean;
 }
 
 const MINUTE = 60_000;
@@ -82,12 +80,7 @@ function paidByInvoiceRow(swap: MakerSwap): ActivityItem | null {
 }
 
 function bitcoinRow(swap: MakerV2SwapRecord, invoice: { sats: number | null; hash?: string }): ActivityItem | null {
-  let progress = makerSwapProgress(swap);
-  // The maker's word does not complete a swap: the claim has to be confirmed on chain.
-  if (swap.kind === 'reverse' && progress.tone === 'done' && !swap.settledAt) {
-    progress = swap.claimTxid ? { label: 'Arriving, waiting for the network', tone: 'active' }
-      : { label: 'Needs checking', detail: 'The maker reports this swap as finished, but your bitcoin has not arrived.', tone: 'attention' };
-  }
+  const progress = makerSwapProgress(swap);
   const paidAt = swap.startedAt ?? swap.createdAt;
   const refunded = swap.kind === 'submarine' && !!swap.refundTxid;
   const failed = progress.label === 'Not completed';
@@ -102,7 +95,7 @@ function bitcoinRow(swap: MakerV2SwapRecord, invoice: { sats: number | null; has
     });
   }
   return row(swap.id, paidAt, status, swap.refundTxid ?? swap.txid, swap.network, {
-    ...base, needsReceipt: status === 'confirmed', pay: onchain('BTC', swap.expectedAmount), receive: lightning(invoice.sats), txids: present(swap.refundTxid),
+    ...base, pay: onchain('BTC', swap.expectedAmount), receive: lightning(invoice.sats), txids: present(swap.refundTxid),
     lock: swap.txid ? { txid: swap.txid, sats: swap.expectedAmount } : undefined,
     lightning: invoice.hash && !refunded ? { type: 'receive', hash: invoice.hash } : undefined,
   });
@@ -147,7 +140,6 @@ export function foldMakerSwaps(items: ActivityItem[], swaps: ActivityItem[]): Ac
   for (const item of swaps) {
     const swap = item.swap!;
     const leg = swap.lightning && lightningMatch(rest, swap.lightning);
-    if (swap.needsReceipt && leg?.status !== 'confirmed') continue;
     const isLock = (i: ActivityItem) => i.txid === swap.lock?.txid && i.type === 'send' && i.layer === 'L1' && i.rawSats === swap.lock.sats;
     const others = rest.filter(i => i !== leg && !swap.txids.includes(i.txid) && !isLock(i));
     if (swap.needsMatch && others.length === rest.length) continue;

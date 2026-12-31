@@ -6,6 +6,7 @@ import {
   createMakerV2SubmarineSwap,
   fetchMakerV2SwapStatus,
   fetchReverseLockupTx,
+  isMakerSwapOpen,
   loadMakerV2Swaps,
   patchMakerV2Swap,
   saveMakerV2Swap,
@@ -216,5 +217,11 @@ describe('makerV2 service', () => {
     const answer = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ status: 'transaction.confirmed', transaction: { id: 'other' } }) });
     expect((await resumePendingMakerV2Swaps(answer as any))[0]).toMatchObject({ status: 'transaction.confirmed', txid: 'mine' });
     expect((await loadMakerV2Swaps())[0]).toMatchObject({ status: 'transaction.confirmed', txid: 'mine' });
+  });
+  it('a swap the maker calls finished stays open until this wallet has claimed it', () => {
+    const paid = { kind: 'reverse', status: 'invoice.settled', startedAt: 1 } as any;
+    expect(isMakerSwapOpen(paid)).toBe(true);
+    expect(isMakerSwapOpen({ ...paid, settledAt: 2 })).toBe(false);
+    expect(isMakerSwapOpen({ ...paid, status: 'swap.expired' })).toBe(false);
   });
 });

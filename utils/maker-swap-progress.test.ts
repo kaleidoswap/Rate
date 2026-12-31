@@ -10,14 +10,17 @@ test.each([
   [into(), 'Checking your payment'],
   [into({ status: 'transaction.mempool', txid: 'x' }), 'Sent, waiting for the network'],
   [into({ status: 'invoice.pending', txid: 'x' }), 'The maker is paying you'],
-  [into({ status: 'transaction.claimed', txid: 'x' }), 'Completed'],
+  [into({ status: 'transaction.claimed', txid: 'x' }), 'Confirming on the network'],
+  [into({ status: 'transaction.claimed', txid: 'x', settledAt: 1 }), 'Completed'],
   [into({ status: 'invoice.failedToPay', txid: 'x' }), 'Not completed'],
   [into({ status: 'invoice.failedToPay', txid: 'x', refundTxid: 'r' }), 'Refund on its way'],
   [into({ status: 'invoice.failedToPay', txid: 'x', refundTxid: 'r', settledAt: 1 }), 'Refunded'],
   [out(), 'Waiting for the payment'],
   [out({ status: 'transaction.mempool' }), 'Waiting for confirmations'],
   [out({ status: 'transaction.confirmed', claimTxid: 'c' }), 'Arriving, waiting for the network'],
-  [out({ status: 'invoice.settled' }), 'Completed'],
+  [out({ status: 'invoice.settled' }), 'Needs checking'],
+  [out({ status: 'invoice.settled', claimTxid: 'c' }), 'Arriving, waiting for the network'],
+  [out({ status: 'invoice.settled', claimTxid: 'c', settledAt: 1 }), 'Completed'],
   [out({ status: 'swap.expired' }), 'Not completed'],
 ])('%#: says where a swap is', (swap, label) => { expect(makerSwapProgress(swap).label).toBe(label); });
 
@@ -68,7 +71,16 @@ test('shows paid swaps of this network: recent ones, and older ones still open',
   const old = NOW - 3 * 24 * 60 * 60 * 1000;
   const swaps = [
     into({ id: 'recent' }), into({ id: 'unpaid', startedAt: undefined }), into({ id: 'elsewhere', network: 'mainnet' }),
-    into({ id: 'old-done', createdAt: old, txid: 'x', status: 'transaction.claimed' }), into({ id: 'old-refund', createdAt: old, txid: 'x', status: 'swap.expired' }),
+    into({ id: 'old-done', createdAt: old, txid: 'x', status: 'transaction.claimed', settledAt: 1 }), into({ id: 'old-refund', createdAt: old, txid: 'x', status: 'swap.expired' }),
+    into({ id: 'old-unproven', createdAt: old, txid: 'x', from: 'BTC', status: 'transaction.claimed' }), into({ id: 'old-other-asset', createdAt: old, txid: 'x', from: 'USDT-RGB', status: 'transaction.claimed' }),
   ];
-  expect(visibleMakerSwaps(swaps, 'mutinynet', NOW).map(s => s.id)).toEqual(['recent', 'old-refund']);
+  expect(visibleMakerSwaps(swaps, 'mutinynet', NOW).map(s => s.id)).toEqual(['recent', 'old-refund', 'old-unproven']);
+});
+
+test('a row is a completed swap only once this wallet has proof of it', () => {
+  const rows = (swap: any) => makerSwapRows({ lightning: [swap], onchain: [], network: 'mutinynet', now: NOW, lightningSatsOf: () => 25_000 });
+  const claimed = { status: 'transaction.claimed', txid: 'x', expectedAmount: 26_160 };
+  expect(rows(into(claimed))[0]).toMatchObject({ completed: false, tone: 'active' });
+  expect(rows(into({ ...claimed, settledAt: NOW }))[0]).toMatchObject({ completed: true, tone: 'done' });
+  expect(rows(into({ ...claimed, settledAt: NOW, refundTxid: 'r' }))[0]).toMatchObject({ completed: false, label: 'Refunded' });
 });

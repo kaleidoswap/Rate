@@ -93,7 +93,7 @@ describe('on-chain to on-chain', () => {
 
 describe('bitcoin between on-chain and Lightning', () => {
   const base = { makerUrl: '', from: 'BTC', to: 'BTC', invoice: 'lnbc', timeoutBlockHeight: 100, keyIndex: 0, createdAt: T, startedAt: T, network: 'mutinynet' as const };
-  const toLightning = { ...base, id: 's', kind: 'submarine', address: '', expectedAmount: 26_160, refundPublicKey: '', status: 'invoice.settled', txid: tx('1') } as MakerV2SwapRecord;
+  const toLightning = { ...base, id: 's', kind: 'submarine', address: '', expectedAmount: 26_160, refundPublicKey: '', status: 'invoice.settled', txid: tx('1'), settledAt: T + 9 } as MakerV2SwapRecord;
   const toChain = { ...base, id: 'r', kind: 'reverse', invoiceAmount: 26_000, lockupAddress: '', onchainAmount: 25_000, claimPublicKey: '', preimageHash: tx('f'), status: 'invoice.settled', claimTxid: tx('2'), settledAt: T + 9 } as MakerV2SwapRecord;
   const lock = item({ id: 'lock', txid: tx('1'), layer: 'L1', source: 'onchain', rawSats: 26_160 });
 
@@ -102,7 +102,7 @@ describe('bitcoin between on-chain and Lightning', () => {
     const receipt = item({ id: 'in', type: 'receive', rawSats: 24_950, kind: LIGHTNING_RECEIVE_KIND, lightningHash: tx('e') });
     expect(fold([lock, receipt], [], [toLightning], invoice)).toMatchObject([{ status: 'confirmed', swap: { pay: { text: '26,160 sats' }, receive: { network: 'Arkade', text: '24,950 sats' } } }]);
     for (const other of [{ ...receipt, lightningHash: undefined }, { ...receipt, lightningHash: tx('9') }]) {
-      expect(fold([lock, other], [], [toLightning], invoice)).toEqual([lock, other]);
+      expect(fold([lock, other], [], [toLightning], invoice)).toMatchObject([other, { status: 'confirmed', swap: { receive: { network: 'Lightning' } } }]);
     }
   });
 
@@ -139,9 +139,7 @@ describe('bitcoin between on-chain and Lightning', () => {
     const spark = item({ id: 'spark', layer: 'Spark', paymentHash: tx('f'), rawSats: 26_010 });
     expect(fold([spark], [], [{ ...toChain, settledAt: undefined } as MakerV2SwapRecord])).toMatchObject([{ status: 'pending', swap: { label: 'Arriving, waiting for the network' } }]);
     expect(fold([spark], [], [{ ...toChain, settledAt: undefined, claimTxid: undefined } as MakerV2SwapRecord])).toMatchObject([{ status: 'unknown', swap: { label: 'Needs checking' } }]);
-    expect(fold([lock], [], [toLightning], { sats: 25_000 })).toEqual([lock]);
-    const arriving = item({ id: 'in', type: 'receive', rawSats: 25_000, paymentHash: tx('e'), status: 'pending' });
-    expect(fold([lock, arriving], [], [toLightning], { sats: 25_000, hash: tx('e') })).toEqual([lock, arriving]);
+    expect(fold([lock], [], [{ ...toLightning, settledAt: undefined } as MakerV2SwapRecord], { sats: 25_000 })).toMatchObject([{ status: 'pending', swap: { label: 'Confirming on the network' } }]);
   });
 
   test('a failed payment keeps its own row', () => {

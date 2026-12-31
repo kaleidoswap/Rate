@@ -1,4 +1,5 @@
 import { classifyMakerV2Status, type MakerV2SwapRecord } from '../services/makerV2';
+import { canSettle } from '../services/makerV2Settlement';
 import { swapPhase } from '../services/makerSwaps/phase';
 import type { MakerSwap } from '../services/makerSwaps/store';
 import { formatSwapAmount } from './swap-amount';
@@ -23,12 +24,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const sats = (n: number) => n.toLocaleString('en-US');
 const fromBlock = (what: string, height: number) => `Your ${what} comes back by itself from block ${sats(height)}. Open the app then.`;
 
-/** Where a paid maker swap is, in plain words. */
+/**
+ * Where a paid maker swap is, in plain words. `settledAt` is this wallet's own reading of the chain,
+ * and only that completes a swap: its claim is confirmed, or the maker took the lock, which it can
+ * do only with the preimage it gets by paying this wallet's invoice.
+ */
 export function makerSwapProgress(swap: MakerV2SwapRecord): MakerSwapProgress {
   const phase = classifyMakerV2Status(swap.kind, swap.status);
   if (swap.kind === 'submarine') {
     if (swap.refundTxid) return swap.settledAt ? { label: 'Refunded', tone: 'done' } : { label: 'Refund on its way', tone: 'attention' };
-    if (phase === 'settled') return { label: 'Completed', tone: 'done' };
+    if (swap.settledAt) return { label: 'Completed', tone: 'done' };
+    if (phase === 'settled') return { label: 'Confirming on the network', detail: 'The maker says it paid you. Your wallet is checking.', tone: 'active' };
     if (phase === 'refundable') {
       if (!swap.txid) return { label: 'Not completed', detail: 'The maker received no payment for this swap.', tone: 'attention' };
       return { label: 'Not completed', detail: fromBlock('bitcoin', swap.timeoutBlockHeight), tone: 'attention' };
@@ -38,8 +44,9 @@ export function makerSwapProgress(swap: MakerV2SwapRecord): MakerSwapProgress {
     if (swap.txid) return { label: 'The maker is paying you', tone: 'active' };
     return { label: 'Checking your payment', detail: 'Do not start it again: it may have been sent.', tone: 'attention' };
   }
-  if (swap.settledAt || phase === 'settled') return { label: 'Completed', tone: 'done' };
+  if (swap.settledAt) return { label: 'Completed', tone: 'done' };
   if (swap.claimTxid) return { label: 'Arriving, waiting for the network', tone: 'active' };
+  if (phase === 'settled') return { label: 'Needs checking', detail: 'The maker says this swap is finished, but your bitcoin has not arrived.', tone: 'attention' };
   if (phase === 'failed') return { label: 'Not completed', detail: 'If you paid, your Lightning payment comes back by itself.', tone: 'attention' };
   if (phase === 'ready_to_claim') return { label: 'Waiting for confirmations', detail: 'Keep the app open: it collects your bitcoin when they arrive.', tone: 'active' };
   return { label: 'Waiting for the payment', tone: 'active' };
@@ -92,7 +99,10 @@ const onchainSide = (asset: MakerSwap['asset'], amount: number): SwapSide =>
 export function visibleMakerSwaps(swaps: MakerV2SwapRecord[], network: string, now: number): MakerV2SwapRecord[] {
   return swaps.filter(swap => {
     if (swap.network !== network || (!swap.startedAt && !swap.txid)) return false;
-    return now - swap.createdAt < DAY_MS || (makerSwapProgress(swap).tone !== 'done' && !!swap.txid && !swap.settledAt);
+    if (now - swap.createdAt < DAY_MS) return true;
+    // Records of earlier versions this wallet has no way to check.
+    if (!canSettle(swap) && classifyMakerV2Status(swap.kind, swap.status) === 'settled') return false;
+    return (makerSwapProgress(swap).tone !== 'done' && !!swap.txid && !swap.settledAt);
   });
 }
 
