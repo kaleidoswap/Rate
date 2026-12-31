@@ -18,8 +18,8 @@ const { execFileSync } = require('node:child_process');
 const RGB_LIB_VERSION = '0.3.0-beta.9-kaleidoswap.1';
 const RELEASE_URL = `https://github.com/kaleidoswap/rgb-lib/releases/download/mobile-v${RGB_LIB_VERSION}`;
 const XCFRAMEWORK_URL = `${RELEASE_URL}/rgb_libFFI.xcframework.zip`;
-// From the release's SHA256SUMS. Empty until it is published: the download is then refused.
-const XCFRAMEWORK_SHA256 = '';
+// From the release's SHA256SUMS.
+const XCFRAMEWORK_SHA256 = '3e770e685f455806a7aab15ea8942665163b719b4889e3a3242c23f196435716';
 // The release's RgbLib.swift.
 const BINDING_SHA256 = '5dff0043af11269e85bc298587fb76d0a56d5f237a83ceb4a269ee13ae080505';
 

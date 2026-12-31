@@ -14,8 +14,8 @@ const { execFileSync } = require('node:child_process');
 const { RGB_LIB_VERSION, RELEASE_URL, download, sha256File } = require('./download-rgb-lib-ios');
 
 const ZIP = 'rgb-lib-android-jni.zip';
-// From the release's SHA256SUMS. Empty until it is published: nothing is downloaded then.
-const JNI_SHA256 = '';
+// From the release's SHA256SUMS.
+const JNI_SHA256 = '6a5af97760860ca78f27550413e66b59dddb247fb0a03d823415ad01b070e715';
 // The release's rgb_lib.kt.
 const BINDING_SHA256 = '605d26cde04cf23379a333d178736bd75a397adf12778f4ff22df88bee1a49b0';
 
