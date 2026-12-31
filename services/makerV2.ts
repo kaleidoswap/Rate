@@ -133,8 +133,8 @@ export interface MakerV2ReverseQuote {
   /** The claim this wallet signed, kept before it is broadcast so it can be sent again. */
   claimTxid?: string;
   claimHex?: string;
-  /** When the claim was accepted by the network, and its preimage became public. */
-  claimBroadcastAt?: number;
+  /** When the claim was first handed to the network: from then on its preimage may be public. Null: never. */
+  claimBroadcastAt?: number | null;
   settleError?: string;
   /** When the claim was seen confirmed: nothing is left to do for this swap. */
   settledAt?: number;

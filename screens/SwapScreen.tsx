@@ -1,5 +1,5 @@
 // screens/SwapScreen.tsx
-import React, { useState, useEffect, useLayoutEffect, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { usePolicy } from '../hooks/usePolicy';
 import {
   TextInput,
@@ -113,9 +113,20 @@ function safeReceiveChain(account: 'SPARK' | 'RGB' | 'ARKADE'): string | undefin
   }
 }
 
-function detectInitialSwapNetwork(bitcoin?: { total: number; test: number }): SwapNetworkChoice {
-  // A wallet that only holds test bitcoin can only swap on the test network.
-  if (bitcoin && bitcoin.total === 0 && bitcoin.test > 0) return 'mutinynet';
+/** True when all the bitcoin this wallet holds is on the test network, where alone it can be swapped. */
+function holdsOnlyTestBitcoin(balances: Record<string, { confirmed?: number } | undefined> | undefined): boolean {
+  let test = 0;
+  for (const account of ['RGB', 'SPARK', 'ARKADE'] as const) {
+    const held = balances?.[account]?.confirmed ?? 0;
+    if (held <= 0) continue;
+    if (safeReceiveChain(account) !== 'mutinynet') return false;
+    test += held;
+  }
+  return test > 0;
+}
+
+function detectInitialSwapNetwork(balances?: Record<string, { confirmed?: number } | undefined>): SwapNetworkChoice {
+  if (holdsOnlyTestBitcoin(balances)) return 'mutinynet';
   const sparkChain = safeReceiveChain('SPARK');
   if (sparkChain === 'mainnet') return 'mainnet';
   const rgbChain = safeReceiveChain('RGB');
@@ -188,7 +199,14 @@ export default function SwapScreen({ navigation, route }: Props) {
   const [pollingInterval, setPollingInterval] = useState<ReturnType<typeof setInterval> | null>(null);
   const [tradingPairs, setTradingPairs] = useState<SwapPair[]>([]);
   const [venueFilter, setVenueFilter] = useState<SwapVenueFilter>('all');
-  const [swapNetwork, setSwapNetwork] = useState<SwapNetworkChoice>(() => detectInitialSwapNetwork(walletState?.btcBalance?.summary));
+  const heldBitcoin = (walletState?.btcBalance as any)?.byProtocol as Record<string, { confirmed?: number } | undefined> | undefined;
+  const [swapNetwork, showSwapNetwork] = useState<SwapNetworkChoice>(() => detectInitialSwapNetwork(heldBitcoin));
+  const networkChosen = useRef(false);
+  const setSwapNetwork = (network: SwapNetworkChoice) => { networkChosen.current = true; showSwapNetwork(network); };
+  // The balance can arrive after the screen opens.
+  useEffect(() => {
+    if (!networkChosen.current && holdsOnlyTestBitcoin(heldBitcoin)) showSwapNetwork('mutinynet');
+  }, [heldBitcoin]);
   const [showNetworkPicker, setShowNetworkPicker] = useState(false);
   const [makerCatalog, setMakerCatalog] = useState<MakerCatalog | null>(null);
   const [makerReviewOpen, setMakerReviewOpen] = useState(false);
