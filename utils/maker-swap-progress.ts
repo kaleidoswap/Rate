@@ -35,7 +35,8 @@ export function makerSwapProgress(swap: MakerV2SwapRecord): MakerSwapProgress {
     }
     if (phase === 'failed') return { label: 'Not completed', tone: 'attention' };
     if (swap.status === 'transaction.mempool') return { label: 'Sent, waiting for the network', tone: 'active' };
-    return swap.txid ? { label: 'The maker is paying you', tone: 'active' } : { label: 'Waiting for your payment', tone: 'active' };
+    if (swap.txid) return { label: 'The maker is paying you', tone: 'active' };
+    return { label: 'Checking your payment', detail: 'Do not start it again: it may have been sent.', tone: 'attention' };
   }
   if (swap.settledAt || phase === 'settled') return { label: 'Completed', tone: 'done' };
   if (swap.claimTxid) return { label: 'Arriving, waiting for the network', tone: 'active' };

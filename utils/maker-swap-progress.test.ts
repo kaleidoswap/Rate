@@ -7,7 +7,7 @@ const into = (over: object = {}) => ({ id: 'a', kind: 'submarine', status: 'invo
 const out = (over: object = {}) => into({ kind: 'reverse', status: 'swap.created', ...over });
 
 test.each([
-  [into(), 'Waiting for your payment'],
+  [into(), 'Checking your payment'],
   [into({ status: 'transaction.mempool', txid: 'x' }), 'Sent, waiting for the network'],
   [into({ status: 'invoice.pending', txid: 'x' }), 'The maker is paying you'],
   [into({ status: 'transaction.claimed', txid: 'x' }), 'Completed'],

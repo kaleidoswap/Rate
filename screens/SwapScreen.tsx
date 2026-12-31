@@ -2158,7 +2158,7 @@ export default function SwapScreen({ navigation, route }: Props) {
                 feedback.swap();
                 const arriving = formatSwapAmount(pair.out.asset, swapReceives(pair.out));
                 setMakerPair(null);
-                setTrackedSwap(pair.into.id);
+                if (payment.state === 'sent') setTrackedSwap(pair.into.id);
                 setMakerDone(payment.state === 'unconfirmed'
                   ? { title: 'Payment not confirmed', subtitle: 'It may have been sent. Follow this swap in Your swaps before starting another.', waiting: true }
                   : { title: 'Swap started', subtitle: `${arriving} arrive after a few confirmations. Keep the app open: it collects them for you.` });
@@ -2171,7 +2171,7 @@ export default function SwapScreen({ navigation, route }: Props) {
                 const payment = await payMakerSwap(swap.id, swapNetwork).finally(() => makerSwaps.reload().catch(() => undefined));
                 feedback.swap();
                 setMakerPrepared(null);
-                setTrackedSwap(swap.id);
+                if (payment.state === 'sent') setTrackedSwap(swap.id);
                 setMakerDone(payment.state === 'unconfirmed'
                   ? { title: 'Payment not confirmed', subtitle: 'It may have been sent. Follow this swap in Your swaps before starting another.', waiting: true }
                   : { title: 'Swap started', subtitle: intoLightning

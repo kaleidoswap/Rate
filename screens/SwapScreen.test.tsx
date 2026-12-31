@@ -132,6 +132,28 @@ describe('the KaleidoSwap maker\'s routes', () => {
     } finally { arkade.mockRestore(); mockOnchainWallet = null; }
   });
 
+  test('a payment without a clear answer says not to start the swap again', async () => {
+    const submarine = { ...route, id: 'submarine:BTC:BTC', kind: 'submarine', from: 'Bitcoin · on-chain', to: 'Bitcoin · Lightning', action: 'submarine-v2' };
+    mockLoadMakerCatalog.mockResolvedValue({ url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0, routes: [submarine] });
+    const run = require('../services/makerSwapRun');
+    const swap = { id: 'unclear', kind: 'submarine', from: 'BTC', to: 'BTC', address: 'bc1p', invoice: 'lnbc1', expectedAmount: 22_360, timeoutBlockHeight: 1_300, status: 'invoice.set', network: 'mainnet', createdAt: Date.now(), startedAt: Date.now() };
+    await jest.requireActual('../services/makerV2').saveMakerV2Swap(swap);
+    const spies = [jest.spyOn(run, 'makerRouteBlocked').mockReturnValue(null), jest.spyOn(run, 'prepareMakerSwap').mockResolvedValue(swap), jest.spyOn(run, 'payMakerSwap').mockResolvedValue({ state: 'unconfirmed' })];
+    try {
+      const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
+      await waitFor(() => expect(view.getByLabelText('Amount to receive in sats')).toBeTruthy(), { timeout: 3000 });
+      fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '20000');
+      fireEvent.press(view.getByText('Review swap'));
+      await act(async () => { fireEvent.press(view.getByText(/^Swap 20,000/)); });
+      expect(view.getByText('Payment not confirmed')).toBeTruthy();
+      expect(view.getByText(/It may have been sent/)).toBeTruthy();
+      // Opened from the list, it still says so.
+      fireEvent.press(view.getByText('Done'));
+      fireEvent.press(view.getByText('Checking your payment'));
+      expect(view.getByText('Do not start it again: it may have been sent.')).toBeTruthy();
+    } finally { spies.forEach(spy => spy.mockRestore()); }
+  });
+
   test('bitcoin and USDT are swapped inside the on-chain wallet, with worse terms confirmed first', async () => {
     const leg = { ...route, action: undefined, from: 'Bitcoin · on-chain', lockupFee: 1_000, minerFee: 1_000 };
     mockLoadMakerCatalog.mockResolvedValue({ url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0, routes: [
