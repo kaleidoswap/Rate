@@ -1,21 +1,37 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
 import { useAppTheme } from '../theme/ThemeProvider';
+import { isAppUnlocked, onAppLock, subscribeAppLockState } from '../services/appLockState';
 import { setAppAlertHost, type AppAlertButton, type AppAlertRequest } from '../utils/appAlert';
 
 /**
  * Draws the app's alerts, one at a time. iOS cannot present a second modal over an
  * open sheet, so there it is an overlay above every window; Android stacks modals.
+ * Being above every window, it must never sit over the app lock: locking cancels what
+ * is open, and an alert raised while locked waits for the unlock.
  */
 export function AppAlertHost() {
   const t = useAppTheme();
   const [queue, setQueue] = useState<AppAlertRequest[]>([]);
-  const current = queue[0];
+  const unlocked = useSyncExternalStore(subscribeAppLockState, isAppUnlocked);
+  const current = unlocked ? queue[0] : undefined;
+  const pending = useRef(queue);
+  pending.current = queue;
 
   useEffect(() => setAppAlertHost(request => setQueue(q => [...q, request])), []);
 
+  useEffect(() => onAppLock(() => {
+    const open = pending.current;
+    setQueue([]);
+    for (const request of open) {
+      const cancel = request.buttons?.find(b => b.style === 'cancel');
+      if (cancel) cancel.onPress?.(); else request.options?.onDismiss?.();
+    }
+  }), []);
+
   const close = (button?: AppAlertButton) => {
+    if (!isAppUnlocked()) return;
     setQueue(q => q.slice(1));
     if (button) button.onPress?.(); else current?.options?.onDismiss?.();
   };
