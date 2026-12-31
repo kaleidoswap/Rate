@@ -105,7 +105,8 @@ class PriceService {
     }
 
     try {
-      const vs = encodeURIComponent(wanted.join(','));
+      // Always with USD: a cached dollar price older than the others would skew the exchange rate.
+      const vs = encodeURIComponent([...new Set(['usd', ...wanted])].join(','));
       const response = await fetch(
         `https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=${vs}`
       );

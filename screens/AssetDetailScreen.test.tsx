@@ -11,6 +11,8 @@ jest.mock('../store/hooks', () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: (f: any) => f({ assets: { rgbAssets: mockAssets }, wallet: { btcBalance: mockBtc }, settings: { disclosureLevel: mockLevel } }),
 }));
+let mockRate = 1;
+jest.mock('../hooks/useUsdValueFormat', () => ({ useUsdValueFormat: () => (usd: number) => require('../utils/portfolio').formatFiat(usd * mockRate, mockRate === 1 ? 'USD' : 'EUR') }));
 jest.mock('../hooks/useRgbTransferWatch', () => ({ useRgbTransferWatch: (args: any) => { mockWatch(args); return []; } }));
 jest.mock('../components/rgb/RgbWalletTools', () => ({ useRgbWalletSheets: () => ({ sheets: null, openUtxos: mockOpenUtxos, openIssue: jest.fn() }) }));
 jest.mock('../store/slices/assetsSlice', () => ({ refreshRgbAssets: () => ({ type: 'refreshRgbAssets' }) }));
@@ -37,7 +39,7 @@ const usdt = {
 const open = (asset: any, navigation: any = { navigate: jest.fn(), goBack: jest.fn() }) =>
   ({ navigation, screen: render(<AssetDetailScreen navigation={navigation} route={{ params: { asset } }} />) });
 
-beforeEach(() => { mockAssets = []; mockBtc = undefined; mockLevel = 'lite'; mockWatch.mockClear(); mockMetadata = null; mockRights = 0; mockCaps = {}; });
+beforeEach(() => { mockAssets = []; mockBtc = undefined; mockLevel = 'lite'; mockWatch.mockClear(); mockMetadata = null; mockRights = 0; mockCaps = {}; mockRate = 1; });
 
 test('shows the balance in the asset unit, its breakdown and details', () => {
   const { screen } = open(usdt);
@@ -68,6 +70,12 @@ test.each([
 ])('recognizes the Utexo identity only for the Signet contract: %s', (asset_id, recognized) => {
   const { screen } = open({ ...usdt, asset_id });
   expect(!!screen.queryByText('Utexo USDT')).toBe(recognized);
+});
+
+test('shows the value in the local currency', () => {
+  mockRate = 0.9;
+  const { screen } = open({ asset_id: 'BTC', ticker: 'BTC', name: 'Bitcoin', precision: 0, unit: 'sats', balance: { spendable: 100_000 }, fiatValue: 100 });
+  expect(screen.getByLabelText('Balance 100,000 sats, about €90.00')).toBeTruthy();
 });
 
 test('bitcoin shows the unit and dollar value it was opened with, and no asset id', () => {

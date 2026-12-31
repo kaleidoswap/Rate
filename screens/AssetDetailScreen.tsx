@@ -19,7 +19,7 @@ import { ActionButtons } from '../components/ActionButtons';
 import { AssetIcon } from '../components/AssetIcon';
 import { PressableScale } from '../components/PressableScale';
 import { RecentActivityWidget } from '../components/RecentActivityWidget';
-import { formatUsd } from '../utils/portfolio';
+import { useUsdValueFormat } from '../hooks/useUsdValueFormat';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { loadBtcBalance } from '../store/slices/walletSlice';
 import { feedback } from '../utils/feedback';
@@ -99,6 +99,7 @@ export default function AssetDetailScreen({ navigation, route }: Props) {
   const dispatch = useAppDispatch();
   const storeAssets = useAppSelector(s => (s as any).assets?.rgbAssets) as AssetParam[] | undefined;
   const btc = useAppSelector(s => s.wallet?.btcBalance);
+  const formatUsdValue = useUsdValueFormat();
   const [refreshing, setRefreshing] = useState(false);
   const valid = !!passed?.asset_id && !!passed?.ticker && !!passed?.name;
 
@@ -174,7 +175,7 @@ export default function AssetDetailScreen({ navigation, route }: Props) {
   const btcFiat = headline?.testOnly ? undefined
     : mainnetSats !== undefined && asset.btcUnitUsd !== undefined ? mainnetSats * asset.btcUnitUsd : asset.fiatValue;
   const fiatValue = isBTC ? btcFiat : asset.unitUsd === undefined ? asset.fiatValue : bal.available / 10 ** precision * asset.unitUsd;
-  const fiat = fiatValue !== undefined && fiatValue > 0 ? formatUsd(fiatValue) : null;
+  const fiat = fiatValue !== undefined && fiatValue > 0 ? formatUsdValue(fiatValue) : null;
   const subtitle = isBTC
     ? scope ? asset.locations?.[0]?.label ?? btcNetworkLabel(scope, btc?.networkChains?.[scope]) : 'Bitcoin across your accounts'
     : `${NETWORK_LABEL[protocol]} asset`;

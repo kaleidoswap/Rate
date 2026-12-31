@@ -76,6 +76,13 @@ describe('balance disclosure', () => {
     expect(screen.getByLabelText('3 XAUT on Spark')).toBeTruthy();
   });
 
+  it('values the assets in the currency it is given', () => {
+    const screen = render(<BalanceCard {...props} assetRows={assetRows} formatUsdValue={(usd) => `€${(usd * 0.9).toFixed(2)}`} />);
+    fireEvent.press(screen.getByLabelText('Show network balances'));
+    expect(screen.getByText('≈ €11.25')).toBeTruthy();
+    expect(screen.getByLabelText('12.5 USDT on RGB, about €11.25')).toBeTruthy();
+  });
+
   it('hides asset amounts when balances are hidden', () => {
     const screen = render(<BalanceCard {...props} hideAmounts primaryText="••••" primaryUnitLabel="" assetRows={assetRows} />);
     fireEvent.press(screen.getByLabelText('Show network balances'));
