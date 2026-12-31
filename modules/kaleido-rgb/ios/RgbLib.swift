@@ -1078,9 +1078,13 @@ public protocol MultisigWalletProtocol: AnyObject, Sendable {
     
     func burnInit(online: Online, assetId: String, amount: UInt64, burnReason: String?, feeRate: UInt64, minConfirmations: UInt8) throws  -> InitOperationResult
     
+    func configureVssBackup(config: VssBackupConfig) throws 
+    
     func createUtxosInit(online: Online, upTo: Bool, num: UInt8?, size: UInt32?, feeRate: UInt64, skipSync: Bool) throws  -> InitOperationResult
     
     func deleteTransfers(batchTransferIdx: Int32?, noAssetOnly: Bool) throws  -> Bool
+    
+    func disableVssAutoBackup() 
     
     func exportContract(assetId: String, destinationDir: String) throws  -> String
     
@@ -1149,6 +1153,10 @@ public protocol MultisigWalletProtocol: AnyObject, Sendable {
     func sync(online: Online, options: SyncOptions) throws 
     
     func syncWithHub(online: Online) throws  -> OperationInfo?
+    
+    func vssBackup(client: VssBackupClient) throws  -> Int64
+    
+    func vssBackupInfo(client: VssBackupClient) throws  -> VssBackupInfo
     
     func witnessReceive(online: Online, assetId: String?, assignment: Assignment, receiveAmountPolicy: ReceiveAmountPolicy, expirationTimestamp: UInt64, transportEndpoints: [String], minConfirmations: UInt8, encryption: Encryption?) throws  -> ReceiveData
     
@@ -1267,6 +1275,15 @@ open func burnInit(online: Online, assetId: String, amount: UInt64, burnReason: 
 })
 }
     
+open func configureVssBackup(config: VssBackupConfig)throws   {try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_multisigwallet_configure_vss_backup(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVssBackupConfig_lower(config),uniffiCallStatus
+    )
+}
+}
+    
 open func createUtxosInit(online: Online, upTo: Bool, num: UInt8?, size: UInt32?, feeRate: UInt64, skipSync: Bool)throws  -> InitOperationResult  {
     return try  FfiConverterTypeInitOperationResult_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
         uniffiCallStatus in
@@ -1291,6 +1308,14 @@ open func deleteTransfers(batchTransferIdx: Int32?, noAssetOnly: Bool)throws  ->
         FfiConverterBool.lower(noAssetOnly),uniffiCallStatus
     )
 })
+}
+    
+open func disableVssAutoBackup()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_multisigwallet_disable_vss_auto_backup(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
 }
     
 open func exportContract(assetId: String, destinationDir: String)throws  -> String  {
@@ -1682,6 +1707,26 @@ open func syncWithHub(online: Online)throws  -> OperationInfo?  {
 })
 }
     
+open func vssBackup(client: VssBackupClient)throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_multisigwallet_vss_backup(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVssBackupClient_lower(client),uniffiCallStatus
+    )
+})
+}
+    
+open func vssBackupInfo(client: VssBackupClient)throws  -> VssBackupInfo  {
+    return try  FfiConverterTypeVssBackupInfo_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_multisigwallet_vss_backup_info(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVssBackupClient_lower(client),uniffiCallStatus
+    )
+})
+}
+    
 open func witnessReceive(online: Online, assetId: String?, assignment: Assignment, receiveAmountPolicy: ReceiveAmountPolicy, expirationTimestamp: UInt64, transportEndpoints: [String], minConfirmations: UInt8, encryption: Encryption?)throws  -> ReceiveData  {
     return try  FfiConverterTypeReceiveData_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
         uniffiCallStatus in
@@ -2012,9 +2057,153 @@ public func FfiConverterTypeTransportEndpoint_lift(_ handle: UInt64) throws -> T
 
 
 
+public protocol VssBackupClientProtocol: AnyObject, Sendable {
+    
+    func deleteBackup() throws 
+    
+    func encryptionEnabled()  -> Bool
+    
+}
+open class VssBackupClient: VssBackupClientProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_rgblibuniffi_fn_clone_vssbackupclient(self.handle, $0) }
+    }
+public convenience init(config: VssBackupConfig)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_constructor_vssbackupclient_new(
+        FfiConverterTypeVssBackupConfig_lower(config),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_rgblibuniffi_fn_free_vssbackupclient(handle, $0) }
+    }
+
+    
+
+    
+open func deleteBackup()throws   {try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_vssbackupclient_delete_backup(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+open func encryptionEnabled() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_vssbackupclient_encryption_enabled(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVssBackupClient: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = VssBackupClient
+
+    public static func lift(_ handle: UInt64) throws -> VssBackupClient {
+        return VssBackupClient(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: VssBackupClient) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VssBackupClient {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: VssBackupClient, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVssBackupClient_lift(_ handle: UInt64) throws -> VssBackupClient {
+    return try FfiConverterTypeVssBackupClient.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVssBackupClient_lower(_ value: VssBackupClient) -> UInt64 {
+    return FfiConverterTypeVssBackupClient.lower(value)
+}
+
+
+
+
+
+
 public protocol WalletProtocol: AnyObject, Sendable {
     
     func abortPendingVanillaTx(txid: String) throws 
+    
+    func acceptHtlcConsignment(online: Online, consignment: String, txid: String, vout: UInt32, witnessRecipientId: String, blinding: UInt64, minConfirmations: UInt8, expected: ExpectedTransfer) throws  -> AcceptTransferResult
+    
+    func acceptSwapOffer(online: Online, offer: OnchainSwapOffer, minConfirmations: UInt8, skipSync: Bool) throws  -> OnchainSwapRequest
+    
+    func acceptSwapRequest(online: Online, request: OnchainSwapRequest, minConfirmations: UInt8, skipSync: Bool) throws  -> OnchainSwapProposal
+    
+    func acceptSwapTransfers(online: Online, completion: OnchainSwapCompletion, role: OnchainSwapRole, skipSync: Bool) throws  -> OnchainSwapReceiveResult
     
     func backup(backupPath: String, password: String) throws 
     
@@ -2022,11 +2211,21 @@ public protocol WalletProtocol: AnyObject, Sendable {
     
     func blindReceive(online: Online?, assetId: String?, assignment: Assignment, receiveAmountPolicy: ReceiveAmountPolicy, expirationTimestamp: UInt64, transportEndpoints: [String], minConfirmations: UInt8, encryption: Encryption?, quota: UInt32?) throws  -> ReceiveData
     
+    func broadcastSwapCompletion(online: Online, completion: OnchainSwapCompletion) throws  -> String
+    
     func burn(online: Online, assetId: String, amount: UInt64, burnReason: String?, feeRate: UInt64, minConfirmations: UInt8) throws  -> OperationResult
     
     func burnBegin(online: Online, assetId: String, amount: UInt64, burnReason: String?, feeRate: UInt64, minConfirmations: UInt8, dryRun: Bool) throws  -> BurnBeginResult
     
     func burnEnd(online: Online, signedPsbt: String) throws  -> OperationResult
+    
+    func completeSwapProposal(online: Online, proposal: OnchainSwapProposal, minConfirmations: UInt8, skipSync: Bool) throws  -> OnchainSwapCompletion
+    
+    func configureVssBackup(config: VssBackupConfig) throws 
+    
+    func contractAssignmentsForOutpoints(assetId: String, outpoints: [Outpoint]) throws  -> [OutpointAssignments]
+    
+    func createSwapOffer(makerGives: OnchainSwapLeg, makerReceives: OnchainSwapLeg, networkFeeSat: UInt64, expirationTimestamp: UInt64?, extraOutputs: [OnchainSwapExtraOutput]) throws  -> OnchainSwapOffer
     
     func createUtxos(online: Online, upTo: Bool, num: UInt8?, size: UInt32?, feeRate: UInt64, skipSync: Bool) throws  -> UInt8
     
@@ -2035,6 +2234,8 @@ public protocol WalletProtocol: AnyObject, Sendable {
     func createUtxosEnd(online: Online, signedPsbt: String) throws  -> UInt8
     
     func deleteTransfers(batchTransferIdx: Int32?, noAssetOnly: Bool) throws  -> Bool
+    
+    func disableVssAutoBackup() 
     
     func drainTo(online: Online, address: String, feeRate: UInt64) throws  -> String
     
@@ -2065,6 +2266,8 @@ public protocol WalletProtocol: AnyObject, Sendable {
     func getMediaDir()  -> String
     
     func getReceivedMint(recipientId: String) throws  -> [ReceivedMint]
+    
+    func getSendConsignment(assetId: String, txid: String) throws  -> [UInt8]
     
     func getWalletData()  -> WalletData
     
@@ -2114,11 +2317,33 @@ public protocol WalletProtocol: AnyObject, Sendable {
     
     func mintEnd(online: Online, signedPsbt: String) throws  -> OperationResult
     
+    func processSwapCompletion(online: Online, completion: OnchainSwapCompletion) throws  -> OnchainSwapCompletion
+    
     func provideOutOfBandAck(online: Online, recipientId: String) throws  -> OperationResult?
     
     func provideOutOfBandConsignment(online: Online, consignmentPath: String, mediaFilePaths: [String]) throws  -> [Int32: RefreshedTransfer]
     
+    func psbtOpAbort(online: Online, operationId: String) throws 
+    
+    func psbtOpApply(online: Online, operationId: String) throws 
+    
+    func psbtOpByTxid(txid: String) throws  -> PsbtOperation
+    
+    func psbtOpMarkBroadcast(operationId: String) throws 
+    
+    func psbtOpPrepare(psbt: String, coloringInfo: ColoringInfo, inputOutpoints: [Outpoint], minConfirmations: UInt8, expirationTimestamp: UInt64?) throws  -> PsbtOpPrepareResult
+    
+    func psbtOpPrepareWithExpiry(psbt: String, coloringInfo: ColoringInfo, inputOutpoints: [Outpoint], minConfirmations: UInt8, expiry: PsbtOpExpiry) throws  -> PsbtOpPrepareResult
+    
+    func psbtOpProvideReceiveConsignment(online: Online, operationId: String, assetId: String) throws  -> [Int32: RefreshedTransfer]
+    
+    func psbtOpReconcile(operationId: String) throws  -> PsbtOperationStatus
+    
+    func psbtOpsSpending(outpoint: Outpoint) throws  -> [PsbtOperation]
+    
     func refresh(online: Online, assetId: String?, filter: [RefreshFilter], skipSync: Bool) throws  -> [Int32: RefreshedTransfer]
+    
+    func saveNewAsset(online: Online, consignment: [UInt8], txid: String) throws 
     
     func send(online: Online, recipientMap: [String: [Recipient]], donation: Bool, feeRate: UInt64, minConfirmations: UInt8, expirationTimestamp: UInt64, senderTransportEndpoint: String?) throws  -> OperationResult
     
@@ -2135,6 +2360,10 @@ public protocol WalletProtocol: AnyObject, Sendable {
     func signPsbt(unsignedPsbt: String) throws  -> String
     
     func sync(online: Online, options: SyncOptions) throws 
+    
+    func vssBackup(client: VssBackupClient) throws  -> Int64
+    
+    func vssBackupInfo(client: VssBackupClient) throws  -> VssBackupInfo
     
     func witnessReceive(online: Online?, assetId: String?, assignment: Assignment, receiveAmountPolicy: ReceiveAmountPolicy, expirationTimestamp: UInt64, transportEndpoints: [String], minConfirmations: UInt8, encryption: Encryption?, quota: UInt32?, address: String?) throws  -> ReceiveData
     
@@ -2222,6 +2451,62 @@ open func abortPendingVanillaTx(txid: String)throws   {try rustCallWithError(Ffi
 }
 }
     
+open func acceptHtlcConsignment(online: Online, consignment: String, txid: String, vout: UInt32, witnessRecipientId: String, blinding: UInt64, minConfirmations: UInt8, expected: ExpectedTransfer)throws  -> AcceptTransferResult  {
+    return try  FfiConverterTypeAcceptTransferResult_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_accept_htlc_consignment(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnline_lower(online),
+        FfiConverterString.lower(consignment),
+        FfiConverterString.lower(txid),
+        FfiConverterUInt32.lower(vout),
+        FfiConverterString.lower(witnessRecipientId),
+        FfiConverterUInt64.lower(blinding),
+        FfiConverterUInt8.lower(minConfirmations),
+        FfiConverterTypeExpectedTransfer_lower(expected),uniffiCallStatus
+    )
+})
+}
+    
+open func acceptSwapOffer(online: Online, offer: OnchainSwapOffer, minConfirmations: UInt8, skipSync: Bool)throws  -> OnchainSwapRequest  {
+    return try  FfiConverterTypeOnchainSwapRequest_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_accept_swap_offer(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnline_lower(online),
+        FfiConverterTypeOnchainSwapOffer_lower(offer),
+        FfiConverterUInt8.lower(minConfirmations),
+        FfiConverterBool.lower(skipSync),uniffiCallStatus
+    )
+})
+}
+    
+open func acceptSwapRequest(online: Online, request: OnchainSwapRequest, minConfirmations: UInt8, skipSync: Bool)throws  -> OnchainSwapProposal  {
+    return try  FfiConverterTypeOnchainSwapProposal_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_accept_swap_request(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnline_lower(online),
+        FfiConverterTypeOnchainSwapRequest_lower(request),
+        FfiConverterUInt8.lower(minConfirmations),
+        FfiConverterBool.lower(skipSync),uniffiCallStatus
+    )
+})
+}
+    
+open func acceptSwapTransfers(online: Online, completion: OnchainSwapCompletion, role: OnchainSwapRole, skipSync: Bool)throws  -> OnchainSwapReceiveResult  {
+    return try  FfiConverterTypeOnchainSwapReceiveResult_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_accept_swap_transfers(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnline_lower(online),
+        FfiConverterTypeOnchainSwapCompletion_lower(completion),
+        FfiConverterTypeOnchainSwapRole_lower(role),
+        FfiConverterBool.lower(skipSync),uniffiCallStatus
+    )
+})
+}
+    
 open func backup(backupPath: String, password: String)throws   {try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
         uniffiCallStatus in
     uniffi_rgblibuniffi_fn_method_wallet_backup(
@@ -2255,6 +2540,17 @@ open func blindReceive(online: Online?, assetId: String?, assignment: Assignment
         FfiConverterUInt8.lower(minConfirmations),
         FfiConverterOptionTypeEncryption.lower(encryption),
         FfiConverterOptionUInt32.lower(quota),uniffiCallStatus
+    )
+})
+}
+    
+open func broadcastSwapCompletion(online: Online, completion: OnchainSwapCompletion)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_broadcast_swap_completion(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnline_lower(online),
+        FfiConverterTypeOnchainSwapCompletion_lower(completion),uniffiCallStatus
     )
 })
 }
@@ -2297,6 +2593,53 @@ open func burnEnd(online: Online, signedPsbt: String)throws  -> OperationResult 
             self.uniffiCloneHandle(),
         FfiConverterTypeOnline_lower(online),
         FfiConverterString.lower(signedPsbt),uniffiCallStatus
+    )
+})
+}
+    
+open func completeSwapProposal(online: Online, proposal: OnchainSwapProposal, minConfirmations: UInt8, skipSync: Bool)throws  -> OnchainSwapCompletion  {
+    return try  FfiConverterTypeOnchainSwapCompletion_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_complete_swap_proposal(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnline_lower(online),
+        FfiConverterTypeOnchainSwapProposal_lower(proposal),
+        FfiConverterUInt8.lower(minConfirmations),
+        FfiConverterBool.lower(skipSync),uniffiCallStatus
+    )
+})
+}
+    
+open func configureVssBackup(config: VssBackupConfig)throws   {try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_configure_vss_backup(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVssBackupConfig_lower(config),uniffiCallStatus
+    )
+}
+}
+    
+open func contractAssignmentsForOutpoints(assetId: String, outpoints: [Outpoint])throws  -> [OutpointAssignments]  {
+    return try  FfiConverterSequenceTypeOutpointAssignments.lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_contract_assignments_for_outpoints(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(assetId),
+        FfiConverterSequenceTypeOutpoint.lower(outpoints),uniffiCallStatus
+    )
+})
+}
+    
+open func createSwapOffer(makerGives: OnchainSwapLeg, makerReceives: OnchainSwapLeg, networkFeeSat: UInt64, expirationTimestamp: UInt64?, extraOutputs: [OnchainSwapExtraOutput])throws  -> OnchainSwapOffer  {
+    return try  FfiConverterTypeOnchainSwapOffer_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_create_swap_offer(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnchainSwapLeg_lower(makerGives),
+        FfiConverterTypeOnchainSwapLeg_lower(makerReceives),
+        FfiConverterUInt64.lower(networkFeeSat),
+        FfiConverterOptionUInt64.lower(expirationTimestamp),
+        FfiConverterSequenceTypeOnchainSwapExtraOutput.lower(extraOutputs),uniffiCallStatus
     )
 })
 }
@@ -2352,6 +2695,14 @@ open func deleteTransfers(batchTransferIdx: Int32?, noAssetOnly: Bool)throws  ->
         FfiConverterBool.lower(noAssetOnly),uniffiCallStatus
     )
 })
+}
+    
+open func disableVssAutoBackup()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_disable_vss_auto_backup(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
 }
     
 open func drainTo(online: Online, address: String, feeRate: UInt64)throws  -> String  {
@@ -2508,6 +2859,17 @@ open func getReceivedMint(recipientId: String)throws  -> [ReceivedMint]  {
     uniffi_rgblibuniffi_fn_method_wallet_get_received_mint(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(recipientId),uniffiCallStatus
+    )
+})
+}
+    
+open func getSendConsignment(assetId: String, txid: String)throws  -> [UInt8]  {
+    return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_get_send_consignment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(assetId),
+        FfiConverterString.lower(txid),uniffiCallStatus
     )
 })
 }
@@ -2815,6 +3177,17 @@ open func mintEnd(online: Online, signedPsbt: String)throws  -> OperationResult 
 })
 }
     
+open func processSwapCompletion(online: Online, completion: OnchainSwapCompletion)throws  -> OnchainSwapCompletion  {
+    return try  FfiConverterTypeOnchainSwapCompletion_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_process_swap_completion(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnline_lower(online),
+        FfiConverterTypeOnchainSwapCompletion_lower(completion),uniffiCallStatus
+    )
+})
+}
+    
 open func provideOutOfBandAck(online: Online, recipientId: String)throws  -> OperationResult?  {
     return try  FfiConverterOptionTypeOperationResult.lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
         uniffiCallStatus in
@@ -2838,6 +3211,105 @@ open func provideOutOfBandConsignment(online: Online, consignmentPath: String, m
 })
 }
     
+open func psbtOpAbort(online: Online, operationId: String)throws   {try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_psbt_op_abort(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnline_lower(online),
+        FfiConverterString.lower(operationId),uniffiCallStatus
+    )
+}
+}
+    
+open func psbtOpApply(online: Online, operationId: String)throws   {try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_psbt_op_apply(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnline_lower(online),
+        FfiConverterString.lower(operationId),uniffiCallStatus
+    )
+}
+}
+    
+open func psbtOpByTxid(txid: String)throws  -> PsbtOperation  {
+    return try  FfiConverterTypePsbtOperation_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_psbt_op_by_txid(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(txid),uniffiCallStatus
+    )
+})
+}
+    
+open func psbtOpMarkBroadcast(operationId: String)throws   {try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_psbt_op_mark_broadcast(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(operationId),uniffiCallStatus
+    )
+}
+}
+    
+open func psbtOpPrepare(psbt: String, coloringInfo: ColoringInfo, inputOutpoints: [Outpoint], minConfirmations: UInt8, expirationTimestamp: UInt64?)throws  -> PsbtOpPrepareResult  {
+    return try  FfiConverterTypePsbtOpPrepareResult_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_psbt_op_prepare(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(psbt),
+        FfiConverterTypeColoringInfo_lower(coloringInfo),
+        FfiConverterSequenceTypeOutpoint.lower(inputOutpoints),
+        FfiConverterUInt8.lower(minConfirmations),
+        FfiConverterOptionUInt64.lower(expirationTimestamp),uniffiCallStatus
+    )
+})
+}
+    
+open func psbtOpPrepareWithExpiry(psbt: String, coloringInfo: ColoringInfo, inputOutpoints: [Outpoint], minConfirmations: UInt8, expiry: PsbtOpExpiry)throws  -> PsbtOpPrepareResult  {
+    return try  FfiConverterTypePsbtOpPrepareResult_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_psbt_op_prepare_with_expiry(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(psbt),
+        FfiConverterTypeColoringInfo_lower(coloringInfo),
+        FfiConverterSequenceTypeOutpoint.lower(inputOutpoints),
+        FfiConverterUInt8.lower(minConfirmations),
+        FfiConverterTypePsbtOpExpiry_lower(expiry),uniffiCallStatus
+    )
+})
+}
+    
+open func psbtOpProvideReceiveConsignment(online: Online, operationId: String, assetId: String)throws  -> [Int32: RefreshedTransfer]  {
+    return try  FfiConverterDictionaryInt32TypeRefreshedTransfer.lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_psbt_op_provide_receive_consignment(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnline_lower(online),
+        FfiConverterString.lower(operationId),
+        FfiConverterString.lower(assetId),uniffiCallStatus
+    )
+})
+}
+    
+open func psbtOpReconcile(operationId: String)throws  -> PsbtOperationStatus  {
+    return try  FfiConverterTypePsbtOperationStatus_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_psbt_op_reconcile(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(operationId),uniffiCallStatus
+    )
+})
+}
+    
+open func psbtOpsSpending(outpoint: Outpoint)throws  -> [PsbtOperation]  {
+    return try  FfiConverterSequenceTypePsbtOperation.lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_psbt_ops_spending(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOutpoint_lower(outpoint),uniffiCallStatus
+    )
+})
+}
+    
 open func refresh(online: Online, assetId: String?, filter: [RefreshFilter], skipSync: Bool)throws  -> [Int32: RefreshedTransfer]  {
     return try  FfiConverterDictionaryInt32TypeRefreshedTransfer.lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
         uniffiCallStatus in
@@ -2849,6 +3321,17 @@ open func refresh(online: Online, assetId: String?, filter: [RefreshFilter], ski
         FfiConverterBool.lower(skipSync),uniffiCallStatus
     )
 })
+}
+    
+open func saveNewAsset(online: Online, consignment: [UInt8], txid: String)throws   {try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_save_new_asset(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOnline_lower(online),
+        FfiConverterSequenceUInt8.lower(consignment),
+        FfiConverterString.lower(txid),uniffiCallStatus
+    )
+}
 }
     
 open func send(online: Online, recipientMap: [String: [Recipient]], donation: Bool, feeRate: UInt64, minConfirmations: UInt8, expirationTimestamp: UInt64, senderTransportEndpoint: String?)throws  -> OperationResult  {
@@ -2955,6 +3438,26 @@ open func sync(online: Online, options: SyncOptions)throws   {try rustCallWithEr
 }
 }
     
+open func vssBackup(client: VssBackupClient)throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_vss_backup(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVssBackupClient_lower(client),uniffiCallStatus
+    )
+})
+}
+    
+open func vssBackupInfo(client: VssBackupClient)throws  -> VssBackupInfo  {
+    return try  FfiConverterTypeVssBackupInfo_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_method_wallet_vss_backup_info(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVssBackupClient_lower(client),uniffiCallStatus
+    )
+})
+}
+    
 open func witnessReceive(online: Online?, assetId: String?, assignment: Assignment, receiveAmountPolicy: ReceiveAmountPolicy, expirationTimestamp: UInt64, transportEndpoints: [String], minConfirmations: UInt8, encryption: Encryption?, quota: UInt32?, address: String?)throws  -> ReceiveData  {
     return try  FfiConverterTypeReceiveData_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
         uniffiCallStatus in
@@ -3020,6 +3523,60 @@ public func FfiConverterTypeWallet_lift(_ handle: UInt64) throws -> Wallet {
 }
 
 
+
+
+public struct AcceptTransferResult: Equatable, Hashable {
+    public var consignment: [UInt8]
+    public var assignments: [Assignment]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(consignment: [UInt8], assignments: [Assignment]) {
+        self.consignment = consignment
+        self.assignments = assignments
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AcceptTransferResult: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAcceptTransferResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AcceptTransferResult {
+        return
+            try AcceptTransferResult(
+                consignment: FfiConverterSequenceUInt8.read(from: &buf), 
+                assignments: FfiConverterSequenceTypeAssignment.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AcceptTransferResult, into buf: inout [UInt8]) {
+        FfiConverterSequenceUInt8.write(value.consignment, into: &buf)
+        FfiConverterSequenceTypeAssignment.write(value.assignments, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAcceptTransferResult_lift(_ buf: RustBuffer) throws -> AcceptTransferResult {
+    return try FfiConverterTypeAcceptTransferResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAcceptTransferResult_lower(_ value: AcceptTransferResult) -> RustBuffer {
+    return FfiConverterTypeAcceptTransferResult.lower(value)
+}
 
 
 public struct AssetBfa: Equatable, Hashable {
@@ -3195,6 +3752,64 @@ public func FfiConverterTypeAssetCFA_lift(_ buf: RustBuffer) throws -> AssetCfa 
 #endif
 @Sendable public func FfiConverterTypeAssetCFA_lower(_ value: AssetCfa) -> RustBuffer {
     return FfiConverterTypeAssetCFA.lower(value)
+}
+
+
+public struct AssetColoringInfo: Equatable, Hashable {
+    public var assetId: String
+    public var outputMap: [UInt32: UInt64]
+    public var staticBlinding: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(assetId: String, outputMap: [UInt32: UInt64], staticBlinding: UInt64?) {
+        self.assetId = assetId
+        self.outputMap = outputMap
+        self.staticBlinding = staticBlinding
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AssetColoringInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAssetColoringInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AssetColoringInfo {
+        return
+            try AssetColoringInfo(
+                assetId: FfiConverterString.read(from: &buf), 
+                outputMap: FfiConverterDictionaryUInt32UInt64.read(from: &buf), 
+                staticBlinding: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AssetColoringInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.assetId, into: &buf)
+        FfiConverterDictionaryUInt32UInt64.write(value.outputMap, into: &buf)
+        FfiConverterOptionUInt64.write(value.staticBlinding, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAssetColoringInfo_lift(_ buf: RustBuffer) throws -> AssetColoringInfo {
+    return try FfiConverterTypeAssetColoringInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAssetColoringInfo_lower(_ value: AssetColoringInfo) -> RustBuffer {
+    return FfiConverterTypeAssetColoringInfo.lower(value)
 }
 
 
@@ -3886,6 +4501,64 @@ public func FfiConverterTypeBurnDetails_lift(_ buf: RustBuffer) throws -> BurnDe
 }
 
 
+public struct ColoringInfo: Equatable, Hashable {
+    public var assets: [AssetColoringInfo]
+    public var staticBlinding: UInt64?
+    public var nonce: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(assets: [AssetColoringInfo], staticBlinding: UInt64?, nonce: UInt64?) {
+        self.assets = assets
+        self.staticBlinding = staticBlinding
+        self.nonce = nonce
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ColoringInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeColoringInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ColoringInfo {
+        return
+            try ColoringInfo(
+                assets: FfiConverterSequenceTypeAssetColoringInfo.read(from: &buf), 
+                staticBlinding: FfiConverterOptionUInt64.read(from: &buf), 
+                nonce: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ColoringInfo, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeAssetColoringInfo.write(value.assets, into: &buf)
+        FfiConverterOptionUInt64.write(value.staticBlinding, into: &buf)
+        FfiConverterOptionUInt64.write(value.nonce, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeColoringInfo_lift(_ buf: RustBuffer) throws -> ColoringInfo {
+    return try FfiConverterTypeColoringInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeColoringInfo_lower(_ value: ColoringInfo) -> RustBuffer {
+    return FfiConverterTypeColoringInfo.lower(value)
+}
+
+
 public struct ConsignmentInspection: Equatable, Hashable {
     public var consignmentId: String
     public var version: UInt8
@@ -4209,6 +4882,64 @@ public func FfiConverterTypeEvmChain_lift(_ buf: RustBuffer) throws -> EvmChain 
 #endif
 @Sendable public func FfiConverterTypeEvmChain_lower(_ value: EvmChain) -> RustBuffer {
     return FfiConverterTypeEvmChain.lower(value)
+}
+
+
+public struct ExpectedTransfer: Equatable, Hashable {
+    public var assetId: String
+    public var assetSchema: AssetSchema
+    public var assignment: Assignment
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(assetId: String, assetSchema: AssetSchema, assignment: Assignment) {
+        self.assetId = assetId
+        self.assetSchema = assetSchema
+        self.assignment = assignment
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ExpectedTransfer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExpectedTransfer: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExpectedTransfer {
+        return
+            try ExpectedTransfer(
+                assetId: FfiConverterString.read(from: &buf), 
+                assetSchema: FfiConverterTypeAssetSchema.read(from: &buf), 
+                assignment: FfiConverterTypeAssignment.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExpectedTransfer, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.assetId, into: &buf)
+        FfiConverterTypeAssetSchema.write(value.assetSchema, into: &buf)
+        FfiConverterTypeAssignment.write(value.assignment, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpectedTransfer_lift(_ buf: RustBuffer) throws -> ExpectedTransfer {
+    return try FfiConverterTypeExpectedTransfer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeExpectedTransfer_lower(_ value: ExpectedTransfer) -> RustBuffer {
+    return FfiConverterTypeExpectedTransfer.lower(value)
 }
 
 
@@ -5178,6 +5909,674 @@ public func FfiConverterTypeMultisigVotingStatus_lift(_ buf: RustBuffer) throws 
 }
 
 
+public struct OnchainSwapAssetHistory: Equatable, Hashable {
+    public var assetId: String
+    public var consignment: String
+    public var recipientId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(assetId: String, consignment: String, recipientId: String) {
+        self.assetId = assetId
+        self.consignment = consignment
+        self.recipientId = recipientId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OnchainSwapAssetHistory: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapAssetHistory: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapAssetHistory {
+        return
+            try OnchainSwapAssetHistory(
+                assetId: FfiConverterString.read(from: &buf), 
+                consignment: FfiConverterString.read(from: &buf), 
+                recipientId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OnchainSwapAssetHistory, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.assetId, into: &buf)
+        FfiConverterString.write(value.consignment, into: &buf)
+        FfiConverterString.write(value.recipientId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapAssetHistory_lift(_ buf: RustBuffer) throws -> OnchainSwapAssetHistory {
+    return try FfiConverterTypeOnchainSwapAssetHistory.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapAssetHistory_lower(_ value: OnchainSwapAssetHistory) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapAssetHistory.lower(value)
+}
+
+
+public struct OnchainSwapCompletion: Equatable, Hashable {
+    public var proposal: OnchainSwapProposal
+    public var psbt: String
+    public var finalizedPsbt: String?
+    public var txid: String
+    public var consignments: [OnchainSwapConsignment]
+    public var takerHistory: OnchainSwapAssetHistory?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(proposal: OnchainSwapProposal, psbt: String, finalizedPsbt: String?, txid: String, consignments: [OnchainSwapConsignment], takerHistory: OnchainSwapAssetHistory?) {
+        self.proposal = proposal
+        self.psbt = psbt
+        self.finalizedPsbt = finalizedPsbt
+        self.txid = txid
+        self.consignments = consignments
+        self.takerHistory = takerHistory
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OnchainSwapCompletion: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapCompletion: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapCompletion {
+        return
+            try OnchainSwapCompletion(
+                proposal: FfiConverterTypeOnchainSwapProposal.read(from: &buf), 
+                psbt: FfiConverterString.read(from: &buf), 
+                finalizedPsbt: FfiConverterOptionString.read(from: &buf), 
+                txid: FfiConverterString.read(from: &buf), 
+                consignments: FfiConverterSequenceTypeOnchainSwapConsignment.read(from: &buf), 
+                takerHistory: FfiConverterOptionTypeOnchainSwapAssetHistory.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OnchainSwapCompletion, into buf: inout [UInt8]) {
+        FfiConverterTypeOnchainSwapProposal.write(value.proposal, into: &buf)
+        FfiConverterString.write(value.psbt, into: &buf)
+        FfiConverterOptionString.write(value.finalizedPsbt, into: &buf)
+        FfiConverterString.write(value.txid, into: &buf)
+        FfiConverterSequenceTypeOnchainSwapConsignment.write(value.consignments, into: &buf)
+        FfiConverterOptionTypeOnchainSwapAssetHistory.write(value.takerHistory, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapCompletion_lift(_ buf: RustBuffer) throws -> OnchainSwapCompletion {
+    return try FfiConverterTypeOnchainSwapCompletion.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapCompletion_lower(_ value: OnchainSwapCompletion) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapCompletion.lower(value)
+}
+
+
+public struct OnchainSwapConsignment: Equatable, Hashable {
+    public var assetId: String
+    public var consignment: String
+    public var txid: String
+    public var vout: UInt32
+    public var blinding: UInt64
+    public var recipientId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(assetId: String, consignment: String, txid: String, vout: UInt32, blinding: UInt64, recipientId: String) {
+        self.assetId = assetId
+        self.consignment = consignment
+        self.txid = txid
+        self.vout = vout
+        self.blinding = blinding
+        self.recipientId = recipientId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OnchainSwapConsignment: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapConsignment: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapConsignment {
+        return
+            try OnchainSwapConsignment(
+                assetId: FfiConverterString.read(from: &buf), 
+                consignment: FfiConverterString.read(from: &buf), 
+                txid: FfiConverterString.read(from: &buf), 
+                vout: FfiConverterUInt32.read(from: &buf), 
+                blinding: FfiConverterUInt64.read(from: &buf), 
+                recipientId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OnchainSwapConsignment, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.assetId, into: &buf)
+        FfiConverterString.write(value.consignment, into: &buf)
+        FfiConverterString.write(value.txid, into: &buf)
+        FfiConverterUInt32.write(value.vout, into: &buf)
+        FfiConverterUInt64.write(value.blinding, into: &buf)
+        FfiConverterString.write(value.recipientId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapConsignment_lift(_ buf: RustBuffer) throws -> OnchainSwapConsignment {
+    return try FfiConverterTypeOnchainSwapConsignment.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapConsignment_lower(_ value: OnchainSwapConsignment) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapConsignment.lower(value)
+}
+
+
+public struct OnchainSwapExtraOutput: Equatable, Hashable {
+    public var address: String
+    public var amountSat: UInt64
+    public var fundedBy: OnchainSwapRole
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(address: String, amountSat: UInt64, fundedBy: OnchainSwapRole) {
+        self.address = address
+        self.amountSat = amountSat
+        self.fundedBy = fundedBy
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OnchainSwapExtraOutput: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapExtraOutput: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapExtraOutput {
+        return
+            try OnchainSwapExtraOutput(
+                address: FfiConverterString.read(from: &buf), 
+                amountSat: FfiConverterUInt64.read(from: &buf), 
+                fundedBy: FfiConverterTypeOnchainSwapRole.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OnchainSwapExtraOutput, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.address, into: &buf)
+        FfiConverterUInt64.write(value.amountSat, into: &buf)
+        FfiConverterTypeOnchainSwapRole.write(value.fundedBy, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapExtraOutput_lift(_ buf: RustBuffer) throws -> OnchainSwapExtraOutput {
+    return try FfiConverterTypeOnchainSwapExtraOutput.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapExtraOutput_lower(_ value: OnchainSwapExtraOutput) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapExtraOutput.lower(value)
+}
+
+
+public struct OnchainSwapInput: Equatable, Hashable {
+    public var outpoint: Outpoint
+    public var amountSat: UInt64
+    public var scriptPubkeyHex: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(outpoint: Outpoint, amountSat: UInt64, scriptPubkeyHex: String) {
+        self.outpoint = outpoint
+        self.amountSat = amountSat
+        self.scriptPubkeyHex = scriptPubkeyHex
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OnchainSwapInput: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapInput: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapInput {
+        return
+            try OnchainSwapInput(
+                outpoint: FfiConverterTypeOutpoint.read(from: &buf), 
+                amountSat: FfiConverterUInt64.read(from: &buf), 
+                scriptPubkeyHex: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OnchainSwapInput, into buf: inout [UInt8]) {
+        FfiConverterTypeOutpoint.write(value.outpoint, into: &buf)
+        FfiConverterUInt64.write(value.amountSat, into: &buf)
+        FfiConverterString.write(value.scriptPubkeyHex, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapInput_lift(_ buf: RustBuffer) throws -> OnchainSwapInput {
+    return try FfiConverterTypeOnchainSwapInput.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapInput_lower(_ value: OnchainSwapInput) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapInput.lower(value)
+}
+
+
+public struct OnchainSwapLeg: Equatable, Hashable {
+    public var kind: OnchainSwapLegKind
+    public var assetId: String?
+    public var amount: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: OnchainSwapLegKind, assetId: String?, amount: UInt64) {
+        self.kind = kind
+        self.assetId = assetId
+        self.amount = amount
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OnchainSwapLeg: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapLeg: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapLeg {
+        return
+            try OnchainSwapLeg(
+                kind: FfiConverterTypeOnchainSwapLegKind.read(from: &buf), 
+                assetId: FfiConverterOptionString.read(from: &buf), 
+                amount: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OnchainSwapLeg, into buf: inout [UInt8]) {
+        FfiConverterTypeOnchainSwapLegKind.write(value.kind, into: &buf)
+        FfiConverterOptionString.write(value.assetId, into: &buf)
+        FfiConverterUInt64.write(value.amount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapLeg_lift(_ buf: RustBuffer) throws -> OnchainSwapLeg {
+    return try FfiConverterTypeOnchainSwapLeg.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapLeg_lower(_ value: OnchainSwapLeg) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapLeg.lower(value)
+}
+
+
+public struct OnchainSwapOffer: Equatable, Hashable {
+    public var swapId: String
+    public var makerGives: OnchainSwapLeg
+    public var makerReceives: OnchainSwapLeg
+    public var bitcoinNetwork: BitcoinNetwork
+    public var networkFeeSat: UInt64
+    public var rgbOutputSat: UInt64
+    public var expirationTimestamp: UInt64?
+    public var makerBtcAddress: String?
+    public var makerRgbRecipientId: String?
+    public var makerRgbScriptPubkeyHex: String?
+    public var makerRgbBlinding: UInt64?
+    public var extraOutputs: [OnchainSwapExtraOutput]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(swapId: String, makerGives: OnchainSwapLeg, makerReceives: OnchainSwapLeg, bitcoinNetwork: BitcoinNetwork, networkFeeSat: UInt64, rgbOutputSat: UInt64, expirationTimestamp: UInt64?, makerBtcAddress: String?, makerRgbRecipientId: String?, makerRgbScriptPubkeyHex: String?, makerRgbBlinding: UInt64?, extraOutputs: [OnchainSwapExtraOutput]) {
+        self.swapId = swapId
+        self.makerGives = makerGives
+        self.makerReceives = makerReceives
+        self.bitcoinNetwork = bitcoinNetwork
+        self.networkFeeSat = networkFeeSat
+        self.rgbOutputSat = rgbOutputSat
+        self.expirationTimestamp = expirationTimestamp
+        self.makerBtcAddress = makerBtcAddress
+        self.makerRgbRecipientId = makerRgbRecipientId
+        self.makerRgbScriptPubkeyHex = makerRgbScriptPubkeyHex
+        self.makerRgbBlinding = makerRgbBlinding
+        self.extraOutputs = extraOutputs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OnchainSwapOffer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapOffer: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapOffer {
+        return
+            try OnchainSwapOffer(
+                swapId: FfiConverterString.read(from: &buf), 
+                makerGives: FfiConverterTypeOnchainSwapLeg.read(from: &buf), 
+                makerReceives: FfiConverterTypeOnchainSwapLeg.read(from: &buf), 
+                bitcoinNetwork: FfiConverterTypeBitcoinNetwork.read(from: &buf), 
+                networkFeeSat: FfiConverterUInt64.read(from: &buf), 
+                rgbOutputSat: FfiConverterUInt64.read(from: &buf), 
+                expirationTimestamp: FfiConverterOptionUInt64.read(from: &buf), 
+                makerBtcAddress: FfiConverterOptionString.read(from: &buf), 
+                makerRgbRecipientId: FfiConverterOptionString.read(from: &buf), 
+                makerRgbScriptPubkeyHex: FfiConverterOptionString.read(from: &buf), 
+                makerRgbBlinding: FfiConverterOptionUInt64.read(from: &buf), 
+                extraOutputs: FfiConverterSequenceTypeOnchainSwapExtraOutput.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OnchainSwapOffer, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.swapId, into: &buf)
+        FfiConverterTypeOnchainSwapLeg.write(value.makerGives, into: &buf)
+        FfiConverterTypeOnchainSwapLeg.write(value.makerReceives, into: &buf)
+        FfiConverterTypeBitcoinNetwork.write(value.bitcoinNetwork, into: &buf)
+        FfiConverterUInt64.write(value.networkFeeSat, into: &buf)
+        FfiConverterUInt64.write(value.rgbOutputSat, into: &buf)
+        FfiConverterOptionUInt64.write(value.expirationTimestamp, into: &buf)
+        FfiConverterOptionString.write(value.makerBtcAddress, into: &buf)
+        FfiConverterOptionString.write(value.makerRgbRecipientId, into: &buf)
+        FfiConverterOptionString.write(value.makerRgbScriptPubkeyHex, into: &buf)
+        FfiConverterOptionUInt64.write(value.makerRgbBlinding, into: &buf)
+        FfiConverterSequenceTypeOnchainSwapExtraOutput.write(value.extraOutputs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapOffer_lift(_ buf: RustBuffer) throws -> OnchainSwapOffer {
+    return try FfiConverterTypeOnchainSwapOffer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapOffer_lower(_ value: OnchainSwapOffer) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapOffer.lower(value)
+}
+
+
+public struct OnchainSwapProposal: Equatable, Hashable {
+    public var request: OnchainSwapRequest
+    public var makerInputs: [OnchainSwapInput]
+    public var makerChangeScriptPubkeyHex: String
+    public var psbt: String
+    public var txid: String
+    public var consignments: [OnchainSwapConsignment]
+    public var makerHistory: OnchainSwapAssetHistory?
+    public var lockTime: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(request: OnchainSwapRequest, makerInputs: [OnchainSwapInput], makerChangeScriptPubkeyHex: String, psbt: String, txid: String, consignments: [OnchainSwapConsignment], makerHistory: OnchainSwapAssetHistory?, lockTime: UInt32) {
+        self.request = request
+        self.makerInputs = makerInputs
+        self.makerChangeScriptPubkeyHex = makerChangeScriptPubkeyHex
+        self.psbt = psbt
+        self.txid = txid
+        self.consignments = consignments
+        self.makerHistory = makerHistory
+        self.lockTime = lockTime
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OnchainSwapProposal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapProposal: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapProposal {
+        return
+            try OnchainSwapProposal(
+                request: FfiConverterTypeOnchainSwapRequest.read(from: &buf), 
+                makerInputs: FfiConverterSequenceTypeOnchainSwapInput.read(from: &buf), 
+                makerChangeScriptPubkeyHex: FfiConverterString.read(from: &buf), 
+                psbt: FfiConverterString.read(from: &buf), 
+                txid: FfiConverterString.read(from: &buf), 
+                consignments: FfiConverterSequenceTypeOnchainSwapConsignment.read(from: &buf), 
+                makerHistory: FfiConverterOptionTypeOnchainSwapAssetHistory.read(from: &buf), 
+                lockTime: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OnchainSwapProposal, into buf: inout [UInt8]) {
+        FfiConverterTypeOnchainSwapRequest.write(value.request, into: &buf)
+        FfiConverterSequenceTypeOnchainSwapInput.write(value.makerInputs, into: &buf)
+        FfiConverterString.write(value.makerChangeScriptPubkeyHex, into: &buf)
+        FfiConverterString.write(value.psbt, into: &buf)
+        FfiConverterString.write(value.txid, into: &buf)
+        FfiConverterSequenceTypeOnchainSwapConsignment.write(value.consignments, into: &buf)
+        FfiConverterOptionTypeOnchainSwapAssetHistory.write(value.makerHistory, into: &buf)
+        FfiConverterUInt32.write(value.lockTime, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapProposal_lift(_ buf: RustBuffer) throws -> OnchainSwapProposal {
+    return try FfiConverterTypeOnchainSwapProposal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapProposal_lower(_ value: OnchainSwapProposal) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapProposal.lower(value)
+}
+
+
+public struct OnchainSwapReceiveResult: Equatable, Hashable {
+    public var assignments: [Assignment]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(assignments: [Assignment]) {
+        self.assignments = assignments
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OnchainSwapReceiveResult: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapReceiveResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapReceiveResult {
+        return
+            try OnchainSwapReceiveResult(
+                assignments: FfiConverterSequenceTypeAssignment.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OnchainSwapReceiveResult, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeAssignment.write(value.assignments, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapReceiveResult_lift(_ buf: RustBuffer) throws -> OnchainSwapReceiveResult {
+    return try FfiConverterTypeOnchainSwapReceiveResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapReceiveResult_lower(_ value: OnchainSwapReceiveResult) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapReceiveResult.lower(value)
+}
+
+
+public struct OnchainSwapRequest: Equatable, Hashable {
+    public var offer: OnchainSwapOffer
+    public var takerInputs: [OnchainSwapInput]
+    public var takerBtcAddress: String?
+    public var takerRgbRecipientId: String?
+    public var takerRgbScriptPubkeyHex: String?
+    public var takerRgbBlinding: UInt64?
+    public var takerChangeScriptPubkeyHex: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(offer: OnchainSwapOffer, takerInputs: [OnchainSwapInput], takerBtcAddress: String?, takerRgbRecipientId: String?, takerRgbScriptPubkeyHex: String?, takerRgbBlinding: UInt64?, takerChangeScriptPubkeyHex: String) {
+        self.offer = offer
+        self.takerInputs = takerInputs
+        self.takerBtcAddress = takerBtcAddress
+        self.takerRgbRecipientId = takerRgbRecipientId
+        self.takerRgbScriptPubkeyHex = takerRgbScriptPubkeyHex
+        self.takerRgbBlinding = takerRgbBlinding
+        self.takerChangeScriptPubkeyHex = takerChangeScriptPubkeyHex
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OnchainSwapRequest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapRequest: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapRequest {
+        return
+            try OnchainSwapRequest(
+                offer: FfiConverterTypeOnchainSwapOffer.read(from: &buf), 
+                takerInputs: FfiConverterSequenceTypeOnchainSwapInput.read(from: &buf), 
+                takerBtcAddress: FfiConverterOptionString.read(from: &buf), 
+                takerRgbRecipientId: FfiConverterOptionString.read(from: &buf), 
+                takerRgbScriptPubkeyHex: FfiConverterOptionString.read(from: &buf), 
+                takerRgbBlinding: FfiConverterOptionUInt64.read(from: &buf), 
+                takerChangeScriptPubkeyHex: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OnchainSwapRequest, into buf: inout [UInt8]) {
+        FfiConverterTypeOnchainSwapOffer.write(value.offer, into: &buf)
+        FfiConverterSequenceTypeOnchainSwapInput.write(value.takerInputs, into: &buf)
+        FfiConverterOptionString.write(value.takerBtcAddress, into: &buf)
+        FfiConverterOptionString.write(value.takerRgbRecipientId, into: &buf)
+        FfiConverterOptionString.write(value.takerRgbScriptPubkeyHex, into: &buf)
+        FfiConverterOptionUInt64.write(value.takerRgbBlinding, into: &buf)
+        FfiConverterString.write(value.takerChangeScriptPubkeyHex, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapRequest_lift(_ buf: RustBuffer) throws -> OnchainSwapRequest {
+    return try FfiConverterTypeOnchainSwapRequest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapRequest_lower(_ value: OnchainSwapRequest) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapRequest.lower(value)
+}
+
+
 public struct Online: Equatable, Hashable {
     public var id: UInt64
 
@@ -5526,6 +6925,60 @@ public func FfiConverterTypeOutpoint_lift(_ buf: RustBuffer) throws -> Outpoint 
 }
 
 
+public struct OutpointAssignments: Equatable, Hashable {
+    public var outpoint: Outpoint
+    public var assignments: [Assignment]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(outpoint: Outpoint, assignments: [Assignment]) {
+        self.outpoint = outpoint
+        self.assignments = assignments
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OutpointAssignments: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOutpointAssignments: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OutpointAssignments {
+        return
+            try OutpointAssignments(
+                outpoint: FfiConverterTypeOutpoint.read(from: &buf), 
+                assignments: FfiConverterSequenceTypeAssignment.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OutpointAssignments, into buf: inout [UInt8]) {
+        FfiConverterTypeOutpoint.write(value.outpoint, into: &buf)
+        FfiConverterSequenceTypeAssignment.write(value.assignments, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOutpointAssignments_lift(_ buf: RustBuffer) throws -> OutpointAssignments {
+    return try FfiConverterTypeOutpointAssignments.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOutpointAssignments_lower(_ value: OutpointAssignments) -> RustBuffer {
+    return FfiConverterTypeOutpointAssignments.lower(value)
+}
+
+
 public struct PendingVanillaTx: Equatable, Hashable {
     public var txid: String
     public var type: WalletTransactionType
@@ -5767,6 +7220,200 @@ public func FfiConverterTypePsbtInspection_lift(_ buf: RustBuffer) throws -> Psb
 #endif
 @Sendable public func FfiConverterTypePsbtInspection_lower(_ value: PsbtInspection) -> RustBuffer {
     return FfiConverterTypePsbtInspection.lower(value)
+}
+
+
+public struct PsbtOpAllocation: Equatable, Hashable {
+    public var assetId: String
+    public var vout: UInt32?
+    public var assignment: Assignment
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(assetId: String, vout: UInt32?, assignment: Assignment) {
+        self.assetId = assetId
+        self.vout = vout
+        self.assignment = assignment
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PsbtOpAllocation: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePsbtOpAllocation: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PsbtOpAllocation {
+        return
+            try PsbtOpAllocation(
+                assetId: FfiConverterString.read(from: &buf), 
+                vout: FfiConverterOptionUInt32.read(from: &buf), 
+                assignment: FfiConverterTypeAssignment.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PsbtOpAllocation, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.assetId, into: &buf)
+        FfiConverterOptionUInt32.write(value.vout, into: &buf)
+        FfiConverterTypeAssignment.write(value.assignment, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePsbtOpAllocation_lift(_ buf: RustBuffer) throws -> PsbtOpAllocation {
+    return try FfiConverterTypePsbtOpAllocation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePsbtOpAllocation_lower(_ value: PsbtOpAllocation) -> RustBuffer {
+    return FfiConverterTypePsbtOpAllocation.lower(value)
+}
+
+
+public struct PsbtOpPrepareResult: Equatable, Hashable {
+    public var operationId: String
+    public var coloredPsbt: String
+    public var operationDir: String
+    public var allocations: [PsbtOpAllocation]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(operationId: String, coloredPsbt: String, operationDir: String, allocations: [PsbtOpAllocation]) {
+        self.operationId = operationId
+        self.coloredPsbt = coloredPsbt
+        self.operationDir = operationDir
+        self.allocations = allocations
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PsbtOpPrepareResult: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePsbtOpPrepareResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PsbtOpPrepareResult {
+        return
+            try PsbtOpPrepareResult(
+                operationId: FfiConverterString.read(from: &buf), 
+                coloredPsbt: FfiConverterString.read(from: &buf), 
+                operationDir: FfiConverterString.read(from: &buf), 
+                allocations: FfiConverterSequenceTypePsbtOpAllocation.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PsbtOpPrepareResult, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.operationId, into: &buf)
+        FfiConverterString.write(value.coloredPsbt, into: &buf)
+        FfiConverterString.write(value.operationDir, into: &buf)
+        FfiConverterSequenceTypePsbtOpAllocation.write(value.allocations, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePsbtOpPrepareResult_lift(_ buf: RustBuffer) throws -> PsbtOpPrepareResult {
+    return try FfiConverterTypePsbtOpPrepareResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePsbtOpPrepareResult_lower(_ value: PsbtOpPrepareResult) -> RustBuffer {
+    return FfiConverterTypePsbtOpPrepareResult.lower(value)
+}
+
+
+public struct PsbtOperation: Equatable, Hashable {
+    public var operationId: String
+    public var coloredPsbt: String
+    public var operationDir: String
+    public var status: PsbtOperationStatus
+    public var broadcast: PsbtBroadcastState
+    public var txid: String
+    public var allocations: [PsbtOpAllocation]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(operationId: String, coloredPsbt: String, operationDir: String, status: PsbtOperationStatus, broadcast: PsbtBroadcastState, txid: String, allocations: [PsbtOpAllocation]) {
+        self.operationId = operationId
+        self.coloredPsbt = coloredPsbt
+        self.operationDir = operationDir
+        self.status = status
+        self.broadcast = broadcast
+        self.txid = txid
+        self.allocations = allocations
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PsbtOperation: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePsbtOperation: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PsbtOperation {
+        return
+            try PsbtOperation(
+                operationId: FfiConverterString.read(from: &buf), 
+                coloredPsbt: FfiConverterString.read(from: &buf), 
+                operationDir: FfiConverterString.read(from: &buf), 
+                status: FfiConverterTypePsbtOperationStatus.read(from: &buf), 
+                broadcast: FfiConverterTypePsbtBroadcastState.read(from: &buf), 
+                txid: FfiConverterString.read(from: &buf), 
+                allocations: FfiConverterSequenceTypePsbtOpAllocation.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PsbtOperation, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.operationId, into: &buf)
+        FfiConverterString.write(value.coloredPsbt, into: &buf)
+        FfiConverterString.write(value.operationDir, into: &buf)
+        FfiConverterTypePsbtOperationStatus.write(value.status, into: &buf)
+        FfiConverterTypePsbtBroadcastState.write(value.broadcast, into: &buf)
+        FfiConverterString.write(value.txid, into: &buf)
+        FfiConverterSequenceTypePsbtOpAllocation.write(value.allocations, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePsbtOperation_lift(_ buf: RustBuffer) throws -> PsbtOperation {
+    return try FfiConverterTypePsbtOperation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePsbtOperation_lower(_ value: PsbtOperation) -> RustBuffer {
+    return FfiConverterTypePsbtOperation.lower(value)
 }
 
 
@@ -7588,6 +9235,68 @@ public func FfiConverterTypeUtxo_lift(_ buf: RustBuffer) throws -> Utxo {
 }
 
 
+public struct ValidateConsignmentResult: Equatable, Hashable {
+    public var valid: Bool
+    public var warnings: [String]?
+    public var error: String?
+    public var details: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(valid: Bool, warnings: [String]?, error: String?, details: String?) {
+        self.valid = valid
+        self.warnings = warnings
+        self.error = error
+        self.details = details
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ValidateConsignmentResult: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeValidateConsignmentResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ValidateConsignmentResult {
+        return
+            try ValidateConsignmentResult(
+                valid: FfiConverterBool.read(from: &buf), 
+                warnings: FfiConverterOptionSequenceString.read(from: &buf), 
+                error: FfiConverterOptionString.read(from: &buf), 
+                details: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ValidateConsignmentResult, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.valid, into: &buf)
+        FfiConverterOptionSequenceString.write(value.warnings, into: &buf)
+        FfiConverterOptionString.write(value.error, into: &buf)
+        FfiConverterOptionString.write(value.details, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeValidateConsignmentResult_lift(_ buf: RustBuffer) throws -> ValidateConsignmentResult {
+    return try FfiConverterTypeValidateConsignmentResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeValidateConsignmentResult_lower(_ value: ValidateConsignmentResult) -> RustBuffer {
+    return FfiConverterTypeValidateConsignmentResult.lower(value)
+}
+
+
 public struct ValidatedWitness: Equatable, Hashable {
     public var txid: String
     public var status: WitnessValidationStatus
@@ -7705,6 +9414,138 @@ public func FfiConverterTypeValidationOptions_lift(_ buf: RustBuffer) throws -> 
 #endif
 @Sendable public func FfiConverterTypeValidationOptions_lower(_ value: ValidationOptions) -> RustBuffer {
     return FfiConverterTypeValidationOptions.lower(value)
+}
+
+
+public struct VssBackupConfig: Equatable, Hashable {
+    public var serverUrl: String
+    public var storeId: String
+    public var signingKey: [UInt8]
+    public var encryptionEnabled: Bool
+    public var autoBackup: Bool
+    public var backupMode: VssBackupMode
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(serverUrl: String, storeId: String, signingKey: [UInt8], encryptionEnabled: Bool, autoBackup: Bool, backupMode: VssBackupMode) {
+        self.serverUrl = serverUrl
+        self.storeId = storeId
+        self.signingKey = signingKey
+        self.encryptionEnabled = encryptionEnabled
+        self.autoBackup = autoBackup
+        self.backupMode = backupMode
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VssBackupConfig: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVssBackupConfig: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VssBackupConfig {
+        return
+            try VssBackupConfig(
+                serverUrl: FfiConverterString.read(from: &buf), 
+                storeId: FfiConverterString.read(from: &buf), 
+                signingKey: FfiConverterSequenceUInt8.read(from: &buf), 
+                encryptionEnabled: FfiConverterBool.read(from: &buf), 
+                autoBackup: FfiConverterBool.read(from: &buf), 
+                backupMode: FfiConverterTypeVssBackupMode.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VssBackupConfig, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.serverUrl, into: &buf)
+        FfiConverterString.write(value.storeId, into: &buf)
+        FfiConverterSequenceUInt8.write(value.signingKey, into: &buf)
+        FfiConverterBool.write(value.encryptionEnabled, into: &buf)
+        FfiConverterBool.write(value.autoBackup, into: &buf)
+        FfiConverterTypeVssBackupMode.write(value.backupMode, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVssBackupConfig_lift(_ buf: RustBuffer) throws -> VssBackupConfig {
+    return try FfiConverterTypeVssBackupConfig.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVssBackupConfig_lower(_ value: VssBackupConfig) -> RustBuffer {
+    return FfiConverterTypeVssBackupConfig.lower(value)
+}
+
+
+public struct VssBackupInfo: Equatable, Hashable {
+    public var backupExists: Bool
+    public var serverVersion: Int64?
+    public var backupRequired: Bool
+    public var lastAutoBackupError: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(backupExists: Bool, serverVersion: Int64?, backupRequired: Bool, lastAutoBackupError: String?) {
+        self.backupExists = backupExists
+        self.serverVersion = serverVersion
+        self.backupRequired = backupRequired
+        self.lastAutoBackupError = lastAutoBackupError
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VssBackupInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVssBackupInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VssBackupInfo {
+        return
+            try VssBackupInfo(
+                backupExists: FfiConverterBool.read(from: &buf), 
+                serverVersion: FfiConverterOptionInt64.read(from: &buf), 
+                backupRequired: FfiConverterBool.read(from: &buf), 
+                lastAutoBackupError: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VssBackupInfo, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.backupExists, into: &buf)
+        FfiConverterOptionInt64.write(value.serverVersion, into: &buf)
+        FfiConverterBool.write(value.backupRequired, into: &buf)
+        FfiConverterOptionString.write(value.lastAutoBackupError, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVssBackupInfo_lift(_ buf: RustBuffer) throws -> VssBackupInfo {
+    return try FfiConverterTypeVssBackupInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVssBackupInfo_lower(_ value: VssBackupInfo) -> RustBuffer {
+    return FfiConverterTypeVssBackupInfo.lower(value)
 }
 
 
@@ -8809,6 +10650,138 @@ public func FfiConverterTypeIndexerProtocol_lift(_ buf: RustBuffer) throws -> In
 
 
 
+public enum OnchainSwapLegKind: Equatable, Hashable {
+    
+    case btc
+    case rgb
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension OnchainSwapLegKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapLegKind: FfiConverterRustBuffer {
+    typealias SwiftType = OnchainSwapLegKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapLegKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .btc
+        
+        case 2: return .rgb
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: OnchainSwapLegKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .btc:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .rgb:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapLegKind_lift(_ buf: RustBuffer) throws -> OnchainSwapLegKind {
+    return try FfiConverterTypeOnchainSwapLegKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapLegKind_lower(_ value: OnchainSwapLegKind) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapLegKind.lower(value)
+}
+
+
+
+
+public enum OnchainSwapRole: Equatable, Hashable {
+    
+    case maker
+    case taker
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension OnchainSwapRole: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOnchainSwapRole: FfiConverterRustBuffer {
+    typealias SwiftType = OnchainSwapRole
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OnchainSwapRole {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .maker
+        
+        case 2: return .taker
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: OnchainSwapRole, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .maker:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .taker:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOnchainSwapRole_lift(_ buf: RustBuffer) throws -> OnchainSwapRole {
+    return try FfiConverterTypeOnchainSwapRole.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOnchainSwapRole_lower(_ value: OnchainSwapRole) -> RustBuffer {
+    return FfiConverterTypeOnchainSwapRole.lower(value)
+}
+
+
+
+
 public enum Operation: Equatable, Hashable {
     
     case createUtxosToReview(psbt: String, status: MultisigVotingStatus
@@ -9108,6 +11081,242 @@ public func FfiConverterTypeOperation_lift(_ buf: RustBuffer) throws -> Operatio
 #endif
 @Sendable public func FfiConverterTypeOperation_lower(_ value: Operation) -> RustBuffer {
     return FfiConverterTypeOperation.lower(value)
+}
+
+
+
+
+public enum PsbtBroadcastState: Equatable, Hashable {
+    
+    case notAttempted
+    case attempted
+    case observed
+    case ambiguous
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PsbtBroadcastState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePsbtBroadcastState: FfiConverterRustBuffer {
+    typealias SwiftType = PsbtBroadcastState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PsbtBroadcastState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .notAttempted
+        
+        case 2: return .attempted
+        
+        case 3: return .observed
+        
+        case 4: return .ambiguous
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PsbtBroadcastState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .notAttempted:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .attempted:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .observed:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .ambiguous:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePsbtBroadcastState_lift(_ buf: RustBuffer) throws -> PsbtBroadcastState {
+    return try FfiConverterTypePsbtBroadcastState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePsbtBroadcastState_lower(_ value: PsbtBroadcastState) -> RustBuffer {
+    return FfiConverterTypePsbtBroadcastState.lower(value)
+}
+
+
+
+
+public enum PsbtOpExpiry: Equatable, Hashable {
+    
+    case `default`
+    case at(timestamp: UInt64
+    )
+    case never
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PsbtOpExpiry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePsbtOpExpiry: FfiConverterRustBuffer {
+    typealias SwiftType = PsbtOpExpiry
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PsbtOpExpiry {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .`default`
+        
+        case 2: return .at(timestamp: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 3: return .never
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PsbtOpExpiry, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .`default`:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .at(timestamp):
+            writeInt(&buf, Int32(2))
+            FfiConverterUInt64.write(timestamp, into: &buf)
+            
+        
+        case .never:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePsbtOpExpiry_lift(_ buf: RustBuffer) throws -> PsbtOpExpiry {
+    return try FfiConverterTypePsbtOpExpiry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePsbtOpExpiry_lower(_ value: PsbtOpExpiry) -> RustBuffer {
+    return FfiConverterTypePsbtOpExpiry.lower(value)
+}
+
+
+
+
+public enum PsbtOperationStatus: Equatable, Hashable {
+    
+    case prepared
+    case applied
+    case failed
+    case settled
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PsbtOperationStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePsbtOperationStatus: FfiConverterRustBuffer {
+    typealias SwiftType = PsbtOperationStatus
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PsbtOperationStatus {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .prepared
+        
+        case 2: return .applied
+        
+        case 3: return .failed
+        
+        case 4: return .settled
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PsbtOperationStatus, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .prepared:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .applied:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .settled:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePsbtOperationStatus_lift(_ buf: RustBuffer) throws -> PsbtOperationStatus {
+    return try FfiConverterTypePsbtOperationStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePsbtOperationStatus_lower(_ value: PsbtOperationStatus) -> RustBuffer {
+    return FfiConverterTypePsbtOperationStatus.lower(value)
 }
 
 
@@ -9467,6 +11676,18 @@ enum RgbLibError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
     
     
+    case VssAuth(details: String
+    )
+    case VssBackupNotFound
+    case VssError(details: String
+    )
+    case VssVersionConflict(details: String
+    )
+    case VssEncryptionRequired
+    case BatchTransferAlreadyExists(txid: String, idx: Int32
+    )
+    case UnsafeTransferHistory(details: String
+    )
     case AllocationsAlreadyAvailable
     case AssetAlreadyKnown(assetId: String
     )
@@ -9519,6 +11740,8 @@ enum RgbLibError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     case FileTooLarge(filePath: String, maxSize: UInt64
     )
     case FingerprintMismatch
+    case PsbtOperationNotFound(operationId: String
+    )
     case HashMismatch
     case Io(details: String
     )
@@ -9533,6 +11756,8 @@ enum RgbLibError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     case InsufficientAssignments(assetId: String, available: AssignmentsCollection
     )
     case InsufficientBitcoins(needed: UInt64, available: UInt64
+    )
+    case InsufficientConfirmations(needed: UInt8, got: UInt64
     )
     case Internal(details: String
     )
@@ -9552,6 +11777,8 @@ enum RgbLibError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     case InvalidColoringInfo(details: String
     )
     case InvalidConsignment
+    case InvalidContractLink(details: String
+    )
     case InvalidContentSignature
     case InvalidContract(filePath: String
     )
@@ -9579,6 +11806,10 @@ enum RgbLibError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     case InvalidFilePath(filePath: String
     )
     case InvalidFingerprint
+    case InvalidPsbtOperationStatus(details: String
+    )
+    case InvalidIncludedOutpoint(details: String
+    )
     case InvalidIndexer(details: String
     )
     case InvalidInvoice(details: String
@@ -9612,6 +11843,8 @@ enum RgbLibError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     case InvalidRejectList(details: String
     )
     case InvalidRejectListUrl(details: String
+    )
+    case InvalidRightOutpoint(details: String
     )
     case InvalidTicker(details: String
     )
@@ -9690,6 +11923,8 @@ enum RgbLibError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     )
     case RestClientBuild(details: String
     )
+    case RestoredBackupInconsistent(details: String
+    )
     case RgbInspection(details: String
     )
     case SendCancelled
@@ -9705,6 +11940,8 @@ enum RgbLibError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     case UnknownRgbSchema(schemaId: String
     )
     case UnknownTransfer(txid: String
+    )
+    case UnexpectedTransfer(details: String
     )
     case UnsupportedAddressReuse(details: String
     )
@@ -9734,6 +11971,8 @@ enum RgbLibError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     case WalletSettingMismatch(setting: String, expected: String, provided: String
     )
     case WatchOnly
+    case WitnessOutputMismatch(details: String
+    )
     case WrongOperation(txid: String
     )
     case WrongPassword
@@ -9766,385 +12005,431 @@ public struct FfiConverterTypeRgbLibError: FfiConverterRustBuffer {
         
 
         
-        case 1: return .AllocationsAlreadyAvailable
-        case 2: return .AssetAlreadyKnown(
+        case 1: return .VssAuth(
+            details: try FfiConverterString.read(from: &buf)
+            )
+        case 2: return .VssBackupNotFound
+        case 3: return .VssError(
+            details: try FfiConverterString.read(from: &buf)
+            )
+        case 4: return .VssVersionConflict(
+            details: try FfiConverterString.read(from: &buf)
+            )
+        case 5: return .VssEncryptionRequired
+        case 6: return .BatchTransferAlreadyExists(
+            txid: try FfiConverterString.read(from: &buf), 
+            idx: try FfiConverterInt32.read(from: &buf)
+            )
+        case 7: return .UnsafeTransferHistory(
+            details: try FfiConverterString.read(from: &buf)
+            )
+        case 8: return .AllocationsAlreadyAvailable
+        case 9: return .AssetAlreadyKnown(
             assetId: try FfiConverterString.read(from: &buf)
             )
-        case 3: return .AssetIdMismatch(
+        case 10: return .AssetIdMismatch(
             expected: try FfiConverterString.read(from: &buf), 
             actual: try FfiConverterString.read(from: &buf)
             )
-        case 4: return .AssetNotFound(
+        case 11: return .AssetNotFound(
             assetId: try FfiConverterString.read(from: &buf)
             )
-        case 5: return .BatchTransferNotFound(
+        case 12: return .BatchTransferNotFound(
             idx: try FfiConverterInt32.read(from: &buf)
             )
-        case 6: return .BitcoinNetworkMismatch
-        case 7: return .CannotAbortPendingVanillaTx
-        case 8: return .CannotChangeOnline
-        case 9: return .CannotCombinePsbts
-        case 10: return .CannotDeleteBatchTransfer
-        case 11: return .CannotEndTransfer(
+        case 13: return .BitcoinNetworkMismatch
+        case 14: return .CannotAbortPendingVanillaTx
+        case 15: return .CannotChangeOnline
+        case 16: return .CannotCombinePsbts
+        case 17: return .CannotDeleteBatchTransfer
+        case 18: return .CannotEndTransfer(
             txid: try FfiConverterString.read(from: &buf)
             )
-        case 12: return .CannotEstimateFees
-        case 13: return .CannotFailBatchTransfer
-        case 14: return .CannotFinalizePsbt
-        case 15: return .CannotLinkToItself
-        case 16: return .CannotProvideOutOfBandAck(
+        case 19: return .CannotEstimateFees
+        case 20: return .CannotFailBatchTransfer
+        case 21: return .CannotFinalizePsbt
+        case 22: return .CannotLinkToItself
+        case 23: return .CannotProvideOutOfBandAck(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 17: return .CannotProvideOutOfBandConsignment(
+        case 24: return .CannotProvideOutOfBandConsignment(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 18: return .CannotReuseAddress(
+        case 25: return .CannotReuseAddress(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 19: return .CannotUseSchemaOnMainnet(
+        case 26: return .CannotUseSchemaOnMainnet(
             assetSchema: try FfiConverterTypeAssetSchema.read(from: &buf)
             )
-        case 20: return .ConsignmentRejected(
+        case 27: return .ConsignmentRejected(
             opouts: try FfiConverterSequenceString.read(from: &buf)
             )
-        case 21: return .ConsignmentValidationFailed(
+        case 28: return .ConsignmentValidationFailed(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 22: return .Database(
+        case 29: return .Database(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 23: return .DuplicateProxyAuthKey(
+        case 30: return .DuplicateProxyAuthKey(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 24: return .EmptyFile(
+        case 31: return .EmptyFile(
             filePath: try FfiConverterString.read(from: &buf)
             )
-        case 25: return .EvmChainIdMismatch(
+        case 32: return .EvmChainIdMismatch(
             expected: try FfiConverterUInt64.read(from: &buf), 
             actual: try FfiConverterUInt64.read(from: &buf)
             )
-        case 26: return .ExpirationInvalid
-        case 27: return .FailedBdkSync(
+        case 33: return .ExpirationInvalid
+        case 34: return .FailedBdkSync(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 28: return .FailedBroadcast(
+        case 35: return .FailedBroadcast(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 29: return .FailedIssuance(
+        case 36: return .FailedIssuance(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 30: return .FileAlreadyExists(
+        case 37: return .FileAlreadyExists(
             path: try FfiConverterString.read(from: &buf)
             )
-        case 31: return .FileTooLarge(
+        case 38: return .FileTooLarge(
             filePath: try FfiConverterString.read(from: &buf), 
             maxSize: try FfiConverterUInt64.read(from: &buf)
             )
-        case 32: return .FingerprintMismatch
-        case 33: return .HashMismatch
-        case 34: return .Io(
+        case 39: return .FingerprintMismatch
+        case 40: return .PsbtOperationNotFound(
+            operationId: try FfiConverterString.read(from: &buf)
+            )
+        case 41: return .HashMismatch
+        case 42: return .Io(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 35: return .Inconsistency(
+        case 43: return .Inconsistency(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 36: return .Indexer(
+        case 44: return .Indexer(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 37: return .InexistentDataDir
-        case 38: return .InexistentWalletManifest(
+        case 45: return .InexistentDataDir
+        case 46: return .InexistentWalletManifest(
             path: try FfiConverterString.read(from: &buf)
             )
-        case 39: return .InsufficientAllocationSlots
-        case 40: return .InsufficientAssignments(
+        case 47: return .InsufficientAllocationSlots
+        case 48: return .InsufficientAssignments(
             assetId: try FfiConverterString.read(from: &buf), 
             available: try FfiConverterTypeAssignmentsCollection.read(from: &buf)
             )
-        case 41: return .InsufficientBitcoins(
+        case 49: return .InsufficientBitcoins(
             needed: try FfiConverterUInt64.read(from: &buf), 
             available: try FfiConverterUInt64.read(from: &buf)
             )
-        case 42: return .Internal(
+        case 50: return .InsufficientConfirmations(
+            needed: try FfiConverterUInt8.read(from: &buf), 
+            got: try FfiConverterUInt64.read(from: &buf)
+            )
+        case 51: return .Internal(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 43: return .InvalidAddress(
+        case 52: return .InvalidAddress(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 44: return .InvalidAmountZero
-        case 45: return .InvalidAssignment
-        case 46: return .InvalidAttachments(
+        case 53: return .InvalidAmountZero
+        case 54: return .InvalidAssignment
+        case 55: return .InvalidAttachments(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 47: return .InvalidBeforeBlock(
+        case 56: return .InvalidBeforeBlock(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 48: return .InvalidBitcoinKeys
-        case 49: return .InvalidBitcoinNetwork(
+        case 57: return .InvalidBitcoinKeys
+        case 58: return .InvalidBitcoinNetwork(
             network: try FfiConverterString.read(from: &buf)
             )
-        case 50: return .InvalidBurnReason(
+        case 59: return .InvalidBurnReason(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 51: return .InvalidColoringInfo(
+        case 60: return .InvalidColoringInfo(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 52: return .InvalidConsignment
-        case 53: return .InvalidContentSignature
-        case 54: return .InvalidContract(
+        case 61: return .InvalidConsignment
+        case 62: return .InvalidContractLink(
+            details: try FfiConverterString.read(from: &buf)
+            )
+        case 63: return .InvalidContentSignature
+        case 64: return .InvalidContract(
             filePath: try FfiConverterString.read(from: &buf)
             )
-        case 55: return .InvalidContractId(
+        case 65: return .InvalidContractId(
             contractId: try FfiConverterString.read(from: &buf)
             )
-        case 56: return .InvalidCosigner(
+        case 66: return .InvalidCosigner(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 57: return .InvalidDetails(
+        case 67: return .InvalidDetails(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 58: return .InvalidElectrum(
+        case 68: return .InvalidElectrum(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 59: return .InvalidEncryptedBlob(
+        case 69: return .InvalidEncryptedBlob(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 60: return .InvalidEndpointAuthSignature
-        case 61: return .InvalidEstimationBlocks
-        case 62: return .InvalidEvmChain(
+        case 70: return .InvalidEndpointAuthSignature
+        case 71: return .InvalidEstimationBlocks
+        case 72: return .InvalidEvmChain(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 63: return .InvalidEvmContractAddress(
+        case 73: return .InvalidEvmContractAddress(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 64: return .InvalidEvmRpcUrl(
+        case 74: return .InvalidEvmRpcUrl(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 65: return .InvalidExpiration
-        case 66: return .InvalidFeeRate(
+        case 75: return .InvalidExpiration
+        case 76: return .InvalidFeeRate(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 67: return .InvalidFilePath(
+        case 77: return .InvalidFilePath(
             filePath: try FfiConverterString.read(from: &buf)
             )
-        case 68: return .InvalidFingerprint
-        case 69: return .InvalidIndexer(
+        case 78: return .InvalidFingerprint
+        case 79: return .InvalidPsbtOperationStatus(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 70: return .InvalidInvoice(
+        case 80: return .InvalidIncludedOutpoint(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 71: return .InvalidLinkedContract(
+        case 81: return .InvalidIndexer(
+            details: try FfiConverterString.read(from: &buf)
+            )
+        case 82: return .InvalidInvoice(
+            details: try FfiConverterString.read(from: &buf)
+            )
+        case 83: return .InvalidLinkedContract(
             contractId: try FfiConverterString.read(from: &buf), 
             details: try FfiConverterString.read(from: &buf)
             )
-        case 72: return .InvalidMnemonic(
+        case 84: return .InvalidMnemonic(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 73: return .InvalidMultisigThreshold(
+        case 85: return .InvalidMultisigThreshold(
             required: try FfiConverterUInt8.read(from: &buf), 
             total: try FfiConverterUInt8.read(from: &buf)
             )
-        case 74: return .InvalidName(
+        case 86: return .InvalidName(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 75: return .InvalidPrecision(
+        case 87: return .InvalidPrecision(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 76: return .InvalidProxyAuthKey(
+        case 88: return .InvalidProxyAuthKey(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 77: return .InvalidProxyAuthSignature
-        case 78: return .InvalidProxyProtocol(
+        case 89: return .InvalidProxyAuthSignature
+        case 90: return .InvalidProxyProtocol(
             version: try FfiConverterString.read(from: &buf)
             )
-        case 79: return .InvalidPsbt(
+        case 91: return .InvalidPsbt(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 80: return .InvalidPubkey(
+        case 92: return .InvalidPubkey(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 81: return .InvalidQuota(
+        case 93: return .InvalidQuota(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 82: return .InvalidRecipientData(
+        case 94: return .InvalidRecipientData(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 83: return .InvalidRecipientId
-        case 84: return .InvalidRecipientMap
-        case 85: return .InvalidRecipientNetwork
-        case 86: return .InvalidRejectList(
+        case 95: return .InvalidRecipientId
+        case 96: return .InvalidRecipientMap
+        case 97: return .InvalidRecipientNetwork
+        case 98: return .InvalidRejectList(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 87: return .InvalidRejectListUrl(
+        case 99: return .InvalidRejectListUrl(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 88: return .InvalidTicker(
+        case 100: return .InvalidRightOutpoint(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 89: return .InvalidTransportEndpoint(
+        case 101: return .InvalidTicker(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 90: return .InvalidTransportEndpoints(
+        case 102: return .InvalidTransportEndpoint(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 91: return .InvalidTxid
-        case 92: return .InvalidVanillaKeychain
-        case 93: return .InvalidWitnessVersion(
+        case 103: return .InvalidTransportEndpoints(
+            details: try FfiConverterString.read(from: &buf)
+            )
+        case 104: return .InvalidTxid
+        case 105: return .InvalidVanillaKeychain
+        case 106: return .InvalidWitnessVersion(
             witnessVersion: try FfiConverterString.read(from: &buf)
             )
-        case 94: return .InvoiceExpired
-        case 95: return .InvoiceNotReserved
-        case 96: return .InvoiceQuotaExceeded
-        case 97: return .LastMintRight
-        case 98: return .MaxFeeExceeded(
+        case 107: return .InvoiceExpired
+        case 108: return .InvoiceNotReserved
+        case 109: return .InvoiceQuotaExceeded
+        case 110: return .LastMintRight
+        case 111: return .MaxFeeExceeded(
             txid: try FfiConverterString.read(from: &buf)
             )
-        case 99: return .MinFeeNotMet(
+        case 112: return .MinFeeNotMet(
             txid: try FfiConverterString.read(from: &buf)
             )
-        case 100: return .MintLockExpired(
+        case 113: return .MintLockExpired(
             opid: try FfiConverterString.read(from: &buf), 
             beforeBlock: try FfiConverterUInt64.read(from: &buf)
             )
-        case 101: return .MintLockNotFound(
+        case 114: return .MintLockNotFound(
             opid: try FfiConverterString.read(from: &buf)
             )
-        case 102: return .MultisigCannotMarkOperationProcessed(
+        case 115: return .MultisigCannotMarkOperationProcessed(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 103: return .MultisigCannotRespondToOperation(
+        case 116: return .MultisigCannotRespondToOperation(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 104: return .MultisigHubService(
+        case 117: return .MultisigHubService(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 105: return .MultisigLegacyOperation(
+        case 118: return .MultisigLegacyOperation(
             operationIdx: try FfiConverterInt32.read(from: &buf)
             )
-        case 106: return .MultisigOperationInProgress
-        case 107: return .MultisigOperationNotFound(
+        case 119: return .MultisigOperationInProgress
+        case 120: return .MultisigOperationNotFound(
             operationIdx: try FfiConverterInt32.read(from: &buf)
             )
-        case 108: return .MultisigTransferStatusMismatch
-        case 109: return .MultisigUnexpectedData(
+        case 121: return .MultisigTransferStatusMismatch
+        case 122: return .MultisigUnexpectedData(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 110: return .MultisigUserNotCosigner
-        case 111: return .Network(
+        case 123: return .MultisigUserNotCosigner
+        case 124: return .Network(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 112: return .NoClaimResolver
-        case 113: return .NoBurnAmount
-        case 114: return .NoConsignment
-        case 115: return .NoCosignersSupplied
-        case 116: return .NoEvmRpcUrl(
+        case 125: return .NoClaimResolver
+        case 126: return .NoBurnAmount
+        case 127: return .NoConsignment
+        case 128: return .NoCosignersSupplied
+        case 129: return .NoEvmRpcUrl(
             chainId: try FfiConverterUInt64.read(from: &buf)
             )
-        case 117: return .NoInflationAmounts
-        case 118: return .NoIssuanceAmounts
-        case 119: return .NoKeysSupplied
-        case 120: return .NoMaxAllocationsPerUtxo
-        case 121: return .NoMedia
-        case 122: return .NoMintRights
-        case 123: return .NoReceiveAmount
-        case 124: return .NoRejectListResolver
-        case 125: return .NoSupportedSchemas
-        case 126: return .NoValidTransportEndpoint
-        case 127: return .Offline
-        case 128: return .OffchainTxidNotFound(
+        case 130: return .NoInflationAmounts
+        case 131: return .NoIssuanceAmounts
+        case 132: return .NoKeysSupplied
+        case 133: return .NoMaxAllocationsPerUtxo
+        case 134: return .NoMedia
+        case 135: return .NoMintRights
+        case 136: return .NoReceiveAmount
+        case 137: return .NoRejectListResolver
+        case 138: return .NoSupportedSchemas
+        case 139: return .NoValidTransportEndpoint
+        case 140: return .Offline
+        case 141: return .OffchainTxidNotFound(
             txid: try FfiConverterString.read(from: &buf)
             )
-        case 129: return .OnlineNeeded
-        case 130: return .OperationExpired
-        case 131: return .OperationNotFound
-        case 132: return .OutputBelowDustLimit
-        case 133: return .Proxy(
+        case 142: return .OnlineNeeded
+        case 143: return .OperationExpired
+        case 144: return .OperationNotFound
+        case 145: return .OutputBelowDustLimit
+        case 146: return .Proxy(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 134: return .ProxyCannotChange(
+        case 147: return .ProxyCannotChange(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 135: return .ProxyDraining
-        case 136: return .ProxyTooManyMedia
-        case 137: return .ProxyTxAlreadyReleased
-        case 138: return .PsbtInspection(
+        case 148: return .ProxyDraining
+        case 149: return .ProxyTooManyMedia
+        case 150: return .ProxyTxAlreadyReleased
+        case 151: return .PsbtInspection(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 139: return .RecipientIdAlreadyUsed
-        case 140: return .RecipientIdDuplicated
-        case 141: return .RejectListService(
+        case 152: return .RecipientIdAlreadyUsed
+        case 153: return .RecipientIdDuplicated
+        case 154: return .RejectListService(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 142: return .RestClientBuild(
+        case 155: return .RestClientBuild(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 143: return .RgbInspection(
+        case 156: return .RestoredBackupInconsistent(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 144: return .SendCancelled
-        case 145: return .SignedTxCleared
-        case 146: return .TooHighInflationAmounts
-        case 147: return .TooHighIssuanceAmounts
-        case 148: return .TooManyCosigners
-        case 149: return .TooManySignaturesInPsbt
-        case 150: return .TransferIdDeleted
-        case 151: return .TransferIdInUse
-        case 152: return .UnknownLinkedContract(
+        case 157: return .RgbInspection(
+            details: try FfiConverterString.read(from: &buf)
+            )
+        case 158: return .SendCancelled
+        case 159: return .SignedTxCleared
+        case 160: return .TooHighInflationAmounts
+        case 161: return .TooHighIssuanceAmounts
+        case 162: return .TooManyCosigners
+        case 163: return .TooManySignaturesInPsbt
+        case 164: return .TransferIdDeleted
+        case 165: return .TransferIdInUse
+        case 166: return .UnknownLinkedContract(
             contractId: try FfiConverterString.read(from: &buf)
             )
-        case 153: return .UnknownRgbSchema(
+        case 167: return .UnknownRgbSchema(
             schemaId: try FfiConverterString.read(from: &buf)
             )
-        case 154: return .UnknownTransfer(
+        case 168: return .UnknownTransfer(
             txid: try FfiConverterString.read(from: &buf)
             )
-        case 155: return .UnsupportedAddressReuse(
+        case 169: return .UnexpectedTransfer(
             details: try FfiConverterString.read(from: &buf)
             )
-        case 156: return .UnsupportedBackupVersion(
+        case 170: return .UnsupportedAddressReuse(
+            details: try FfiConverterString.read(from: &buf)
+            )
+        case 171: return .UnsupportedBackupVersion(
             version: try FfiConverterString.read(from: &buf)
             )
-        case 157: return .UnsupportedBurn(
+        case 172: return .UnsupportedBurn(
             assetSchema: try FfiConverterTypeAssetSchema.read(from: &buf)
             )
-        case 158: return .UnsupportedInflation(
+        case 173: return .UnsupportedInflation(
             assetSchema: try FfiConverterTypeAssetSchema.read(from: &buf)
             )
-        case 159: return .UnsupportedLayer1(
+        case 174: return .UnsupportedLayer1(
             layer1: try FfiConverterString.read(from: &buf)
             )
-        case 160: return .UnsupportedLink(
+        case 175: return .UnsupportedLink(
             assetSchema: try FfiConverterTypeAssetSchema.read(from: &buf)
             )
-        case 161: return .UnsupportedMint(
+        case 176: return .UnsupportedMint(
             assetSchema: try FfiConverterTypeAssetSchema.read(from: &buf)
             )
-        case 162: return .UnsupportedSchema(
+        case 177: return .UnsupportedSchema(
             assetSchema: try FfiConverterTypeAssetSchema.read(from: &buf)
             )
-        case 163: return .UnsupportedTransportType
-        case 164: return .UnsupportedWalletManifestVersion(
+        case 178: return .UnsupportedTransportType
+        case 179: return .UnsupportedWalletManifestVersion(
             version: try FfiConverterString.read(from: &buf)
             )
-        case 165: return .WalletAlreadyOpen(
+        case 180: return .WalletAlreadyOpen(
             path: try FfiConverterString.read(from: &buf)
             )
-        case 166: return .WalletDirAlreadyExists(
+        case 181: return .WalletDirAlreadyExists(
             path: try FfiConverterString.read(from: &buf)
             )
-        case 167: return .WalletRestoreIncomplete(
+        case 182: return .WalletRestoreIncomplete(
             path: try FfiConverterString.read(from: &buf)
             )
-        case 168: return .WalletSettingMismatch(
+        case 183: return .WalletSettingMismatch(
             setting: try FfiConverterString.read(from: &buf), 
             expected: try FfiConverterString.read(from: &buf), 
             provided: try FfiConverterString.read(from: &buf)
             )
-        case 169: return .WatchOnly
-        case 170: return .WrongOperation(
+        case 184: return .WatchOnly
+        case 185: return .WitnessOutputMismatch(
+            details: try FfiConverterString.read(from: &buf)
+            )
+        case 186: return .WrongOperation(
             txid: try FfiConverterString.read(from: &buf)
             )
-        case 171: return .WrongPassword
+        case 187: return .WrongPassword
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -10157,797 +12442,877 @@ public struct FfiConverterTypeRgbLibError: FfiConverterRustBuffer {
 
         
         
-        case .AllocationsAlreadyAvailable:
+        case let .VssAuth(details):
             writeInt(&buf, Int32(1))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case .VssBackupNotFound:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .VssError(details):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .VssVersionConflict(details):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case .VssEncryptionRequired:
+            writeInt(&buf, Int32(5))
+        
+        
+        case let .BatchTransferAlreadyExists(txid,idx):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(txid, into: &buf)
+            FfiConverterInt32.write(idx, into: &buf)
+            
+        
+        case let .UnsafeTransferHistory(details):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case .AllocationsAlreadyAvailable:
+            writeInt(&buf, Int32(8))
         
         
         case let .AssetAlreadyKnown(assetId):
-            writeInt(&buf, Int32(2))
+            writeInt(&buf, Int32(9))
             FfiConverterString.write(assetId, into: &buf)
             
         
         case let .AssetIdMismatch(expected,actual):
-            writeInt(&buf, Int32(3))
+            writeInt(&buf, Int32(10))
             FfiConverterString.write(expected, into: &buf)
             FfiConverterString.write(actual, into: &buf)
             
         
         case let .AssetNotFound(assetId):
-            writeInt(&buf, Int32(4))
+            writeInt(&buf, Int32(11))
             FfiConverterString.write(assetId, into: &buf)
             
         
         case let .BatchTransferNotFound(idx):
-            writeInt(&buf, Int32(5))
+            writeInt(&buf, Int32(12))
             FfiConverterInt32.write(idx, into: &buf)
             
         
         case .BitcoinNetworkMismatch:
-            writeInt(&buf, Int32(6))
+            writeInt(&buf, Int32(13))
         
         
         case .CannotAbortPendingVanillaTx:
-            writeInt(&buf, Int32(7))
+            writeInt(&buf, Int32(14))
         
         
         case .CannotChangeOnline:
-            writeInt(&buf, Int32(8))
+            writeInt(&buf, Int32(15))
         
         
         case .CannotCombinePsbts:
-            writeInt(&buf, Int32(9))
+            writeInt(&buf, Int32(16))
         
         
         case .CannotDeleteBatchTransfer:
-            writeInt(&buf, Int32(10))
+            writeInt(&buf, Int32(17))
         
         
         case let .CannotEndTransfer(txid):
-            writeInt(&buf, Int32(11))
+            writeInt(&buf, Int32(18))
             FfiConverterString.write(txid, into: &buf)
             
         
         case .CannotEstimateFees:
-            writeInt(&buf, Int32(12))
+            writeInt(&buf, Int32(19))
         
         
         case .CannotFailBatchTransfer:
-            writeInt(&buf, Int32(13))
+            writeInt(&buf, Int32(20))
         
         
         case .CannotFinalizePsbt:
-            writeInt(&buf, Int32(14))
+            writeInt(&buf, Int32(21))
         
         
         case .CannotLinkToItself:
-            writeInt(&buf, Int32(15))
+            writeInt(&buf, Int32(22))
         
         
         case let .CannotProvideOutOfBandAck(details):
-            writeInt(&buf, Int32(16))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .CannotProvideOutOfBandConsignment(details):
-            writeInt(&buf, Int32(17))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .CannotReuseAddress(details):
-            writeInt(&buf, Int32(18))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .CannotUseSchemaOnMainnet(assetSchema):
-            writeInt(&buf, Int32(19))
-            FfiConverterTypeAssetSchema.write(assetSchema, into: &buf)
-            
-        
-        case let .ConsignmentRejected(opouts):
-            writeInt(&buf, Int32(20))
-            FfiConverterSequenceString.write(opouts, into: &buf)
-            
-        
-        case let .ConsignmentValidationFailed(details):
-            writeInt(&buf, Int32(21))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .Database(details):
-            writeInt(&buf, Int32(22))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .DuplicateProxyAuthKey(details):
             writeInt(&buf, Int32(23))
             FfiConverterString.write(details, into: &buf)
             
         
-        case let .EmptyFile(filePath):
+        case let .CannotProvideOutOfBandConsignment(details):
             writeInt(&buf, Int32(24))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .CannotReuseAddress(details):
+            writeInt(&buf, Int32(25))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .CannotUseSchemaOnMainnet(assetSchema):
+            writeInt(&buf, Int32(26))
+            FfiConverterTypeAssetSchema.write(assetSchema, into: &buf)
+            
+        
+        case let .ConsignmentRejected(opouts):
+            writeInt(&buf, Int32(27))
+            FfiConverterSequenceString.write(opouts, into: &buf)
+            
+        
+        case let .ConsignmentValidationFailed(details):
+            writeInt(&buf, Int32(28))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .Database(details):
+            writeInt(&buf, Int32(29))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .DuplicateProxyAuthKey(details):
+            writeInt(&buf, Int32(30))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .EmptyFile(filePath):
+            writeInt(&buf, Int32(31))
             FfiConverterString.write(filePath, into: &buf)
             
         
         case let .EvmChainIdMismatch(expected,actual):
-            writeInt(&buf, Int32(25))
+            writeInt(&buf, Int32(32))
             FfiConverterUInt64.write(expected, into: &buf)
             FfiConverterUInt64.write(actual, into: &buf)
             
         
         case .ExpirationInvalid:
-            writeInt(&buf, Int32(26))
+            writeInt(&buf, Int32(33))
         
         
         case let .FailedBdkSync(details):
-            writeInt(&buf, Int32(27))
+            writeInt(&buf, Int32(34))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .FailedBroadcast(details):
-            writeInt(&buf, Int32(28))
+            writeInt(&buf, Int32(35))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .FailedIssuance(details):
-            writeInt(&buf, Int32(29))
+            writeInt(&buf, Int32(36))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .FileAlreadyExists(path):
-            writeInt(&buf, Int32(30))
+            writeInt(&buf, Int32(37))
             FfiConverterString.write(path, into: &buf)
             
         
         case let .FileTooLarge(filePath,maxSize):
-            writeInt(&buf, Int32(31))
+            writeInt(&buf, Int32(38))
             FfiConverterString.write(filePath, into: &buf)
             FfiConverterUInt64.write(maxSize, into: &buf)
             
         
         case .FingerprintMismatch:
-            writeInt(&buf, Int32(32))
+            writeInt(&buf, Int32(39))
         
+        
+        case let .PsbtOperationNotFound(operationId):
+            writeInt(&buf, Int32(40))
+            FfiConverterString.write(operationId, into: &buf)
+            
         
         case .HashMismatch:
-            writeInt(&buf, Int32(33))
+            writeInt(&buf, Int32(41))
         
         
         case let .Io(details):
-            writeInt(&buf, Int32(34))
+            writeInt(&buf, Int32(42))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .Inconsistency(details):
-            writeInt(&buf, Int32(35))
+            writeInt(&buf, Int32(43))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .Indexer(details):
-            writeInt(&buf, Int32(36))
+            writeInt(&buf, Int32(44))
             FfiConverterString.write(details, into: &buf)
             
         
         case .InexistentDataDir:
-            writeInt(&buf, Int32(37))
+            writeInt(&buf, Int32(45))
         
         
         case let .InexistentWalletManifest(path):
-            writeInt(&buf, Int32(38))
+            writeInt(&buf, Int32(46))
             FfiConverterString.write(path, into: &buf)
             
         
         case .InsufficientAllocationSlots:
-            writeInt(&buf, Int32(39))
+            writeInt(&buf, Int32(47))
         
         
         case let .InsufficientAssignments(assetId,available):
-            writeInt(&buf, Int32(40))
+            writeInt(&buf, Int32(48))
             FfiConverterString.write(assetId, into: &buf)
             FfiConverterTypeAssignmentsCollection.write(available, into: &buf)
             
         
         case let .InsufficientBitcoins(needed,available):
-            writeInt(&buf, Int32(41))
+            writeInt(&buf, Int32(49))
             FfiConverterUInt64.write(needed, into: &buf)
             FfiConverterUInt64.write(available, into: &buf)
             
         
-        case let .Internal(details):
-            writeInt(&buf, Int32(42))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .InvalidAddress(details):
-            writeInt(&buf, Int32(43))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case .InvalidAmountZero:
-            writeInt(&buf, Int32(44))
-        
-        
-        case .InvalidAssignment:
-            writeInt(&buf, Int32(45))
-        
-        
-        case let .InvalidAttachments(details):
-            writeInt(&buf, Int32(46))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .InvalidBeforeBlock(details):
-            writeInt(&buf, Int32(47))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case .InvalidBitcoinKeys:
-            writeInt(&buf, Int32(48))
-        
-        
-        case let .InvalidBitcoinNetwork(network):
-            writeInt(&buf, Int32(49))
-            FfiConverterString.write(network, into: &buf)
-            
-        
-        case let .InvalidBurnReason(details):
+        case let .InsufficientConfirmations(needed,got):
             writeInt(&buf, Int32(50))
-            FfiConverterString.write(details, into: &buf)
+            FfiConverterUInt8.write(needed, into: &buf)
+            FfiConverterUInt64.write(got, into: &buf)
             
         
-        case let .InvalidColoringInfo(details):
+        case let .Internal(details):
             writeInt(&buf, Int32(51))
             FfiConverterString.write(details, into: &buf)
             
         
-        case .InvalidConsignment:
+        case let .InvalidAddress(details):
             writeInt(&buf, Int32(52))
+            FfiConverterString.write(details, into: &buf)
+            
         
-        
-        case .InvalidContentSignature:
+        case .InvalidAmountZero:
             writeInt(&buf, Int32(53))
         
         
-        case let .InvalidContract(filePath):
+        case .InvalidAssignment:
             writeInt(&buf, Int32(54))
-            FfiConverterString.write(filePath, into: &buf)
-            
         
-        case let .InvalidContractId(contractId):
+        
+        case let .InvalidAttachments(details):
             writeInt(&buf, Int32(55))
-            FfiConverterString.write(contractId, into: &buf)
+            FfiConverterString.write(details, into: &buf)
             
         
-        case let .InvalidCosigner(details):
+        case let .InvalidBeforeBlock(details):
             writeInt(&buf, Int32(56))
             FfiConverterString.write(details, into: &buf)
             
         
-        case let .InvalidDetails(details):
+        case .InvalidBitcoinKeys:
             writeInt(&buf, Int32(57))
-            FfiConverterString.write(details, into: &buf)
-            
         
-        case let .InvalidElectrum(details):
+        
+        case let .InvalidBitcoinNetwork(network):
             writeInt(&buf, Int32(58))
-            FfiConverterString.write(details, into: &buf)
+            FfiConverterString.write(network, into: &buf)
             
         
-        case let .InvalidEncryptedBlob(details):
+        case let .InvalidBurnReason(details):
             writeInt(&buf, Int32(59))
             FfiConverterString.write(details, into: &buf)
             
         
-        case .InvalidEndpointAuthSignature:
+        case let .InvalidColoringInfo(details):
             writeInt(&buf, Int32(60))
+            FfiConverterString.write(details, into: &buf)
+            
         
-        
-        case .InvalidEstimationBlocks:
+        case .InvalidConsignment:
             writeInt(&buf, Int32(61))
         
         
-        case let .InvalidEvmChain(details):
+        case let .InvalidContractLink(details):
             writeInt(&buf, Int32(62))
             FfiConverterString.write(details, into: &buf)
             
         
-        case let .InvalidEvmContractAddress(details):
+        case .InvalidContentSignature:
             writeInt(&buf, Int32(63))
-            FfiConverterString.write(details, into: &buf)
-            
         
-        case let .InvalidEvmRpcUrl(details):
+        
+        case let .InvalidContract(filePath):
             writeInt(&buf, Int32(64))
-            FfiConverterString.write(details, into: &buf)
+            FfiConverterString.write(filePath, into: &buf)
             
         
-        case .InvalidExpiration:
+        case let .InvalidContractId(contractId):
             writeInt(&buf, Int32(65))
+            FfiConverterString.write(contractId, into: &buf)
+            
         
-        
-        case let .InvalidFeeRate(details):
+        case let .InvalidCosigner(details):
             writeInt(&buf, Int32(66))
             FfiConverterString.write(details, into: &buf)
             
         
-        case let .InvalidFilePath(filePath):
+        case let .InvalidDetails(details):
             writeInt(&buf, Int32(67))
-            FfiConverterString.write(filePath, into: &buf)
+            FfiConverterString.write(details, into: &buf)
             
         
-        case .InvalidFingerprint:
+        case let .InvalidElectrum(details):
             writeInt(&buf, Int32(68))
+            FfiConverterString.write(details, into: &buf)
+            
         
-        
-        case let .InvalidIndexer(details):
+        case let .InvalidEncryptedBlob(details):
             writeInt(&buf, Int32(69))
             FfiConverterString.write(details, into: &buf)
             
         
-        case let .InvalidInvoice(details):
+        case .InvalidEndpointAuthSignature:
             writeInt(&buf, Int32(70))
+        
+        
+        case .InvalidEstimationBlocks:
+            writeInt(&buf, Int32(71))
+        
+        
+        case let .InvalidEvmChain(details):
+            writeInt(&buf, Int32(72))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidEvmContractAddress(details):
+            writeInt(&buf, Int32(73))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidEvmRpcUrl(details):
+            writeInt(&buf, Int32(74))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case .InvalidExpiration:
+            writeInt(&buf, Int32(75))
+        
+        
+        case let .InvalidFeeRate(details):
+            writeInt(&buf, Int32(76))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidFilePath(filePath):
+            writeInt(&buf, Int32(77))
+            FfiConverterString.write(filePath, into: &buf)
+            
+        
+        case .InvalidFingerprint:
+            writeInt(&buf, Int32(78))
+        
+        
+        case let .InvalidPsbtOperationStatus(details):
+            writeInt(&buf, Int32(79))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidIncludedOutpoint(details):
+            writeInt(&buf, Int32(80))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidIndexer(details):
+            writeInt(&buf, Int32(81))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidInvoice(details):
+            writeInt(&buf, Int32(82))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .InvalidLinkedContract(contractId,details):
-            writeInt(&buf, Int32(71))
+            writeInt(&buf, Int32(83))
             FfiConverterString.write(contractId, into: &buf)
             FfiConverterString.write(details, into: &buf)
             
         
         case let .InvalidMnemonic(details):
-            writeInt(&buf, Int32(72))
+            writeInt(&buf, Int32(84))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .InvalidMultisigThreshold(required,total):
-            writeInt(&buf, Int32(73))
+            writeInt(&buf, Int32(85))
             FfiConverterUInt8.write(required, into: &buf)
             FfiConverterUInt8.write(total, into: &buf)
             
         
         case let .InvalidName(details):
-            writeInt(&buf, Int32(74))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .InvalidPrecision(details):
-            writeInt(&buf, Int32(75))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .InvalidProxyAuthKey(details):
-            writeInt(&buf, Int32(76))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case .InvalidProxyAuthSignature:
-            writeInt(&buf, Int32(77))
-        
-        
-        case let .InvalidProxyProtocol(version):
-            writeInt(&buf, Int32(78))
-            FfiConverterString.write(version, into: &buf)
-            
-        
-        case let .InvalidPsbt(details):
-            writeInt(&buf, Int32(79))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .InvalidPubkey(details):
-            writeInt(&buf, Int32(80))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .InvalidQuota(details):
-            writeInt(&buf, Int32(81))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .InvalidRecipientData(details):
-            writeInt(&buf, Int32(82))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case .InvalidRecipientId:
-            writeInt(&buf, Int32(83))
-        
-        
-        case .InvalidRecipientMap:
-            writeInt(&buf, Int32(84))
-        
-        
-        case .InvalidRecipientNetwork:
-            writeInt(&buf, Int32(85))
-        
-        
-        case let .InvalidRejectList(details):
             writeInt(&buf, Int32(86))
             FfiConverterString.write(details, into: &buf)
             
         
-        case let .InvalidRejectListUrl(details):
+        case let .InvalidPrecision(details):
             writeInt(&buf, Int32(87))
             FfiConverterString.write(details, into: &buf)
             
         
-        case let .InvalidTicker(details):
+        case let .InvalidProxyAuthKey(details):
             writeInt(&buf, Int32(88))
             FfiConverterString.write(details, into: &buf)
             
         
-        case let .InvalidTransportEndpoint(details):
+        case .InvalidProxyAuthSignature:
             writeInt(&buf, Int32(89))
+        
+        
+        case let .InvalidProxyProtocol(version):
+            writeInt(&buf, Int32(90))
+            FfiConverterString.write(version, into: &buf)
+            
+        
+        case let .InvalidPsbt(details):
+            writeInt(&buf, Int32(91))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidPubkey(details):
+            writeInt(&buf, Int32(92))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidQuota(details):
+            writeInt(&buf, Int32(93))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidRecipientData(details):
+            writeInt(&buf, Int32(94))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case .InvalidRecipientId:
+            writeInt(&buf, Int32(95))
+        
+        
+        case .InvalidRecipientMap:
+            writeInt(&buf, Int32(96))
+        
+        
+        case .InvalidRecipientNetwork:
+            writeInt(&buf, Int32(97))
+        
+        
+        case let .InvalidRejectList(details):
+            writeInt(&buf, Int32(98))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidRejectListUrl(details):
+            writeInt(&buf, Int32(99))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidRightOutpoint(details):
+            writeInt(&buf, Int32(100))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidTicker(details):
+            writeInt(&buf, Int32(101))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .InvalidTransportEndpoint(details):
+            writeInt(&buf, Int32(102))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .InvalidTransportEndpoints(details):
-            writeInt(&buf, Int32(90))
+            writeInt(&buf, Int32(103))
             FfiConverterString.write(details, into: &buf)
             
         
         case .InvalidTxid:
-            writeInt(&buf, Int32(91))
+            writeInt(&buf, Int32(104))
         
         
         case .InvalidVanillaKeychain:
-            writeInt(&buf, Int32(92))
+            writeInt(&buf, Int32(105))
         
         
         case let .InvalidWitnessVersion(witnessVersion):
-            writeInt(&buf, Int32(93))
+            writeInt(&buf, Int32(106))
             FfiConverterString.write(witnessVersion, into: &buf)
             
         
         case .InvoiceExpired:
-            writeInt(&buf, Int32(94))
+            writeInt(&buf, Int32(107))
         
         
         case .InvoiceNotReserved:
-            writeInt(&buf, Int32(95))
+            writeInt(&buf, Int32(108))
         
         
         case .InvoiceQuotaExceeded:
-            writeInt(&buf, Int32(96))
+            writeInt(&buf, Int32(109))
         
         
         case .LastMintRight:
-            writeInt(&buf, Int32(97))
+            writeInt(&buf, Int32(110))
         
         
         case let .MaxFeeExceeded(txid):
-            writeInt(&buf, Int32(98))
+            writeInt(&buf, Int32(111))
             FfiConverterString.write(txid, into: &buf)
             
         
         case let .MinFeeNotMet(txid):
-            writeInt(&buf, Int32(99))
+            writeInt(&buf, Int32(112))
             FfiConverterString.write(txid, into: &buf)
             
         
         case let .MintLockExpired(opid,beforeBlock):
-            writeInt(&buf, Int32(100))
+            writeInt(&buf, Int32(113))
             FfiConverterString.write(opid, into: &buf)
             FfiConverterUInt64.write(beforeBlock, into: &buf)
             
         
         case let .MintLockNotFound(opid):
-            writeInt(&buf, Int32(101))
+            writeInt(&buf, Int32(114))
             FfiConverterString.write(opid, into: &buf)
             
         
         case let .MultisigCannotMarkOperationProcessed(details):
-            writeInt(&buf, Int32(102))
+            writeInt(&buf, Int32(115))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .MultisigCannotRespondToOperation(details):
-            writeInt(&buf, Int32(103))
+            writeInt(&buf, Int32(116))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .MultisigHubService(details):
-            writeInt(&buf, Int32(104))
+            writeInt(&buf, Int32(117))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .MultisigLegacyOperation(operationIdx):
-            writeInt(&buf, Int32(105))
+            writeInt(&buf, Int32(118))
             FfiConverterInt32.write(operationIdx, into: &buf)
             
         
         case .MultisigOperationInProgress:
-            writeInt(&buf, Int32(106))
+            writeInt(&buf, Int32(119))
         
         
         case let .MultisigOperationNotFound(operationIdx):
-            writeInt(&buf, Int32(107))
+            writeInt(&buf, Int32(120))
             FfiConverterInt32.write(operationIdx, into: &buf)
             
         
         case .MultisigTransferStatusMismatch:
-            writeInt(&buf, Int32(108))
+            writeInt(&buf, Int32(121))
         
         
         case let .MultisigUnexpectedData(details):
-            writeInt(&buf, Int32(109))
+            writeInt(&buf, Int32(122))
             FfiConverterString.write(details, into: &buf)
             
         
         case .MultisigUserNotCosigner:
-            writeInt(&buf, Int32(110))
+            writeInt(&buf, Int32(123))
         
         
         case let .Network(details):
-            writeInt(&buf, Int32(111))
+            writeInt(&buf, Int32(124))
             FfiConverterString.write(details, into: &buf)
             
         
         case .NoClaimResolver:
-            writeInt(&buf, Int32(112))
+            writeInt(&buf, Int32(125))
         
         
         case .NoBurnAmount:
-            writeInt(&buf, Int32(113))
+            writeInt(&buf, Int32(126))
         
         
         case .NoConsignment:
-            writeInt(&buf, Int32(114))
+            writeInt(&buf, Int32(127))
         
         
         case .NoCosignersSupplied:
-            writeInt(&buf, Int32(115))
+            writeInt(&buf, Int32(128))
         
         
         case let .NoEvmRpcUrl(chainId):
-            writeInt(&buf, Int32(116))
+            writeInt(&buf, Int32(129))
             FfiConverterUInt64.write(chainId, into: &buf)
             
         
         case .NoInflationAmounts:
-            writeInt(&buf, Int32(117))
+            writeInt(&buf, Int32(130))
         
         
         case .NoIssuanceAmounts:
-            writeInt(&buf, Int32(118))
+            writeInt(&buf, Int32(131))
         
         
         case .NoKeysSupplied:
-            writeInt(&buf, Int32(119))
+            writeInt(&buf, Int32(132))
         
         
         case .NoMaxAllocationsPerUtxo:
-            writeInt(&buf, Int32(120))
+            writeInt(&buf, Int32(133))
         
         
         case .NoMedia:
-            writeInt(&buf, Int32(121))
+            writeInt(&buf, Int32(134))
         
         
         case .NoMintRights:
-            writeInt(&buf, Int32(122))
+            writeInt(&buf, Int32(135))
         
         
         case .NoReceiveAmount:
-            writeInt(&buf, Int32(123))
+            writeInt(&buf, Int32(136))
         
         
         case .NoRejectListResolver:
-            writeInt(&buf, Int32(124))
+            writeInt(&buf, Int32(137))
         
         
         case .NoSupportedSchemas:
-            writeInt(&buf, Int32(125))
+            writeInt(&buf, Int32(138))
         
         
         case .NoValidTransportEndpoint:
-            writeInt(&buf, Int32(126))
+            writeInt(&buf, Int32(139))
         
         
         case .Offline:
-            writeInt(&buf, Int32(127))
+            writeInt(&buf, Int32(140))
         
         
         case let .OffchainTxidNotFound(txid):
-            writeInt(&buf, Int32(128))
+            writeInt(&buf, Int32(141))
             FfiConverterString.write(txid, into: &buf)
             
         
         case .OnlineNeeded:
-            writeInt(&buf, Int32(129))
+            writeInt(&buf, Int32(142))
         
         
         case .OperationExpired:
-            writeInt(&buf, Int32(130))
+            writeInt(&buf, Int32(143))
         
         
         case .OperationNotFound:
-            writeInt(&buf, Int32(131))
+            writeInt(&buf, Int32(144))
         
         
         case .OutputBelowDustLimit:
-            writeInt(&buf, Int32(132))
+            writeInt(&buf, Int32(145))
         
         
         case let .Proxy(details):
-            writeInt(&buf, Int32(133))
+            writeInt(&buf, Int32(146))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .ProxyCannotChange(details):
-            writeInt(&buf, Int32(134))
+            writeInt(&buf, Int32(147))
             FfiConverterString.write(details, into: &buf)
             
         
         case .ProxyDraining:
-            writeInt(&buf, Int32(135))
+            writeInt(&buf, Int32(148))
         
         
         case .ProxyTooManyMedia:
-            writeInt(&buf, Int32(136))
+            writeInt(&buf, Int32(149))
         
         
         case .ProxyTxAlreadyReleased:
-            writeInt(&buf, Int32(137))
+            writeInt(&buf, Int32(150))
         
         
         case let .PsbtInspection(details):
-            writeInt(&buf, Int32(138))
+            writeInt(&buf, Int32(151))
             FfiConverterString.write(details, into: &buf)
             
         
         case .RecipientIdAlreadyUsed:
-            writeInt(&buf, Int32(139))
+            writeInt(&buf, Int32(152))
         
         
         case .RecipientIdDuplicated:
-            writeInt(&buf, Int32(140))
+            writeInt(&buf, Int32(153))
         
         
         case let .RejectListService(details):
-            writeInt(&buf, Int32(141))
+            writeInt(&buf, Int32(154))
             FfiConverterString.write(details, into: &buf)
             
         
         case let .RestClientBuild(details):
-            writeInt(&buf, Int32(142))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case let .RgbInspection(details):
-            writeInt(&buf, Int32(143))
-            FfiConverterString.write(details, into: &buf)
-            
-        
-        case .SendCancelled:
-            writeInt(&buf, Int32(144))
-        
-        
-        case .SignedTxCleared:
-            writeInt(&buf, Int32(145))
-        
-        
-        case .TooHighInflationAmounts:
-            writeInt(&buf, Int32(146))
-        
-        
-        case .TooHighIssuanceAmounts:
-            writeInt(&buf, Int32(147))
-        
-        
-        case .TooManyCosigners:
-            writeInt(&buf, Int32(148))
-        
-        
-        case .TooManySignaturesInPsbt:
-            writeInt(&buf, Int32(149))
-        
-        
-        case .TransferIdDeleted:
-            writeInt(&buf, Int32(150))
-        
-        
-        case .TransferIdInUse:
-            writeInt(&buf, Int32(151))
-        
-        
-        case let .UnknownLinkedContract(contractId):
-            writeInt(&buf, Int32(152))
-            FfiConverterString.write(contractId, into: &buf)
-            
-        
-        case let .UnknownRgbSchema(schemaId):
-            writeInt(&buf, Int32(153))
-            FfiConverterString.write(schemaId, into: &buf)
-            
-        
-        case let .UnknownTransfer(txid):
-            writeInt(&buf, Int32(154))
-            FfiConverterString.write(txid, into: &buf)
-            
-        
-        case let .UnsupportedAddressReuse(details):
             writeInt(&buf, Int32(155))
             FfiConverterString.write(details, into: &buf)
             
         
-        case let .UnsupportedBackupVersion(version):
+        case let .RestoredBackupInconsistent(details):
             writeInt(&buf, Int32(156))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .RgbInspection(details):
+            writeInt(&buf, Int32(157))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case .SendCancelled:
+            writeInt(&buf, Int32(158))
+        
+        
+        case .SignedTxCleared:
+            writeInt(&buf, Int32(159))
+        
+        
+        case .TooHighInflationAmounts:
+            writeInt(&buf, Int32(160))
+        
+        
+        case .TooHighIssuanceAmounts:
+            writeInt(&buf, Int32(161))
+        
+        
+        case .TooManyCosigners:
+            writeInt(&buf, Int32(162))
+        
+        
+        case .TooManySignaturesInPsbt:
+            writeInt(&buf, Int32(163))
+        
+        
+        case .TransferIdDeleted:
+            writeInt(&buf, Int32(164))
+        
+        
+        case .TransferIdInUse:
+            writeInt(&buf, Int32(165))
+        
+        
+        case let .UnknownLinkedContract(contractId):
+            writeInt(&buf, Int32(166))
+            FfiConverterString.write(contractId, into: &buf)
+            
+        
+        case let .UnknownRgbSchema(schemaId):
+            writeInt(&buf, Int32(167))
+            FfiConverterString.write(schemaId, into: &buf)
+            
+        
+        case let .UnknownTransfer(txid):
+            writeInt(&buf, Int32(168))
+            FfiConverterString.write(txid, into: &buf)
+            
+        
+        case let .UnexpectedTransfer(details):
+            writeInt(&buf, Int32(169))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .UnsupportedAddressReuse(details):
+            writeInt(&buf, Int32(170))
+            FfiConverterString.write(details, into: &buf)
+            
+        
+        case let .UnsupportedBackupVersion(version):
+            writeInt(&buf, Int32(171))
             FfiConverterString.write(version, into: &buf)
             
         
         case let .UnsupportedBurn(assetSchema):
-            writeInt(&buf, Int32(157))
+            writeInt(&buf, Int32(172))
             FfiConverterTypeAssetSchema.write(assetSchema, into: &buf)
             
         
         case let .UnsupportedInflation(assetSchema):
-            writeInt(&buf, Int32(158))
+            writeInt(&buf, Int32(173))
             FfiConverterTypeAssetSchema.write(assetSchema, into: &buf)
             
         
         case let .UnsupportedLayer1(layer1):
-            writeInt(&buf, Int32(159))
+            writeInt(&buf, Int32(174))
             FfiConverterString.write(layer1, into: &buf)
             
         
         case let .UnsupportedLink(assetSchema):
-            writeInt(&buf, Int32(160))
+            writeInt(&buf, Int32(175))
             FfiConverterTypeAssetSchema.write(assetSchema, into: &buf)
             
         
         case let .UnsupportedMint(assetSchema):
-            writeInt(&buf, Int32(161))
+            writeInt(&buf, Int32(176))
             FfiConverterTypeAssetSchema.write(assetSchema, into: &buf)
             
         
         case let .UnsupportedSchema(assetSchema):
-            writeInt(&buf, Int32(162))
+            writeInt(&buf, Int32(177))
             FfiConverterTypeAssetSchema.write(assetSchema, into: &buf)
             
         
         case .UnsupportedTransportType:
-            writeInt(&buf, Int32(163))
+            writeInt(&buf, Int32(178))
         
         
         case let .UnsupportedWalletManifestVersion(version):
-            writeInt(&buf, Int32(164))
+            writeInt(&buf, Int32(179))
             FfiConverterString.write(version, into: &buf)
             
         
         case let .WalletAlreadyOpen(path):
-            writeInt(&buf, Int32(165))
+            writeInt(&buf, Int32(180))
             FfiConverterString.write(path, into: &buf)
             
         
         case let .WalletDirAlreadyExists(path):
-            writeInt(&buf, Int32(166))
+            writeInt(&buf, Int32(181))
             FfiConverterString.write(path, into: &buf)
             
         
         case let .WalletRestoreIncomplete(path):
-            writeInt(&buf, Int32(167))
+            writeInt(&buf, Int32(182))
             FfiConverterString.write(path, into: &buf)
             
         
         case let .WalletSettingMismatch(setting,expected,provided):
-            writeInt(&buf, Int32(168))
+            writeInt(&buf, Int32(183))
             FfiConverterString.write(setting, into: &buf)
             FfiConverterString.write(expected, into: &buf)
             FfiConverterString.write(provided, into: &buf)
             
         
         case .WatchOnly:
-            writeInt(&buf, Int32(169))
+            writeInt(&buf, Int32(184))
         
+        
+        case let .WitnessOutputMismatch(details):
+            writeInt(&buf, Int32(185))
+            FfiConverterString.write(details, into: &buf)
+            
         
         case let .WrongOperation(txid):
-            writeInt(&buf, Int32(170))
+            writeInt(&buf, Int32(186))
             FfiConverterString.write(txid, into: &buf)
             
         
         case .WrongPassword:
-            writeInt(&buf, Int32(171))
+            writeInt(&buf, Int32(187))
         
         }
     }
@@ -12129,6 +14494,72 @@ public func FfiConverterTypeValidationWarning_lift(_ buf: RustBuffer) throws -> 
 
 
 
+public enum VssBackupMode: Equatable, Hashable {
+    
+    case async
+    case blocking
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension VssBackupMode: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVssBackupMode: FfiConverterRustBuffer {
+    typealias SwiftType = VssBackupMode
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VssBackupMode {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .async
+        
+        case 2: return .blocking
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VssBackupMode, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .async:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .blocking:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVssBackupMode_lift(_ buf: RustBuffer) throws -> VssBackupMode {
+    return try FfiConverterTypeVssBackupMode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVssBackupMode_lower(_ value: VssBackupMode) -> RustBuffer {
+    return FfiConverterTypeVssBackupMode.lower(value)
+}
+
+
+
+
 public enum WalletTransactionType: Equatable, Hashable {
     
     case createUtxos
@@ -12450,6 +14881,30 @@ fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
+    typealias SwiftType = Int64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionBool: FfiConverterRustBuffer {
     typealias SwiftType = Bool?
 
@@ -12586,6 +15041,30 @@ fileprivate struct FfiConverterOptionTypeMedia: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeMedia.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeOnchainSwapAssetHistory: FfiConverterRustBuffer {
+    typealias SwiftType = OnchainSwapAssetHistory?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeOnchainSwapAssetHistory.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeOnchainSwapAssetHistory.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -13026,6 +15505,30 @@ fileprivate struct FfiConverterOptionTypeTransferStatus: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionSequenceTypeAssetBFA: FfiConverterRustBuffer {
     typealias SwiftType = [AssetBfa]?
 
@@ -13295,6 +15798,31 @@ fileprivate struct FfiConverterSequenceTypeAssetCFA: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAssetColoringInfo: FfiConverterRustBuffer {
+    typealias SwiftType = [AssetColoringInfo]
+
+    public static func write(_ value: [AssetColoringInfo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAssetColoringInfo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AssetColoringInfo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AssetColoringInfo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAssetColoringInfo.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeAssetIFA: FfiConverterRustBuffer {
     typealias SwiftType = [AssetIfa]
 
@@ -13395,6 +15923,81 @@ fileprivate struct FfiConverterSequenceTypeCosignerData: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeOnchainSwapConsignment: FfiConverterRustBuffer {
+    typealias SwiftType = [OnchainSwapConsignment]
+
+    public static func write(_ value: [OnchainSwapConsignment], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOnchainSwapConsignment.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OnchainSwapConsignment] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OnchainSwapConsignment]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOnchainSwapConsignment.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeOnchainSwapExtraOutput: FfiConverterRustBuffer {
+    typealias SwiftType = [OnchainSwapExtraOutput]
+
+    public static func write(_ value: [OnchainSwapExtraOutput], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOnchainSwapExtraOutput.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OnchainSwapExtraOutput] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OnchainSwapExtraOutput]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOnchainSwapExtraOutput.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeOnchainSwapInput: FfiConverterRustBuffer {
+    typealias SwiftType = [OnchainSwapInput]
+
+    public static func write(_ value: [OnchainSwapInput], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOnchainSwapInput.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OnchainSwapInput] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OnchainSwapInput]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOnchainSwapInput.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeOutpoint: FfiConverterRustBuffer {
     typealias SwiftType = [Outpoint]
 
@@ -13412,6 +16015,31 @@ fileprivate struct FfiConverterSequenceTypeOutpoint: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeOutpoint.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeOutpointAssignments: FfiConverterRustBuffer {
+    typealias SwiftType = [OutpointAssignments]
+
+    public static func write(_ value: [OutpointAssignments], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOutpointAssignments.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OutpointAssignments] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OutpointAssignments]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOutpointAssignments.read(from: &buf))
         }
         return seq
     }
@@ -13462,6 +16090,56 @@ fileprivate struct FfiConverterSequenceTypePsbtInputInfo: FfiConverterRustBuffer
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypePsbtInputInfo.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePsbtOpAllocation: FfiConverterRustBuffer {
+    typealias SwiftType = [PsbtOpAllocation]
+
+    public static func write(_ value: [PsbtOpAllocation], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePsbtOpAllocation.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PsbtOpAllocation] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PsbtOpAllocation]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePsbtOpAllocation.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePsbtOperation: FfiConverterRustBuffer {
+    typealias SwiftType = [PsbtOperation]
+
+    public static func write(_ value: [PsbtOperation], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePsbtOperation.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PsbtOperation] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PsbtOperation]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePsbtOperation.read(from: &buf))
         }
         return seq
     }
@@ -14046,6 +16724,32 @@ fileprivate struct FfiConverterDictionaryUInt8TypeMedia: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterDictionaryUInt32UInt64: FfiConverterRustBuffer {
+    public static func write(_ value: [UInt32: UInt64], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterUInt32.write(key, into: &buf)
+            FfiConverterUInt64.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt32: UInt64] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [UInt32: UInt64]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterUInt32.read(from: &buf)
+            let value = try FfiConverterUInt64.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDictionaryInt32TypeRefreshedTransfer: FfiConverterRustBuffer {
     public static func write(_ value: [Int32: RefreshedTransfer], into buf: inout [UInt8]) {
         let len = Int32(value.count)
@@ -14258,6 +16962,15 @@ public func restoreBackup(backupPath: String, password: String, dataDir: String)
     )
 }
 }
+public func restoreFromVss(config: VssBackupConfig, targetDir: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_func_restore_from_vss(
+        FfiConverterTypeVssBackupConfig_lower(config),
+        FfiConverterString.lower(targetDir),uniffiCallStatus
+    )
+})
+}
 public func restoreKeys(bitcoinNetwork: BitcoinNetwork, mnemonic: String, witnessVersion: WitnessVersion)throws  -> Keys  {
     return try  FfiConverterTypeKeys_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
         uniffiCallStatus in
@@ -14265,6 +16978,14 @@ public func restoreKeys(bitcoinNetwork: BitcoinNetwork, mnemonic: String, witnes
         FfiConverterTypeBitcoinNetwork_lower(bitcoinNetwork),
         FfiConverterString.lower(mnemonic),
         FfiConverterTypeWitnessVersion_lower(witnessVersion),uniffiCallStatus
+    )
+})
+}
+public func scriptHexFromRecipientId(recipientId: String)throws  -> String?  {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_func_script_hex_from_recipient_id(
+        FfiConverterString.lower(recipientId),uniffiCallStatus
     )
 })
 }
@@ -14277,6 +16998,17 @@ public func validateConsignment(consignmentPath: String, indexerConfig: IndexerC
         FfiConverterDictionaryUInt64String.lower(evmRpcUrls),
         FfiConverterOptionUInt8.lower(minConfirmations),
         FfiConverterTypeValidationOptions_lower(options),uniffiCallStatus
+    )
+})
+}
+public func validateConsignmentOffchain(filePath: String, txid: String, indexerUrl: String, bitcoinNetwork: BitcoinNetwork)throws  -> ValidateConsignmentResult  {
+    return try  FfiConverterTypeValidateConsignmentResult_lift(try rustCallWithError(FfiConverterTypeRgbLibError_lift) {
+        uniffiCallStatus in
+    uniffi_rgblibuniffi_fn_func_validate_consignment_offchain(
+        FfiConverterString.lower(filePath),
+        FfiConverterString.lower(txid),
+        FfiConverterString.lower(indexerUrl),
+        FfiConverterTypeBitcoinNetwork_lower(bitcoinNetwork),uniffiCallStatus
     )
 })
 }
@@ -14314,10 +17046,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_rgblibuniffi_checksum_func_restore_backup() != 30172) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_rgblibuniffi_checksum_func_restore_from_vss() != 16334) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_rgblibuniffi_checksum_func_restore_keys() != 15673) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_rgblibuniffi_checksum_func_script_hex_from_recipient_id() != 30898) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_rgblibuniffi_checksum_func_validate_consignment() != 17186) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_func_validate_consignment_offchain() != 28014) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_cosigner_cosigner_data() != 1643) {
@@ -14344,10 +17085,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_rgblibuniffi_checksum_method_multisigwallet_burn_init() != 17105) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_rgblibuniffi_checksum_method_multisigwallet_configure_vss_backup() != 61818) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_rgblibuniffi_checksum_method_multisigwallet_create_utxos_init() != 22220) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_multisigwallet_delete_transfers() != 30406) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_multisigwallet_disable_vss_auto_backup() != 17112) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_multisigwallet_export_contract() != 48649) {
@@ -14452,6 +17199,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_rgblibuniffi_checksum_method_multisigwallet_sync_with_hub() != 30825) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_rgblibuniffi_checksum_method_multisigwallet_vss_backup() != 64558) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_multisigwallet_vss_backup_info() != 35857) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_rgblibuniffi_checksum_method_multisigwallet_witness_receive() != 48449) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -14464,7 +17217,25 @@ private let initializationResult: InitializationResult = {
     if (uniffi_rgblibuniffi_checksum_method_transportendpoint_transport_type() != 38302) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_rgblibuniffi_checksum_method_vssbackupclient_delete_backup() != 31430) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_vssbackupclient_encryption_enabled() != 58799) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_rgblibuniffi_checksum_method_wallet_abort_pending_vanilla_tx() != 16662) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_accept_htlc_consignment() != 16094) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_accept_swap_offer() != 58726) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_accept_swap_request() != 14956) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_accept_swap_transfers() != 6030) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_wallet_backup() != 64866) {
@@ -14476,6 +17247,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_rgblibuniffi_checksum_method_wallet_blind_receive() != 56024) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_broadcast_swap_completion() != 28386) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_rgblibuniffi_checksum_method_wallet_burn() != 55198) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -14483,6 +17257,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_wallet_burn_end() != 29189) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_complete_swap_proposal() != 2975) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_configure_vss_backup() != 52108) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_contract_assignments_for_outpoints() != 22259) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_create_swap_offer() != 31254) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_wallet_create_utxos() != 17294) {
@@ -14495,6 +17281,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_wallet_delete_transfers() != 22488) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_disable_vss_auto_backup() != 51650) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_wallet_drain_to() != 51860) {
@@ -14540,6 +17329,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_wallet_get_received_mint() != 45014) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_get_send_consignment() != 26325) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_wallet_get_wallet_data() != 6456) {
@@ -14614,13 +17406,46 @@ private let initializationResult: InitializationResult = {
     if (uniffi_rgblibuniffi_checksum_method_wallet_mint_end() != 44749) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_process_swap_completion() != 26579) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_rgblibuniffi_checksum_method_wallet_provide_out_of_band_ack() != 16706) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_wallet_provide_out_of_band_consignment() != 37357) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_psbt_op_abort() != 23360) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_psbt_op_apply() != 20568) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_psbt_op_by_txid() != 57957) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_psbt_op_mark_broadcast() != 61808) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_psbt_op_prepare() != 48478) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_psbt_op_prepare_with_expiry() != 40999) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_psbt_op_provide_receive_consignment() != 61545) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_psbt_op_reconcile() != 39220) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_psbt_ops_spending() != 14049) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_rgblibuniffi_checksum_method_wallet_refresh() != 56596) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_save_new_asset() != 27765) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_method_wallet_send() != 30717) {
@@ -14647,6 +17472,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_rgblibuniffi_checksum_method_wallet_sync() != 18967) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_vss_backup() != 25954) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_method_wallet_vss_backup_info() != 52391) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_rgblibuniffi_checksum_method_wallet_witness_receive() != 36594) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -14669,6 +17500,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_constructor_transportendpoint_new() != 16008) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_rgblibuniffi_checksum_constructor_vssbackupclient_new() != 5872) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_rgblibuniffi_checksum_constructor_wallet_load() != 24494) {

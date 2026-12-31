@@ -81,6 +81,7 @@ export async function createSubmarine(ctx: SwapContext, params: { makerUrl: stri
     pairHash: pair.hash, referralId: undefined, lusdtAssetId: undefined,
     rgbContractId: contract, rgbMaxHtlcSat: contract ? BigInt(MAX_HTLC_SAT) : undefined,
   })
+  // The SDK has rebuilt the script: the address, the hash and the RGB recipient are this swap's.
   const amount = Number(created.expectedAmount)
   checkSubmarineLock(amount, sats, pair)
   ctx.sdk.validateSubmarineRefundTimeout({ ...created, swapAuth: undefined }, chain, await ctx.esplora.tip())
@@ -148,19 +149,24 @@ async function checkMakerTakesLock(swap: MakerSwap, auth: string): Promise<void>
   }
 }
 
+function notYetPaid(swap: MakerSwap): void {
+  if (swap.fundingStartedAt || swap.lockTxid) throw new Error('This swap was already paid.')
+}
+
 /** Sends what the swap asks for from this wallet. Runs at most once per swap. */
 export async function fundSubmarine(ctx: SwapContext, id: string): Promise<MakerSwap> {
   const swap = await getSwap(ctx.walletId, id)
   if (swap.kind !== 'submarine') throw new Error('This swap is paid over Lightning.')
   if (swap.network !== ctx.network) throw new Error('Switch the RGB wallet back to this swap’s network.')
-  if (swap.fundingStartedAt || swap.lockTxid) throw new Error('This swap was already paid.')
+  notYetPaid(swap)
   ctx.sdk.validateSubmarineRefundTimeout(decodeResponse<SwapSdk.CreateSubmarineResponse>(swap.response), sdkChain(ctx), await ctx.esplora.tip())
   const { status } = await ctx.client(swap.makerUrl).getSwap(id)
   if (status !== 'swap.created' && status !== 'invoice.set') throw new Error('The maker closed this swap. Nothing was sent.')
   const feeRate = await ctx.esplora.feeRate()
   if (swap.rgb) await checkMakerTakesLock(swap, (await readSecret(id, 'auth')) ?? '')
 
-  await updateSwap(ctx.walletId, id, { fundingStartedAt: Date.now(), lastError: undefined })
+  // Checked again as it is written: of two calls at once, only one may send.
+  await updateSwap(ctx.walletId, id, (saved) => { notYetPaid(saved); return { fundingStartedAt: Date.now(), lastError: undefined } })
   try {
     const lockTxid = swap.rgb
       ? await ctx.rgb.lockHtlc({ ...swap.rgb, feeRate })

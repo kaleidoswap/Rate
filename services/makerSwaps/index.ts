@@ -1,12 +1,38 @@
 /**
- * Swaps with KaleidoSwap's maker between Lightning and this phone's RGB wallet
- * (bitcoin and USDT on RGB). The wallet holds every key; the maker can neither
- * take a payment without paying out nor keep a lock past its timeout.
+ * Swaps with KaleidoSwap's maker that move this phone's bitcoin and USDT on RGB. The wallet
+ * holds every key; the maker can neither take a payment without paying out nor keep a lock
+ * past its timeout.
  */
+import DatabaseService from '../DatabaseService'
+import { swapContext } from './context'
+import { isSwapDone, swapPhase } from './phase'
+import { advanceSwap } from './settle'
+import { listSwaps, type MakerSwap } from './store'
+
 export { swapAssets, swapContext, type SwapContext } from './context'
-export { createReverse, createSubmarine, fundSubmarine } from './create'
-export { invoiceRange, routeEstimate, usableRoutes } from './routes'
-export { payReverse, receiveInvoice } from './lightning'
+export { createPair, payPair, type SwapPair } from './pair'
 export { swapErrorText } from './sdk'
-export { advanceSwap, advanceSwaps, isSwapDone, swapPhase, type SwapPhase } from './settle'
-export { getSwap, listSwaps, updateSwap, type MakerSwap, type SwapAsset } from './store'
+export { swapPhase, type SwapPhase } from './phase'
+export { type MakerSwap, type SwapAsset } from './store'
+
+export const needsWork = (swap: MakerSwap) => !isSwapDone(swap) && swapPhase(swap) !== 'unpaid'
+
+/** The active wallet's swaps, newest first. */
+export async function activeWalletSwaps(): Promise<MakerSwap[]> {
+  const wallet = await DatabaseService.getInstance().getActiveWallet().catch(() => null)
+  return wallet?.id == null ? [] : listSwaps(wallet.id)
+}
+
+let running: Promise<void> | null = null
+
+/** Claims, refunds and follows the paid swaps of the active wallet. No network call without one. */
+export function advanceOpenSwaps(): Promise<void> {
+  running ??= (async () => {
+    const open = (await activeWalletSwaps()).filter(needsWork)
+    if (!open.length) return
+    const ctx = await swapContext()
+    // The sides that deliver go first, so a claim is never held back.
+    for (const swap of [...open.filter((s) => s.kind === 'reverse'), ...open.filter((s) => s.kind === 'submarine')]) await advanceSwap(ctx, swap.id)
+  })().finally(() => { running = null })
+  return running
+}

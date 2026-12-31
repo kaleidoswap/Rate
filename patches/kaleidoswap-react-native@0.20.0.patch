@@ -1,0 +1,13 @@
+diff --git a/KaleidoswapSwapSdk.podspec b/KaleidoswapSwapSdk.podspec
+index 44837c0..195b931 100644
+--- a/KaleidoswapSwapSdk.podspec
++++ b/KaleidoswapSwapSdk.podspec
+@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
+   s.summary      = package["description"]
+   s.homepage     = package["homepage"]
+   s.license      = package["license"]
+-  s.authors      = package["author"]
++  s.authors      = package["author"] || "KaleidoSwap"
+ 
+   s.platforms    = { :ios => min_ios_version_supported }
+   s.source       = { :git => "https://github.com/kaleidoswap/swap-sdk.git", :tag => "#{s.version}" }

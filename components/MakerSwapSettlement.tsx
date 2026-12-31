@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { useAppSelector } from '../store/hooks';
 import { useFeature } from '../hooks/useFeature';
+import { advanceOpenSwaps } from '../services/makerSwaps';
 import { loadMakerV2Swaps } from '../services/makerV2';
 import { needsSettlement } from '../services/makerV2Settlement';
 import { settleMakerSwapsNow } from '../services/makerV2SettlementLive';
@@ -20,7 +21,8 @@ export function MakerSwapSettlement() {
       if (stopped) return;
       // No saved swap with work left: no network call at all.
       const open = (await loadMakerV2Swaps().catch(() => [])).some(needsSettlement);
-      if (open && !stopped) await settleMakerSwapsNow();
+      if (open && !stopped) void settleMakerSwapsNow().catch(() => undefined);
+      if (!stopped) await advanceOpenSwaps().catch(() => undefined); // the wallet may not be connected yet
     };
     void pass();
     const timer = setInterval(() => { void pass(); }, PASS_MS);

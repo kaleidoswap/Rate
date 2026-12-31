@@ -12,10 +12,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as SecureStore from 'expo-secure-store'
 import { RawTx, Transaction } from '@scure/btc-signer'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
-import { spentOutpoints } from './chain'
+import { RefusedTransaction, spentOutpoints } from './chain'
 import type { SwapContext } from './context'
+import { createPair, payPair } from './pair'
 import { createReverse, createSubmarine, fundSubmarine } from './create'
-import { advanceSwap, swapPhase } from './settle'
+import { swapPhase } from './phase'
+import { advanceSwap } from './settle'
 import { getSwap, listSwaps, readSecret, updateSwap, type MakerSwap } from './store'
 
 const MAKER = 'https://maker.example/v2'
@@ -230,6 +232,12 @@ describe('on-chain → Lightning', () => {
     w.lock(101_000)
     expect((await step(w, 'sub1'))[1].lockTxid).toBe(LOCK)
   })
+  test('two sends at once pay once', async () => {
+    const w = world(); await submarine(w, 'BTC')
+    const sent = await Promise.allSettled([fundSubmarine(w.ctx, 'sub1'), fundSubmarine(w.ctx, 'sub1')])
+    expect(sent.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(w.rgb.sendTransaction).toHaveBeenCalledTimes(1)
+  })
   test('a send refused for lack of funds can be tried again', async () => {
     const w = world(); await submarine(w, 'BTC')
     w.rgb.sendTransaction.mockRejectedValueOnce(new Error('Insufficient funds'))
@@ -272,7 +280,7 @@ describe('on-chain → Lightning', () => {
 })
 
 describe('Lightning → on-chain', () => {
-  test.each([['BTC', 99_000, 'claim:coop'], ['USDT-RGB', 1000, 'rgb-claim']] as const)('%s: claims after three confirmations and completes', async (asset, value, call) => {
+  test.each([['BTC', 99_000, 'claim:script'], ['USDT-RGB', 1000, 'rgb-claim']] as const)('%s: claims after three confirmations and completes', async (asset, value, call) => {
     const w = world(); await reverse(w, asset)
     expect((await step(w, 'rev1'))[0]).toBe('unpaid')
     await updateSwap(1, 'rev1', { paidAt: 1 })
@@ -304,6 +312,14 @@ describe('Lightning → on-chain', () => {
     expect((await step(w, 'rev1'))[1].lastError).toMatch('too late')
     expect(w.state.broadcast).toEqual([])
   })
+  test('a claim the network has seen is sent again however late it is', async () => {
+    const w = world(); await reverse(w, 'USDT-RGB'); w.state.reverseTx = LOCK; w.lock(1000, 990)
+    w.esplora.broadcast.mockRejectedValueOnce(new RefusedTransaction('mempool full'))
+    expect((await step(w, 'rev1'))[1].lastError).toBe('mempool full')
+    w.state.tip = 1094
+    expect((await step(w, 'rev1'))[0]).toBe('claiming')
+    expect(w.state.broadcast).toEqual([w.spend.hex()])
+  })
   test('after a restart sends the same claim, not a new one', async () => {
     const w = world(); await reverse(w, 'USDT-RGB'); w.state.reverseTx = LOCK; w.lock(1000, 990); w.state.broadcastFails = true
     await step(w, 'rev1')
@@ -322,5 +338,37 @@ describe('Lightning → on-chain', () => {
     await AsyncStorage.clear()
     const x = world(); await reverse(x, 'BTC'); x.lock(99_000, 990); x.state.spends[`${LOCK}:0`] = { txid: OTHER, confirmed: true }
     expect((await step(x, 'rev1'))[0]).toBe('closed')
+  })
+})
+
+describe('on-chain → on-chain', () => {
+  const pair = (w: ReturnType<typeof world>, from: 'BTC' | 'USDT-RGB', to: 'BTC' | 'USDT-RGB') => createPair(w.ctx, { makerUrl: MAKER, from, to, sats: 100_000 })
+  test.each([['BTC', 'USDT-RGB'], ['USDT-RGB', 'BTC']] as const)('%s → %s: pays the invoice that releases the other asset', async (from, to) => {
+    const w = world(); const { into, out } = await pair(w, from, to)
+    expect([into.asset, into.invoice, into.preimageHash, into.pairedWith]).toEqual([from, out.invoice, out.preimageHash, 'rev1'])
+    expect([out.asset, out.pairedWith, out.paidAt]).toEqual([to, 'sub1', undefined])
+    // Two taps are one payment.
+    expect(await Promise.all([payPair(w.ctx, 'sub1'), payPair(w.ctx, 'sub1')])).toEqual(['sent', 'sent'])
+    expect(w.rgb.sendTransaction.mock.calls.length + w.rgb.lockHtlc.mock.calls.length).toBe(1)
+    expect(swapPhase(await getSwap(1, 'rev1'))).toBe('waiting')
+    await expect(payPair(w.ctx, 'sub1')).rejects.toThrow('already paid')
+  })
+  test('without funds nothing is marked paid, and it can be tried again', async () => {
+    const w = world(); await pair(w, 'BTC', 'USDT-RGB')
+    w.rgb.sendTransaction.mockRejectedValueOnce(new Error('Insufficient funds'))
+    await expect(payPair(w.ctx, 'sub1')).rejects.toThrow('Insufficient')
+    expect(swapPhase(await getSwap(1, 'rev1'))).toBe('unpaid')
+    expect(await payPair(w.ctx, 'sub1')).toBe('sent')
+  })
+  test('an unclear send keeps both halves followed', async () => {
+    const w = world(); await pair(w, 'BTC', 'USDT-RGB')
+    w.rgb.sendTransaction.mockRejectedValue(new Error('timeout'))
+    expect(await payPair(w.ctx, 'sub1')).toBe('unconfirmed')
+    expect([swapPhase(await getSwap(1, 'sub1')), swapPhase(await getSwap(1, 'rev1'))]).toEqual(['checking', 'waiting'])
+  })
+  test('pays nothing once the maker closed the half that delivers', async () => {
+    const w = world(); await pair(w, 'BTC', 'USDT-RGB'); w.state.status = 'swap.expired'
+    await expect(payPair(w.ctx, 'sub1')).rejects.toThrow('Nothing was paid')
+    expect(w.rgb.sendTransaction).not.toHaveBeenCalled()
   })
 })

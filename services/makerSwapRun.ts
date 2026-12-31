@@ -7,6 +7,9 @@ import DatabaseService from './DatabaseService';
 import type { Network } from './kaleidoPay';
 import { createArkadeLightningReceive } from './kaleidoPay/arkadeIntents';
 import { arkadeReceiveOptions, receiveAccountChain } from './kaleidoPay/connect';
+import { isPairRoute, makerPairRoutes, pairInvoiceSats, pairOutput } from './makerPairs';
+import { createPair, payPair, swapContext, swapErrorText, type SwapAsset, type SwapPair } from './makerSwaps';
+import { swapAssets } from './makerSwaps/context';
 import { makerRouteOtherSide, type MakerRoute } from './makerRoutes';
 import {
   blockHeight, createMakerV2ReverseSwap, createMakerV2SubmarineSwap, lightningInvoiceSats, loadMakerV2Swaps, patchMakerV2Swap, type MakerV2SwapRecord,
@@ -36,9 +39,22 @@ export function lightningPayoutAccount(network: Network): 'Spark' | 'Arkade' | n
 export const hasOnchainWallet = (network: Network): boolean => rgbAccountIsOnDevice() && chainOf('RGB') === network;
 const sparkPays = (network: Network): boolean => chainOf('SPARK') === network;
 
+/** The routes the wallet's own accounts can pay and receive, or could once one is turned on. */
+export function makerRoutesInApp(routes: MakerRoute[], network: Network, halted: boolean): MakerRoute[] {
+  // Spark has no Mutinynet: nothing in the app can pay a Lightning invoice there.
+  const payable = (route: MakerRoute) => network === 'mainnet' || sparkPays(network) || (route.action !== 'reverse-v2' && route.action !== 'receive-arkade');
+  return [...routes.filter(route => !!route.action && payable(route)), ...makerPairRoutes(routes, halted)];
+}
+
 /** Why this wallet cannot finish a route, or null. Asked before the review, not after the slide. */
 export function makerRouteBlocked(route: MakerRoute, network: Network): string | null {
   const where = network === 'mainnet' ? '' : ' on Mutinynet';
+  if (route.action === 'onchain-pair') {
+    if (!hasOnchainWallet(network)) return `This swap uses your on-chain wallet. Turn on RGB on this phone${where}.`;
+    return swapAssets(network).includes('USDT-RGB') ? null : 'Update the app to swap USDT on RGB.';
+  }
+  if (route.action === 'submarine-v2' && !hasOnchainWallet(network)) return `This swap is paid on-chain. Turn on RGB on this phone${where} to pay it.`;
+  if ((route.action === 'reverse-v2' || route.action === 'receive-arkade') && !sparkPays(network)) return 'This swap is paid over Lightning. Turn on Spark to pay it.';
   if (route.action === 'submarine-v2' && !lightningPayoutAccount(network)) return `This swap arrives over Lightning. Turn on Arkade${where} to receive it.`;
   if (route.action === 'reverse-v2' && !hasOnchainWallet(network)) return `This swap arrives on-chain. Turn on RGB on this phone${where} to receive it.`;
   if (route.action === 'receive-arkade' && arkadeReceiveOptions()?.network !== network) return `This swap arrives in Arkade. Turn on Arkade${where} to receive it.`;
@@ -105,9 +121,7 @@ async function sparkInvoice(route: MakerRoute, sats: number): Promise<string> {
 export type MakerPayment =
   | { state: 'sent' }
   /** The wallet gave no clear answer, so it may have been paid. */
-  | { state: 'unconfirmed' }
-  /** No account here can pay: the user pays this from another wallet. */
-  | { state: 'external'; pay: string };
+  | { state: 'unconfirmed' };
 
 const definitelyNotSent = (error: unknown) =>
   /insufficient|not enough/i.test(`${(error as { code?: string })?.code ?? ''} ${error instanceof Error ? error.message : String(error)}`);
@@ -122,11 +136,10 @@ export async function payMakerSwap(id: string, network: Network): Promise<MakerP
   if (swap.kind === 'submarine' ? !(left > 0 && left <= maxLockBlocks(network)) : !(left >= MIN_CLAIM_BLOCKS)) {
     throw new Error('The maker set an unsafe time limit for this swap. Nothing was paid.');
   }
-  await patchMakerV2Swap(id, { startedAt: Date.now() });
   if (swap.kind === 'submarine' ? !hasOnchainWallet(network) : !sparkPays(network)) {
-    await patchMakerV2Swap(id, { external: true });
-    return { state: 'external', pay: swap.kind === 'submarine' ? swap.address : swap.invoice };
+    throw new Error('The account that pays this swap is not connected. Nothing was paid. Try again.');
   }
+  await patchMakerV2Swap(id, { startedAt: Date.now() });
   try {
     if (swap.kind === 'submarine') {
       const wallet: any = rgbAccountAdapter();
@@ -149,4 +162,25 @@ export async function payMakerSwap(id: string, network: Network): Promise<MakerP
     return { state: 'unconfirmed' };
   }
   return { state: 'sent' };
+}
+
+/** Agrees an on-chain to on-chain swap that pays about `amount`, in the paid asset's smallest unit. Nothing is paid. */
+export async function prepareMakerPair({ route, amount, makerUrl }: { route: MakerRoute; amount: number; makerUrl: string }): Promise<SwapPair> {
+  if (!isPairRoute(route)) throw new Error('This swap is not available here.');
+  const [from, to] = [route.rawFrom as SwapAsset, route.rawTo as SwapAsset];
+  try {
+    return await createPair(await swapContext(), { makerUrl, from, to, sats: pairInvoiceSats(route, amount) });
+  } catch (error) { throw new Error(swapErrorText(error), { cause: error }); }
+}
+
+/** Half a percent: prices move between the estimate and the maker's answer. */
+const PAIR_TOLERANCE = 0.005;
+/** True when an agreed pair costs more, or delivers less, than the estimate for `amount`. */
+export function makerPairNeedsReview(pair: SwapPair, route: MakerRoute, amount: number): boolean {
+  return !isPairRoute(route) || pair.into.amount > amount * (1 + PAIR_TOLERANCE) || pair.out.amount < pairOutput(route, amount) * (1 - PAIR_TOLERANCE);
+}
+
+/** Pays an agreed pair from the on-chain wallet, once. */
+export async function payMakerPair(pair: SwapPair): Promise<MakerPayment> {
+  return { state: await payPair(await swapContext(), pair.into.id) };
 }

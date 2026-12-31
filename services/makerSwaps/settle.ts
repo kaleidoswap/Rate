@@ -1,10 +1,11 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
-import { spentOutpoints, type EsploraTx } from './chain'
+import { RefusedTransaction, spentOutpoints, type EsploraTx } from './chain'
 import { masterKey, sdkChain, sdkNetwork, type SwapContext } from './context'
 import { reversePreimage } from './create'
+import { isSwapDone, MAKER_FAILED } from './phase'
 import { swapErrorText, type SwapSdk } from './sdk'
-import { decodeResponse, getSwap, listSwaps, putSecret, readSecret, updateSwap, type MakerSwap } from './store'
+import { decodeResponse, getSwap, putSecret, readSecret, updateSwap, type MakerSwap } from './store'
 
 /** A claim shows the preimage, so the lock must be past any likely reorganisation. */
 const CLAIM_CONFIRMATIONS = 3
@@ -12,39 +13,6 @@ const CLAIM_CONFIRMATIONS = 3
 const CLAIM_MARGIN_BLOCKS = 6
 const REPOST_BASE_MS = 30_000
 const REPOST_MAX_MS = 30 * 60_000
-
-const MAKER_FAILED = new Set(['invoice.failedToPay', 'swap.expired', 'transaction.failed', 'transaction.lockupFailed'])
-const REVERSE_CLOSED = new Set(['invoice.expired', 'swap.expired', 'transaction.failed', 'transaction.refunded'])
-
-export type SwapPhase =
-  | 'unpaid' | 'checking' | 'locking' | 'paying' | 'paid'
-  | 'waiting' | 'confirming' | 'claiming' | 'received'
-  | 'refund-wait' | 'refunding' | 'refunded' | 'closed'
-
-/** What a swap is doing, for the screens. */
-export function swapPhase(swap: MakerSwap): SwapPhase {
-  if (swap.kind === 'reverse') {
-    if (swap.settledAt) return 'received'
-    if (swap.settleTxid) return 'claiming'
-    if (swap.lockTakenAt) return 'closed'
-    if (swap.lockTxid) return 'confirming'
-    if (REVERSE_CLOSED.has(swap.status)) return 'closed'
-    return swap.paidAt ? 'waiting' : 'unpaid'
-  }
-  if (swap.settledAt) return 'refunded'
-  if (swap.settleTxid) return 'refunding'
-  if (swap.lockTakenAt) return 'paid'
-  if (swap.closedAt) return 'closed'
-  if (!swap.fundingStartedAt) return MAKER_FAILED.has(swap.status) ? 'closed' : 'unpaid'
-  if (!swap.lockTxid) return 'checking'
-  if (MAKER_FAILED.has(swap.status)) return 'refund-wait'
-  return swap.status === 'invoice.pending' || swap.status === 'invoice.paid' || swap.status === 'transaction.claim.pending' ? 'paying' : 'locking'
-}
-
-/** Nothing is left to watch. An unpaid swap stays open until the maker closes it. */
-export function isSwapDone(swap: MakerSwap): boolean {
-  return ['paid', 'received', 'refunded', 'closed'].includes(swapPhase(swap))
-}
 
 interface Lock { txid: string; vout: number; hex: string; confirmations: number }
 
@@ -119,7 +87,11 @@ async function followSettlement(ctx: SwapContext, id: string): Promise<void> {
       const operation = await ctx.rgb.htlcOperation(txid)
       if (operation?.broadcast === 'NOT_ATTEMPTED') await ctx.rgb.markHtlcBroadcast(operation.operationId)
     }
-    await ctx.esplora.broadcast(hex, txid)
+    await ctx.esplora.broadcast(hex, txid).catch(async (error) => {
+      // From here holding a claim back protects nothing: it is sent until the lock is spent.
+      if (error instanceof RefusedTransaction) await updateSwap(ctx.walletId, id, { settleBroadcastAt: Date.now() })
+      throw error
+    })
     onChain = await ctx.esplora.tx(txid)
   }
   if (!swap.settleBroadcastAt) swap = await updateSwap(ctx.walletId, id, { settleBroadcastAt: Date.now() })
@@ -211,14 +183,14 @@ async function claim(ctx: SwapContext, swap: MakerSwap, tip: number): Promise<vo
     await spendUsdt(ctx, swap, lock, spend, (colored) => spend.finalizeClaim(colored, keys, preimage))
     return
   }
-  const build = (cooperative: boolean) => script.constructClaim(preimage, {
+  // Never with the maker's help: that would show it the preimage before the claim is out.
+  await send(ctx, swap, await script.constructClaim(preimage, {
     ...common, keys, fee: ctx.sdk.Fee.Relative.new(feeRate),
     options: {
-      cooperative, chainClaim: undefined, swapAuth: auth, minConfirmations: CLAIM_CONFIRMATIONS, allowZeroConf: false,
+      cooperative: false, chainClaim: undefined, swapAuth: auth, minConfirmations: CLAIM_CONFIRMATIONS, allowZeroConf: false,
       claimSafetyMarginBlocks: CLAIM_MARGIN_BLOCKS, allowConflictingSpend: false,
     },
-  })
-  await send(ctx, swap, await build(true).catch(() => build(false)), lock)
+  }), lock)
 }
 
 /** A transaction paying the swap's address exactly what was agreed. */
@@ -346,12 +318,4 @@ async function advance(ctx: SwapContext, id: string): Promise<MakerSwap> {
   }
   swap = await getSwap(ctx.walletId, id)
   return swap.lastError ? updateSwap(ctx.walletId, id, { lastError: undefined }) : swap
-}
-
-/** Advances every open swap of the wallet, one at a time. */
-export async function advanceSwaps(ctx: SwapContext): Promise<MakerSwap[]> {
-  for (const swap of await listSwaps(ctx.walletId)) {
-    if (!isSwapDone(swap)) await advanceSwap(ctx, swap.id)
-  }
-  return listSwaps(ctx.walletId)
 }

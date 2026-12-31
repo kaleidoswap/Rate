@@ -4,13 +4,12 @@
  * the published price and limits of its own.
  */
 import { decode } from 'light-bolt11-decoder'
+import { MAX_SWAP_SAT } from '../makerPairs'
 import type { RgbLockTerms, SwapAsset } from './store'
 
 const MAX_FEE_BPS = 500
 const MAX_PARTNER_FEE_BPS = 1_000
 const FLAT_FEE_SAT = 2_000
-/** The most one swap may move, in sats. */
-export const MAX_SWAP_SAT = 1_000_000
 /** Bitcoin the wallet puts next to USDT it locks; it pays the refund's fee. */
 export const MAX_HTLC_SAT = 5_000
 const U64_MAX = 18_446_744_073_709_551_615n

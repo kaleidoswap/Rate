@@ -18,7 +18,7 @@
     "bundle-skills": "node node_modules/@kaleidoswap/mind/scripts/bundle-skills.mjs --out skills.bundle.json node_modules/@kaleidoswap/mind/skills/merchant-finder node_modules/@kaleidoswap/mind/skills/paid-data node_modules/@kaleidoswap/mind/skills/wallet-assistant skills",
     "sync-qvac-bundle": "node scripts/sync-qvac-bundle.js",
     "sync-mind": "bash scripts/sync-mind.sh",
-    "postinstall": "node modules/kaleido-rgb/scripts/download-rgb-lib-ios.js && node scripts/sync-qvac-bundle.js && node scripts/patch-bare-kit-linker.js && npm run sync-mind",
+    "postinstall": "node modules/kaleido-rgb/scripts/download-rgb-lib-ios.js && node modules/kaleido-rgb/scripts/download-rgb-lib-android.js && node scripts/sync-qvac-bundle.js && node scripts/patch-bare-kit-linker.js && npm run sync-mind",
     "test:dependency-security": "node --test scripts/dependency-security.test.cjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

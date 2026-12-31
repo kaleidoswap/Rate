@@ -39,6 +39,8 @@ export interface MakerSwap {
   preimageHash?: string
   createdAt: number
   status: string
+  /** The other half of an on-chain to on-chain swap. */
+  pairedWith?: string
   /** reverse: this wallet was asked to pay the invoice. */
   paidAt?: number
   /** submarine: the lock send started; without `lockTxid` its outcome is unknown. */
@@ -103,12 +105,13 @@ export function addSwap(walletId: number, swap: MakerSwap): Promise<void> {
   })
 }
 
-export function updateSwap(walletId: number, id: string, patch: Partial<MakerSwap>): Promise<MakerSwap> {
+/** A function patch sees the swap as it is saved and may throw to refuse the change. */
+export function updateSwap(walletId: number, id: string, patch: Partial<MakerSwap> | ((swap: MakerSwap) => Partial<MakerSwap>)): Promise<MakerSwap> {
   return inTurn(async () => {
     const swaps = await read(walletId)
     const at = swaps.findIndex((s) => s.id === id)
     if (at < 0) throw new Error('This swap is not in the active wallet.')
-    swaps[at] = { ...swaps[at], ...patch }
+    swaps[at] = { ...swaps[at], ...(typeof patch === 'function' ? patch(swaps[at]) : patch) }
     await AsyncStorage.setItem(listKey(walletId), JSON.stringify(swaps))
     return swaps[at]
   })

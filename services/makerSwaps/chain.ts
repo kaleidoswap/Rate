@@ -27,6 +27,9 @@ async function get(url: string): Promise<Response | null> {
   return res
 }
 
+/** The indexer read the transaction and said no, so what it holds is no longer private. */
+export class RefusedTransaction extends Error {}
+
 export class Esplora {
   constructor(readonly url: string) {}
 
@@ -72,7 +75,7 @@ export class Esplora {
     if (res.ok) return
     const reason = (await res.text().catch(() => '')).slice(0, 200)
     if (await this.tx(txid).catch(() => null)) return
-    throw new Error(`The Bitcoin network refused the transaction: ${reason || res.status}`)
+    throw new RefusedTransaction(`The Bitcoin network refused the transaction: ${reason || res.status}`)
   }
 }
 

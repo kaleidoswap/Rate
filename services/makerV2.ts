@@ -12,16 +12,11 @@ import { bytesToHex, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import { decode as decodeBolt11Raw } from 'light-bolt11-decoder';
+import { normalizeMakerV2Url, partnerApiKey } from './makerUrl';
 import { btcNetworkOf, makerSwapTree } from './makerV2Settle';
 import type { Network } from './kaleidoPay';
 
-const NEXT_ORIGIN_ALIAS = 'https://maker-next.mutinynet.kaleidoswap.com';
-const LEGACY_NEXT_ORIGIN = 'https://maker.signet.kaleidoswap.com';
-
-export const DEFAULT_MAKER_ORIGIN =
-  process.env.EXPO_PUBLIC_MUTINYNET_MAKER_ALIASES === '1' ? NEXT_ORIGIN_ALIAS : LEGACY_NEXT_ORIGIN;
-
-export const DEFAULT_MAKER_V2_URL = `${DEFAULT_MAKER_ORIGIN}/v2`;
+export { DEFAULT_MAKER_V2_URL, normalizeMakerV2Url, resolveDefaultMakerV2Url } from './makerUrl';
 
 const SWAPS_STORAGE_KEY = 'rate-maker-v2-swaps:v1';
 const KEY_INDEX_STORAGE_KEY = 'rate-maker-v2-key-index:v1';
@@ -87,8 +82,6 @@ export interface MakerV2SubmarineQuote {
   createdAt: number;
   /** When its payment was started or handed to the user. Unset: the swap was only agreed, and never paid. */
   startedAt?: number;
-  /** The user pays it from another wallet. */
-  external?: boolean;
   txid?: string;
   swapTree?: unknown;
   redeemScript?: string;
@@ -123,8 +116,6 @@ export interface MakerV2ReverseQuote {
   createdAt: number;
   /** When its payment was started or handed to the user. Unset: the swap was only agreed, and never paid. */
   startedAt?: number;
-  /** The user pays it from another wallet. */
-  external?: boolean;
   txid?: string;
   swapTree?: unknown;
   redeemScript?: string;
@@ -146,31 +137,9 @@ export interface MakerV2ReverseQuote {
 
 export type MakerV2SwapRecord = MakerV2SubmarineQuote | MakerV2ReverseQuote;
 
-export function normalizeMakerV2Url(raw: string): string {
-  const url = new URL(raw.trim());
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
-    throw new Error('Use an HTTPS maker URL without credentials.');
-  }
-  const clean = url.href.replace(/\/+$/, '');
-  return clean.endsWith('/v2') ? clean : `${clean}/v2`;
-}
-
-export function resolveDefaultMakerV2Url(network: Network, overrideUrl?: string | null): string | null {
-  if (overrideUrl?.trim()) return normalizeMakerV2Url(overrideUrl);
-  const envUrl = process.env.EXPO_PUBLIC_MAKER_URL?.trim();
-  if (envUrl) return normalizeMakerV2Url(envUrl);
-  if (network === 'mutinynet' || network === 'signet') return DEFAULT_MAKER_V2_URL;
-  return null;
-}
-
 function partnerHeaders(makerV2Url: string): Record<string, string> {
-  const key = process.env.EXPO_PUBLIC_SIGNET_PARTNER_API_KEY?.trim();
-  if (!key) return {};
-  const normalized = makerV2Url.replace(/\/+$/, '');
-  if (normalized === `${LEGACY_NEXT_ORIGIN}/v2` || normalized === `${NEXT_ORIGIN_ALIAS}/v2`) {
-    return { 'X-Api-Key': key };
-  }
-  return {};
+  const key = partnerApiKey(makerV2Url.replace(/\/+$/, ''));
+  return key ? { 'X-Api-Key': key } : {};
 }
 
 /** Deterministic secp256k1 compressed pubkey for a swap key index, derived from the wallet seed. */

@@ -11,6 +11,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 ## [Unreleased]
 
 ### Added
+- **Swap bitcoin and USDT on RGB inside the wallet.** On-chain bitcoin and USDT
+  are swapped both ways with the KaleidoSwap maker without leaving the RGB
+  wallet on this phone. The app collects what arrives, and takes back what was
+  paid if the swap fails. Mutinynet only for now, and it needs a new build.
 - **OTA updates and iOS Quick builds.** JS/asset fixes can ship over EAS
   Update (`preview` for testers, `production` for store). An ad hoc Quick
   build workflow installs on a registered iPhone through Firebase App
@@ -44,8 +48,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   Lightning side (what a swap into Lightning delivers, what a swap out of
   Lightning costs). Continue opens the swap with the route and amount set.
 - **Maker swaps without Spark on the network.** A swap into Lightning lands
-  in Arkade when Spark is on another network, and a swap out of Lightning can
-  be paid from the wallet's own accounts.
+  in Arkade when Spark is on another network.
+- **Swaps use only the wallet's own accounts.** Routes that no account in the
+  app can pay are left out, and a missing account is named before the review.
 - **Arkade on the latest SDK.** `@arkade-os/sdk` 0.5.26 and `@arkade-os/swap`
   0.1.28. Arkade connects and keeps its addresses. Lightning through Arkade
   still needs the swap venue moved to the new swap client: the calls it used

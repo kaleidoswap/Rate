@@ -1,4 +1,4 @@
-import { makerSwapProgress, makerSwapToPay, visibleMakerSwaps } from './maker-swap-progress';
+import { makerPairProgress, makerSwapProgress, makerSwapRows, visibleMakerSwaps } from './maker-swap-progress';
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
@@ -26,13 +26,28 @@ test('a failed swap says when the bitcoin comes back, only if it was sent', () =
   expect(makerSwapProgress(into({ status: 'swap.expired' })).detail).toContain('received no payment');
 });
 
-test('offers the invoice or address again only while the user still has to pay it elsewhere', () => {
-  expect(makerSwapToPay(out({ external: true, invoice: 'lntbs1' }), NOW)).toBe('lntbs1');
-  expect(makerSwapToPay(into({ external: true, address: 'tb1' }), NOW)).toBe('tb1');
-  expect(makerSwapToPay(out({ invoice: 'lntbs1' }), NOW)).toBeNull();
-  expect(makerSwapToPay(out({ external: true, invoice: 'lntbs1', status: 'transaction.mempool' }), NOW)).toBeNull();
-  expect(makerSwapToPay(into({ external: true, address: 'tb1', txid: 'x' }), NOW)).toBeNull();
-  expect(makerSwapToPay(out({ external: true, invoice: 'lntbs1' }), NOW + 30 * 60 * 1000)).toBeNull();
+describe('on-chain to on-chain', () => {
+  const lock = (over: object = {}) => ({ id: 'in', kind: 'submarine', asset: 'BTC', amount: 90_000, network: 'mutinynet', status: 'swap.created', createdAt: NOW, fundingStartedAt: NOW, lockTxid: 'aa', timeoutHeight: 3_721_000, pairedWith: 'out', ...over }) as any;
+  const gain = (over: object = {}) => ({ id: 'out', kind: 'reverse', asset: 'USDT-RGB', amount: 41_340_000, network: 'mutinynet', status: 'swap.created', createdAt: NOW, paidAt: NOW, pairedWith: 'in', ...over }) as any;
+  test.each([
+    [lock(), gain(), 'Sent, waiting for the network'],
+    [lock({ lockTxid: undefined }), gain(), 'Checking your payment'],
+    [lock({ lockConfirmations: 1 }), gain(), 'Waiting for the maker'],
+    [lock({ lockConfirmations: 1 }), gain({ lockTxid: 'bb' }), 'Waiting for confirmations'],
+    [lock({ lockConfirmations: 1 }), gain({ lockTxid: 'bb', settleTxid: 'cc' }), 'Arriving, waiting for the network'],
+    [lock({ lockTakenAt: 1 }), gain({ settledAt: 1 }), 'Completed'],
+    [lock({ status: 'swap.expired' }), gain({ status: 'swap.expired' }), 'Not completed'],
+    [lock({ settleTxid: 'dd' }), gain({ status: 'swap.expired' }), 'Refund on its way'],
+    [lock({ settledAt: 1 }), gain({ status: 'swap.expired' }), 'Refunded'],
+    [lock({ lockTxid: undefined, closedAt: 1 }), gain({ status: 'swap.expired' }), 'Not completed'],
+  ])('%#: says where the swap is', (into, out, label) => { expect(makerPairProgress(into, out).label).toBe(label); });
+
+  test('is one entry, listed once it was paid', () => {
+    const list = (onchain: any[], network = 'mutinynet') => makerSwapRows({ lightning: [into({ id: 'ln', createdAt: NOW - 1, kind: 'submarine', expectedAmount: 26_160 })], onchain, network, now: NOW, lightningSatsOf: () => 25_000 });
+    expect(list([lock(), gain()]).map(r => r.summary)).toEqual(['90,000 sats → 41.34 USDT', '26,160 sats on-chain → 25,000 sats over Lightning']);
+    expect(list([lock({ fundingStartedAt: undefined }), gain({ paidAt: undefined })]).map(r => r.id)).toEqual(['ln']);
+    expect(list([lock(), gain()], 'mainnet')).toEqual([]);
+  });
 });
 
 test('shows paid swaps of this network: recent ones, and older ones still open', () => {

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { MakerRoute } from './makerRoutes';
 import { loadMakerV2Swaps, saveMakerV2Swap } from './makerV2';
-import { makerRouteBlocked, makerSwapNeedsReview, payMakerSwap, prepareMakerSwap } from './makerSwapRun';
+import { makerRouteBlocked, makerRoutesInApp, makerSwapNeedsReview, payMakerSwap, prepareMakerSwap } from './makerSwapRun';
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 let mockChains: Record<string, string | undefined>;
@@ -15,6 +15,9 @@ jest.mock('./protocols', () => ({
   protocolManager: { getAdapterIfAvailable: () => mockSpark }, rgbAccountAdapter: () => ({ sendBtcOnchain: mockSend }), rgbAccountIsOnDevice: () => true,
 }));
 jest.mock('./DatabaseService', () => ({ __esModule: true, default: { getInstance: () => ({ getActiveWallet: async () => ({ encrypted_mnemonic: 'seed words' }) }) } }));
+let mockAssets: string[] = [];
+jest.mock('./makerSwaps', () => ({ createPair: jest.fn(), payPair: jest.fn(), swapContext: jest.fn(), swapErrorText: String }));
+jest.mock('./makerSwaps/context', () => ({ swapAssets: () => mockAssets }));
 const mockSubmarine = jest.fn();
 const mockTip = jest.fn();
 jest.mock('./makerV2', () => ({
@@ -35,15 +38,16 @@ beforeEach(async () => {
   mockTip.mockReset().mockReturnValue(1_000);
   mockChains = { RGB: 'mutinynet', ARKADE: 'mutinynet' };
   mockArkade = { network: 'mutinynet' };
+  mockAssets = ['BTC'];
 });
 
 test('says before the review which account is missing', () => {
   expect(makerRouteBlocked(submarine, 'mutinynet')).toBeNull();
-  expect(makerRouteBlocked(reverse, 'mutinynet')).toBeNull();
+  expect(makerRouteBlocked(reverse, 'mutinynet')).toBe('This swap is paid over Lightning. Turn on Spark to pay it.');
   mockArkade = null;
-  mockChains = { SPARK: 'mainnet', RGB: 'mainnet' };
   expect(makerRouteBlocked(submarine, 'mutinynet')).toBe('This swap arrives over Lightning. Turn on Arkade on Mutinynet to receive it.');
-  expect(makerRouteBlocked(reverse, 'mutinynet')).toContain('Turn on RGB on this phone on Mutinynet');
+  mockChains = { SPARK: 'mainnet', RGB: 'mainnet' };
+  expect(makerRouteBlocked(submarine, 'mutinynet')).toContain('Turn on RGB on this phone on Mutinynet');
   expect(makerRouteBlocked(submarine, 'mainnet')).toBeNull(); // Spark receives it
 });
 
@@ -133,10 +137,26 @@ test('does not wait for a Lightning payment that stays open until the claim', as
   } finally { jest.useRealTimers(); }
 });
 
-test('without a paying account on this network the user pays from elsewhere', async () => {
+test('pays only from this wallet: without its account nothing is started', async () => {
   await saved({});
   mockChains.RGB = 'mainnet';
-  expect(await payMakerSwap('s1', 'mutinynet')).toEqual({ state: 'external', pay: 'tb1lock' });
-  expect((await loadMakerV2Swaps())[0]).toMatchObject({ external: true });
+  await expect(payMakerSwap('s1', 'mutinynet')).rejects.toThrow('Nothing was paid');
+  expect((await loadMakerV2Swaps())[0].startedAt).toBeUndefined();
   expect(mockSend).not.toHaveBeenCalled();
+});
+
+test('offers only routes the accounts of the app can pay, and joins on-chain bitcoin with USDT', () => {
+  const leg = (over: object) => ({ ...submarine, action: undefined, lockupFee: 1_000, max: 1e9, ...over }) as MakerRoute;
+  const usdtIn = leg({ kind: 'submarine', from: 'USDT · RGB', rawFrom: 'USDT-RGB', rate: 0.002, min: 10_000_000 });
+  const usdtOut = leg({ kind: 'reverse', to: 'USDT · RGB', rawTo: 'USDT-RGB', rate: 500, min: 50_000, max: 5e6 });
+  const all = [{ ...submarine, lockupFee: 930 }, { ...reverse, lockupFee: 900 }, usdtIn, usdtOut];
+  expect(makerRoutesInApp(all, 'mutinynet', false).map(r => r.id ?? r.action)).toEqual(['submarine-v2', 'pair:BTC:USDT-RGB', 'pair:USDT-RGB:BTC']);
+  expect(makerRoutesInApp(all, 'mainnet', false).map(r => r.action)).toContain('reverse-v2');
+  expect(makerRoutesInApp([usdtIn, usdtOut], 'mutinynet', true)).toEqual([]);
+  const pair = makerRoutesInApp(all, 'mutinynet', false)[1];
+  expect(makerRouteBlocked(pair, 'mutinynet')).toBe('Update the app to swap USDT on RGB.');
+  mockAssets = ['BTC', 'USDT-RGB'];
+  expect(makerRouteBlocked(pair, 'mutinynet')).toBeNull();
+  mockChains.RGB = 'mainnet';
+  expect(makerRouteBlocked(pair, 'mutinynet')).toContain('Turn on RGB on this phone');
 });

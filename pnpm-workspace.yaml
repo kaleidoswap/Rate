@@ -100,6 +100,8 @@ patchedDependencies:
   bare-link@3.2.2: patches/bare-link@3.2.2.patch
   decode-uri-component@0.5.1: patches/decode-uri-component@0.5.1.patch
   deepmerge@4.3.1: patches/deepmerge@4.3.1.patch
+  # The package names no author, and CocoaPods refuses a podspec without one.
+  kaleidoswap-react-native@0.20.0: patches/kaleidoswap-react-native@0.20.0.patch
   metro@0.83.3: patches/metro@0.83.3.patch
   # Hands-free voice: the mic stream's PlayAndRecord/VoiceChat session must play
   # replies on the loudspeaker, not the earpiece (DefaultToSpeaker).

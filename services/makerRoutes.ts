@@ -1,13 +1,18 @@
 import type { Network, PaymentOffer } from './kaleidoPay';
+import { isPairRoute, pairOutput } from './makerPairs';
 import { isLightningSendMarket, isLightningReceiveMarket, type IntentsMarket } from './kaleidoPay/arkadeIntents';
 
 export interface MakerRoute {
-  id: string; kind: 'submarine' | 'reverse' | 'chain'; from: string; to: string;
+  id: string; kind: 'submarine' | 'reverse' | 'chain' | 'pair'; from: string; to: string;
   rawFrom: string; rawTo: string; pairId: string; pairHash: string; rate: number;
   min: number; max: number; feePercent: number;
   /** On-chain fees the maker adds, in sats: its claim on a submarine swap, lockup plus claim on a reverse one. */
   minerFee: number;
-  action?: 'send-arkade' | 'receive-arkade' | 'submarine-v2' | 'reverse-v2'; reason?: string;
+  /** The part of it the maker takes from what it locks: sats, or units of an asset it delivers. */
+  lockupFee: number;
+  action?: 'send-arkade' | 'receive-arkade' | 'submarine-v2' | 'reverse-v2' | 'onchain-pair'; reason?: string;
+  /** The two swaps behind an 'onchain-pair'. */
+  legs?: { into: MakerRoute; out: MakerRoute };
 }
 export interface MakerCatalog { url: string; network: Network; routes: MakerRoute[]; checkedAt: number; halted: boolean }
 const MUTINYNET_MAKERS = new Set([
@@ -59,7 +64,7 @@ export function parseMakerCatalog(url: string, network: Network, info: any, book
         routes.push({
           id: `${kind}:${from}:${to}`, kind, from: label(from, kind === 'reverse' ? 'Lightning' : 'on-chain'), to: label(to, kind === 'submarine' ? 'Lightning' : 'on-chain'),
           rawFrom: from, rawTo: to, pairId: p.pairId, pairHash: p.hash, rate: p.rate,
-          min: p.limits.minimal, max: p.limits.maximal, feePercent: p.fees.percentage, minerFee: minerFeeOf(p.fees.minerFees),
+          min: p.limits.minimal, max: p.limits.maximal, feePercent: p.fees.percentage, minerFee: minerFeeOf(p.fees.minerFees), lockupFee: minerFeeOf(p.fees.minerFees?.lockup ?? p.fees.minerFees),
           action: info.halted ? undefined : action,
           reason: info.halted ? 'The maker has paused swaps.' : action ? undefined : rgbSwap ? 'Swaps of RGB assets cannot be completed in this version of the app yet.' : (from === 'ARKD' || to === 'ARKD') ? 'The maker has not enabled this Intents direction.' : 'Native signing and refund recovery are not available for this route yet.',
         });
@@ -99,19 +104,33 @@ const bitcoinEnd = (raw: string) => (END_TICKER[raw]?.precision ?? 0) === 0;
  * smallest unit, so a submarine route's are converted at its rate.
  */
 export function makerRouteAmount(route: MakerRoute): { side: 'from' | 'to'; min: number; max: number } {
+  if (route.kind === 'pair') return { side: 'from', min: route.min, max: route.max };
   if (route.kind === 'submarine') return { side: 'to', min: Math.ceil(route.min * route.rate), max: Math.floor(route.max * route.rate) };
   return { side: 'from', min: route.min, max: route.max };
+}
+/** What the typed amount is in: sats, or USDT when a pair pays with it. Amounts are whole smallest units. */
+export function makerRouteUnit(route: MakerRoute): { unit: string; decimals: number } {
+  const meta = route.kind === 'pair' ? END_TICKER[route.rawFrom] : undefined;
+  return meta?.precision ? { unit: meta.ticker, decimals: meta.precision } : { unit: 'sats', decimals: 0 };
+}
+/** The maker's percentage on the typed amount, in the unit it was typed in. */
+export function makerFeeText(route: MakerRoute, amount: number): string {
+  const { unit, decimals } = makerRouteUnit(route);
+  const fee = Math.round(amount * route.feePercent / 100) / 10 ** decimals;
+  return `${fee.toLocaleString('en-US', { maximumFractionDigits: decimals ? 4 : 0 })} ${unit}`;
 }
 /** "Min 77,500 · Max 1,221,989 sats". */
 export function makerRouteRange(route: MakerRoute): string {
   const { min, max } = makerRouteAmount(route);
-  return `Min ${min.toLocaleString('en-US')} · Max ${max.toLocaleString('en-US')} sats`;
+  const { unit, decimals } = makerRouteUnit(route);
+  const text = (n: number) => (n / 10 ** decimals).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return `Min ${text(min)} · Max ${text(max)} ${unit}`;
 }
-/** Typed whole sats, or null. */
-export function makerRouteSats(typed: string): number | null {
-  const text = typed.trim();
-  if (!/^\d+$/.test(text)) return null;
-  const sats = Number(text);
+/** A typed amount in its smallest unit, or null. */
+export function makerRouteSats(typed: string, decimals = 0): number | null {
+  const [, whole, fraction = ''] = /^(\d+)(?:\.(\d*))?$/.exec(typed.trim()) ?? [];
+  if (!whole || fraction.length > decimals || (!decimals && typed.includes('.'))) return null;
+  const sats = Number(whole + fraction.padEnd(decimals, '0'));
   return Number.isSafeInteger(sats) && sats > 0 ? sats : null;
 }
 /**
@@ -120,6 +139,10 @@ export function makerRouteSats(typed: string): number | null {
  * The maker's own figures at creation are what binds.
  */
 export function makerRouteOtherSide(route: MakerRoute, sats: number): { amount: number; unit: string; decimals: number } {
+  if (isPairRoute(route)) {
+    const { ticker, precision } = END_TICKER[route.rawTo];
+    return { amount: pairOutput(route, sats) / 10 ** precision, unit: precision ? ticker : 'sats', decimals: precision ? 2 : 0 };
+  }
   const other = route.kind === 'submarine' ? route.rawFrom : route.rawTo;
   const meta = END_TICKER[other] ?? { ticker: other, name: other, precision: 0 };
   const miner = bitcoinEnd(other) ? route.minerFee : 0;

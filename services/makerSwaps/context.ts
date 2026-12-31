@@ -3,15 +3,14 @@ import { protocolManager } from '../protocols'
 import { loadRgbL1Host } from '../protocols/rgbL1'
 import { rgbL1WalletKey } from '../protocols/rgbL1WalletKey'
 import type { RgbLibRnAccount } from '../protocols/rgbLibRn'
+import { MUTINYNET_RGB_USDT } from '../protocols/utexoUsdt'
 import { normalizeMakerV2Url, partnerApiKey } from '../makerUrl'
 import { Esplora } from './chain'
 import { loadSwapSdk, type SwapSdk } from './sdk'
 import type { SwapAsset } from './store'
 
-/** USDT per network, pinned here: a swap for any other contract is refused. */
-const USDT_CONTRACTS: Record<string, string> = {
-  mutinynet: 'rgb:rHl0WnFw-o_q5Ms6-iBo5mbV-v4V_Wmg-_UY93Ya-fQLQ7Vo',
-}
+/** USDT per network, pinned: a swap for any other contract is refused. Mainnet waits for a live test. */
+const USDT_CONTRACTS: Record<string, string> = { mutinynet: MUTINYNET_RGB_USDT }
 
 /** Everything a swap needs of the active wallet. */
 export interface SwapContext {
