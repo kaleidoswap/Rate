@@ -166,6 +166,21 @@ describe('the KaleidoSwap maker\'s routes', () => {
     expect(navigate).toHaveBeenCalledWith('Settings');
   });
 
+  test('a wallet that is still connecting is not told to turn accounts on', async () => {
+    const { protocolManager } = require('../services/protocols');
+    const adapters = jest.spyOn(protocolManager, 'getAdapterIfAvailable').mockReturnValue(null);
+    jest.spyOn(require('../services/kaleidoPay/connect'), 'receiveAccountChain').mockImplementation(() => undefined);
+    const starting = jest.spyOn(require('../services/makerSwapRun'), 'onchainWalletStarting').mockResolvedValue('mutinynet');
+    mockPairs.mockResolvedValue({ pairs: [] });
+    mockLoadMakerCatalog.mockRejectedValue(new Error('halted'));
+    try {
+      const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
+      await waitFor(() => expect(view.getByText('Connecting your wallet…')).toBeTruthy(), { timeout: 3000 });
+      starting.mockResolvedValue(null);
+      await waitFor(() => expect(view.getByText(/^Swaps need Spark or RGB on this phone/)).toBeTruthy(), { timeout: 3000 });
+    } finally { adapters.mockRestore(); starting.mockRestore(); }
+  });
+
   test('an amount outside the limits says which limit and does not continue', async () => {
     const navigate = jest.fn();
     const view = render(<SwapScreen navigation={{ navigate }} />);

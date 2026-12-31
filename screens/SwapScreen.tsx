@@ -1203,12 +1203,14 @@ export default function SwapScreen({ navigation, route }: Props) {
       </View>;
     }
     if (tradingPairs.length > 0 || executableMakerRoutes.length > 0) return null;
-    const noAccount = !rgbConnected && !sparkConnected;
+    const onPhone = makerSwapsOn && (hasOnchainWallet('mainnet') || hasOnchainWallet('mutinynet'));
+    const connecting = makerSwapsOn && !rgbConnected && !sparkConnected && !onPhone && !!startingChain;
+    const noAccount = !rgbConnected && !sparkConnected && !onPhone && !connecting;
     const altNetwork: SwapNetworkChoice = swapNetwork === 'mainnet' ? 'mutinynet' : 'mainnet';
     // The other network is an answer only for a wallet that has test accounts.
     const offerAltNetwork = showNetworkChoice && !noAccount;
-    const message = noAccount
-      ? (makerSwapsOn ? 'Swaps need Spark or your RGB Lightning node. Connect one to see prices.' : 'Swaps need a Spark account. Turn it on in Settings to see prices.')
+    const message = connecting ? 'Connecting your wallet…' : noAccount
+      ? (makerSwapsOn ? 'Swaps need Spark or RGB on this phone. Turn one on in Settings to see prices.' : 'Swaps need a Spark account. Turn it on in Settings to see prices.')
       : pairsFailed ? 'Swap prices could not be loaded.'
       : swapNetwork === 'mainnet'
         ? `No swaps are available right now.${offerAltNetwork ? ' You can try again or switch to Mutinynet.' : ''}`
