@@ -156,7 +156,7 @@ export function SwapStatus({ swap, onDone, onLeave }: { swap: MakerSwapRow; onDo
               state={i < swap.step! ? 'done' : i === swap.step ? 'now' : 'next'} />
           ))}
         </View>
-      ) : <Animated.View entering={FadeInDown}><SwapSides pay={swap.pay} receive={swap.receive} returned={swap.tone === 'done'} /></Animated.View>}
+      ) : <Animated.View entering={FadeInDown}><SwapSides pay={swap.pay} receive={swap.receive} done={completed} returned={swap.tone === 'done' && !completed} /></Animated.View>}
       {!!swap.error && swap.tone !== 'done' && <Text accessibilityRole="alert" style={{ ...small, color: t.colors.warning[500] }}>{swap.error}</Text>}
       {((completed && (!!swap.costSat || !!swap.tookMs)) || !!swap.txid) && (
         <View style={card}>
