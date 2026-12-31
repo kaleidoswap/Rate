@@ -459,8 +459,12 @@ export const isMakerSwapOpen = (swap: MakerV2SwapRecord): boolean => {
 };
 
 export function saveMakerV2Swap(record: MakerV2SwapRecord): Promise<void> {
-  return changeSwaps(existing => [record, ...existing.filter(item => item.id !== record.id)]
-    .filter((item, index) => index < MAX_FINISHED_SWAPS || isMakerSwapOpen(item)));
+  return changeSwaps(existing => {
+    // Counted apart: reviews that were closed without paying must not push paid swaps out.
+    const seen = { paid: 0, unpaid: 0 };
+    return [record, ...existing.filter(item => item.id !== record.id)]
+      .filter(item => seen[item.startedAt || item.txid ? 'paid' : 'unpaid']++ < MAX_FINISHED_SWAPS || isMakerSwapOpen(item));
+  });
 }
 
 /** Saves the maker's answer. The payment this wallet sent keeps its own txid, whatever the maker reports. */

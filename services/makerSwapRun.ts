@@ -81,6 +81,10 @@ export function makerSwapNeedsReview(swap: MakerV2SwapRecord, shownSats: number)
   return worseBy > ROUNDING_SATS;
 }
 
+/** How long agreed terms may wait for the payment: the invoice in them expires. */
+const TERMS_MS = 60_000;
+export const makerSwapTermsOld = (swap: MakerV2SwapRecord, now = Date.now()): boolean => now - swap.createdAt > TERMS_MS;
+
 /** This wallet pays, claims and refunds bitcoin only. */
 const bitcoinOnly = (from: string, to: string): boolean => from === 'BTC' && to === 'BTC';
 
@@ -104,7 +108,7 @@ export async function prepareMakerSwap({ route, sats, network, makerUrl }: { rou
     } catch (error) { failure = error; }
   }
   if (/invoice_no_route|internal_hop_unsupported/.test(failure instanceof Error ? failure.message : '')) {
-    throw new Error('KaleidoSwap cannot reach your account over Lightning right now. Nothing was paid. Try again later.', { cause: failure });
+    throw new Error(`This swap is not available right now: KaleidoSwap cannot reach your ${lightningPayoutAccount(network) ?? 'Lightning'} account over Lightning. Nothing was paid.`, { cause: failure });
   }
   throw failure;
 }

@@ -48,7 +48,7 @@ import {
 } from '../services/makerRoutes';
 import { resolveDefaultMakerV2Url, type MakerV2SwapRecord } from '../services/makerV2';
 import {
-  hasOnchainWallet, lightningPayoutAccount, makerPairNeedsReview, makerRouteBlocked, makerRoutesInApp, makerSwapNeedsReview, makerSwapOtherSats,
+  hasOnchainWallet, lightningPayoutAccount, makerPairNeedsReview, makerRouteBlocked, makerRoutesInApp, makerSwapNeedsReview, makerSwapOtherSats, makerSwapTermsOld,
   makerWalletFees, onchainBitcoin, onchainWalletStarting, payMakerPair, payMakerSwap, prepareMakerPair, prepareMakerSwap,
 } from '../services/makerSwapRun';
 import { swapReceives, type SwapPair as MakerSwapPair } from '../services/makerSwaps';
@@ -285,6 +285,8 @@ export default function SwapScreen({ navigation, route }: Props) {
   const [makerExecError, setMakerExecError] = useState<string | null>(null);
   // Agreed with the maker but not paid yet: a retry pays this one instead of agreeing another.
   const [makerPrepared, setMakerPrepared] = useState<MakerV2SwapRecord | null>(null);
+  const [makerCheck, setMakerCheck] = useState<'asking' | 'refused' | null>(null);
+  const [makerCheckTry, setMakerCheckTry] = useState(0);
   const [makerPair, setMakerPair] = useState<MakerSwapPair | null>(null);
   const [makerDone, setMakerDone] = useState<{ title: string; subtitle: string; txid?: string; waiting?: boolean } | null>(null);
   // Lite hides the venue filter and maker configuration.
@@ -1833,6 +1835,29 @@ export default function SwapScreen({ navigation, route }: Props) {
     dispatch(resetSwap());
   };
 
+  const makerUrlNow = () => makerCatalog?.url ?? kaleidoswapMakerUrl(swapNetwork, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(swapNetwork);
+
+  // A swap into Lightning is agreed when its review opens: only the maker knows if it can reach this
+  // account, and the user has to know before confirming. Nothing is paid.
+  const checkedRoute = makerReviewOpen && pickedRoute?.action === 'submarine-v2' ? pickedRoute : null;
+  const checkedSats = checkedRoute ? makerRouteSats(makerAmount, makerRouteUnit(checkedRoute).decimals) : null;
+  useEffect(() => {
+    setMakerCheck(null);
+    const makerUrl = makerUrlNow();
+    if (!checkedRoute || !checkedSats || !makerUrl) return;
+    let closed = false;
+    setMakerCheck('asking');
+    setMakerPrepared(null);
+    setMakerExecError(null);
+    prepareMakerSwap({ route: checkedRoute, sats: checkedSats, network: swapNetwork, makerUrl }).then(
+      swap => { if (!closed) { setMakerPrepared(swap); setMakerCheck(null); } },
+      error => { if (!closed) { setMakerExecError(error instanceof Error ? error.message : 'This swap is not available right now.'); setMakerCheck('refused'); } },
+    );
+    return () => { closed = true; };
+    // A price refresh behind the open review must not agree a second swap.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkedRoute?.id, checkedSats, swapNetwork, makerCheckTry]);
+
   const makerSwaps = useMakerSwaps(swapNetwork, makerSwapsOn, () => refreshAfterSwap());
 
   const tracked = makerSwaps.swaps.find(swap => swap.id === trackedSwap);
@@ -2143,7 +2168,11 @@ export default function SwapScreen({ navigation, route }: Props) {
           const payEnd = makerRouteEnd(pickedRoute, 'from');
           const receiveEnd = makerRouteEnd(pickedRoute, 'to');
           const cost = makerCostSat(pickedRoute, sats ?? 0);
-          const networkFees = cost.network + (payEnd.ticker === 'BTC' && payEnd.network === 'On-chain' ? walletFees.send : 0);
+          const sendFee = payEnd.ticker === 'BTC' && payEnd.network === 'On-chain' ? walletFees.send : 0;
+          // Agreed terms say what the swap costs; before them, the published price does.
+          const makerFees = agreed !== null && sats !== null && intoLightning ? Math.max(0, agreed - sats - cost.swap) : cost.network;
+          const networkFees = makerFees + sendFee;
+          const paySats = makerPair ? makerPair.into.amount : asked.side === 'from' ? sats : agreed ?? other?.amount ?? null;
           const costSat = cost.swap + networkFees;
           const wait = makerRouteMinutes(pickedRoute);
 
@@ -2178,8 +2207,8 @@ export default function SwapScreen({ navigation, route }: Props) {
           }
 
           const executeMakerInline = async () => {
-            if (!sats || makerExecuting) return;
-            const makerUrl = makerCatalog?.url ?? kaleidoswapMakerUrl(swapNetwork, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(swapNetwork);
+            if (!sats || makerExecuting || makerCheck) return;
+            const makerUrl = makerUrlNow();
             if (!makerUrl) {
               setMakerExecError('KaleidoSwap maker is unavailable on this network right now.');
               return;
@@ -2202,10 +2231,11 @@ export default function SwapScreen({ navigation, route }: Props) {
                   ? { title: 'Payment not confirmed', subtitle: 'It may have been sent. Follow this swap in Your swaps before starting another.', waiting: true }
                   : { title: 'Swap started', subtitle: `${arriving} arrive after a few confirmations. Keep the app open: it collects them for you.` });
               } else if (pickedRoute.action === 'reverse-v2' || pickedRoute.action === 'submarine-v2') {
-                const swap = makerPrepared ?? await prepareMakerSwap({ route: pickedRoute, sats, network: swapNetwork, makerUrl });
-                if (!makerPrepared) {
+                const kept = makerPrepared && !makerSwapTermsOld(makerPrepared) ? makerPrepared : null;
+                const swap = kept ?? await prepareMakerSwap({ route: pickedRoute, sats, network: swapNetwork, makerUrl });
+                if (!kept) {
                   setMakerPrepared(swap);
-                  if (makerSwapNeedsReview(swap, other?.amount ?? 0)) return;
+                  if (makerSwapNeedsReview(swap, agreed ?? other?.amount ?? 0)) return;
                 }
                 const payment = await payMakerSwap(swap.id, swapNetwork).finally(() => makerSwaps.reload().catch(() => undefined));
                 feedback.swap();
@@ -2243,7 +2273,7 @@ export default function SwapScreen({ navigation, route }: Props) {
           return (
             <View style={{ gap: theme.spacing[3] }}>
               {!!makerExecError && <Callout tone="warning" message={makerExecError} />}
-              {!!makerPrepared && !makerExecuting && !makerExecError && (
+              {!!makerPrepared && !makerExecuting && !makerExecError && makerSwapNeedsReview(makerPrepared, other?.amount ?? 0) && (
                 <Callout tone="info" message={`The final amount is ${agreed!.toLocaleString('en-US')} sats, not ${(other?.amount ?? 0).toLocaleString('en-US')}. Confirm to continue.`} />
               )}
               <SwapSides
@@ -2254,6 +2284,7 @@ export default function SwapScreen({ navigation, route }: Props) {
                 {quoteRow(`Swap fee, ${pickedRoute.feePercent}%`, `${cost.swap.toLocaleString('en-US')} sats`, false)}
                 {networkFees > 0 && quoteRow('Network fees', `${networkFees.toLocaleString('en-US')} sats`, false)}
                 {quoteRow('Total cost', costText(costSat))}
+                {sendFee > 0 && paySats !== null && quoteRow('Leaves your account', `≈ ${(paySats + sendFee).toLocaleString('en-US')} sats`)}
                 {!!wait && quoteRow('Arrives in', `about ${wait} min`)}
                 {quoteRow('Provider', 'KaleidoSwap', false)}
               </View>
@@ -2268,13 +2299,17 @@ export default function SwapScreen({ navigation, route }: Props) {
                 </Text>
               )}
               <View style={{ marginTop: theme.spacing[2] }}>
-                <HoldToConfirm
+                {makerCheck === 'refused' ? (
+                  <Button title="Check again" variant="secondary" size="lg" fullWidth onPress={() => setMakerCheckTry(n => n + 1)} />
+                ) : makerCheck === 'asking' ? (
+                  <Button title="Checking with KaleidoSwap…" variant="secondary" size="lg" fullWidth disabled onPress={() => undefined} />
+                ) : <HoldToConfirm
                   label={`Swap ${receiveText}`}
                   confirmationKey={`${pickedRoute.id}:${sats}:${makerPrepared?.id ?? makerPair?.into.id ?? ''}`}
                   loading={makerExecuting}
                   disabled={!sats || makerExecuting}
                   onConfirm={executeMakerInline}
-                />
+                />}
               </View>
             </View>
           );

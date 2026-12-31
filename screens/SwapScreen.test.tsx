@@ -119,10 +119,13 @@ describe('the KaleidoSwap maker\'s routes', () => {
       fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '80000');
       fireEvent.press(view.getByText('Review swap'));
       expect(view.getByText('Arkade')).toBeTruthy();
-      await act(async () => { fireEvent.press(view.getByText(/^Swap 80,000/)); });
+      // Agreed while the review is open: until the maker answers there is nothing to confirm.
+      expect(view.getByText('Checking with KaleidoSwap…')).toBeTruthy();
+      expect(view.queryByText(/^Swap 80,000/)).toBeNull();
+      await act(async () => {});
       expect(mockArkadeInvoice).toHaveBeenCalledWith(expect.objectContaining({ network: 'mainnet' }), 80_000);
       expect(mockCreateSubmarine).toHaveBeenCalledWith(expect.objectContaining({ invoice: 'lnbc800u1arkade', expected: 81_250, mnemonic: 'seed words', network: 'mainnet' }));
-      // The maker asks for more than the estimate: nothing is paid before a second confirmation.
+      // The maker asks for more than the estimate: the review says so before the confirmation.
       expect(sendBtcOnchain).not.toHaveBeenCalled();
       expect(view.getByText('The final amount is 81,350 sats, not 81,250. Confirm to continue.')).toBeTruthy();
       await act(async () => { fireEvent.press(view.getByText(/^Swap 80,000/)); });
@@ -131,6 +134,63 @@ describe('the KaleidoSwap maker\'s routes', () => {
       // The sheet goes on with the swap itself.
       expect(view.getAllByText('Sent, waiting for the network').length).toBeGreaterThan(0);
     } finally { arkade.mockRestore(); mockOnchainWallet = null; }
+  });
+
+  describe('a swap into Lightning under review', () => {
+    const submarine = { ...route, id: 'submarine:BTC:BTC', kind: 'submarine', from: 'Bitcoin · on-chain', to: 'Bitcoin · Lightning', action: 'submarine-v2' };
+    const run = require('../services/makerSwapRun');
+    const terms = (over: object = {}) => ({ id: 'agreed', kind: 'submarine', from: 'BTC', to: 'BTC', expectedAmount: 22_360, status: 'invoice.set', network: 'mainnet', createdAt: Date.now(), ...over });
+    let prepare: jest.SpyInstance; let pay: jest.SpyInstance;
+    beforeEach(() => {
+      mockLoadMakerCatalog.mockResolvedValue({ url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0, routes: [submarine] });
+      jest.spyOn(run, 'makerRouteBlocked').mockReturnValue(null);
+      jest.spyOn(run, 'makerWalletFees').mockResolvedValue({ claim: 0, send: 930 });
+      prepare = jest.spyOn(run, 'prepareMakerSwap');
+      pay = jest.spyOn(run, 'payMakerSwap').mockResolvedValue({ state: 'unconfirmed' });
+    });
+    const review = async () => {
+      const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
+      await waitFor(() => expect(view.getByLabelText('Amount to receive in sats')).toBeTruthy(), { timeout: 3000 });
+      fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '20000');
+      await act(async () => { fireEvent.press(view.getByText('Review swap')); });
+      return view;
+    };
+
+    test('one the maker cannot deliver is refused before there is anything to confirm', async () => {
+      prepare.mockRejectedValueOnce(new Error('This swap is not available right now.')).mockResolvedValue(terms());
+      const view = await review();
+      expect(view.getByText('This swap is not available right now.')).toBeTruthy();
+      expect(view.queryByText(/^Swap 20,000/)).toBeNull();
+      await act(async () => { fireEvent.press(view.getByText('Check again')); });
+      expect(view.queryByText('This swap is not available right now.')).toBeNull();
+      expect(view.getByText(/^Swap 20,000/)).toBeTruthy();
+      expect(pay).not.toHaveBeenCalled();
+    });
+
+    test('says what leaves the account, with the fee to send it', async () => {
+      prepare.mockResolvedValue(terms());
+      const view = await review();
+      expect(view.getByText('22,360 sats')).toBeTruthy();
+      expect(view.getByText('3,210 sats')).toBeTruthy(); // the maker's 2,280 and the wallet's 930
+      expect(view.getByText('≈ 23,290 sats')).toBeTruthy();
+    });
+
+    test('terms that waited too long are agreed again before paying', async () => {
+      prepare.mockResolvedValueOnce(terms({ id: 'old', createdAt: Date.now() - 61_000 })).mockResolvedValue(terms({ id: 'fresh' }));
+      const view = await review();
+      await act(async () => { fireEvent.press(view.getByText(/^Swap 20,000/)); });
+      expect(pay.mock.calls.map(c => c[0])).toEqual(['fresh']);
+    });
+
+    test('an answer for terms no longer under review is not kept', async () => {
+      let answer!: (swap: object) => void;
+      prepare.mockReturnValueOnce(new Promise(resolve => { answer = resolve; })).mockReturnValue(new Promise(() => undefined));
+      const view = await review();
+      await act(async () => { fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '21000'); });
+      await act(async () => { answer(terms({ expectedAmount: 99_999 })); });
+      expect(view.queryByText(/99,999/)).toBeNull();
+      expect(view.getByText('Checking with KaleidoSwap…')).toBeTruthy();
+    });
   });
 
   test('a payment without a clear answer says not to start the swap again', async () => {
@@ -144,7 +204,7 @@ describe('the KaleidoSwap maker\'s routes', () => {
       const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
       await waitFor(() => expect(view.getByLabelText('Amount to receive in sats')).toBeTruthy(), { timeout: 3000 });
       fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '20000');
-      fireEvent.press(view.getByText('Review swap'));
+      await act(async () => { fireEvent.press(view.getByText('Review swap')); });
       await act(async () => { fireEvent.press(view.getByText(/^Swap 20,000/)); });
       expect(view.getByText('Payment not confirmed')).toBeTruthy();
       expect(view.getByText(/It may have been sent/)).toBeTruthy();

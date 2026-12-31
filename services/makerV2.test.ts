@@ -224,4 +224,11 @@ describe('makerV2 service', () => {
     expect(isMakerSwapOpen({ ...paid, settledAt: 2 })).toBe(false);
     expect(isMakerSwapOpen({ ...paid, status: 'swap.expired' })).toBe(false);
   });
+  it('swaps agreed and never paid do not push paid ones out', async () => {
+    await saveMakerV2Swap({ id: 'paid', kind: 'submarine', startedAt: 1, settledAt: 2 } as any);
+    for (let i = 0; i < 55; i++) await saveMakerV2Swap({ id: `unpaid-${i}`, kind: 'submarine' } as any);
+    const ids = (await loadMakerV2Swaps()).map(s => s.id);
+    expect(ids).toContain('paid');
+    expect(ids).toHaveLength(51);
+  });
 });

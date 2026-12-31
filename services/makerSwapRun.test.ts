@@ -79,7 +79,7 @@ test('asks the maker for the Arkade invoice first, then the others, and says so 
   mockSubmarine.mockImplementation(async ({ invoice }) => { if (invoice.startsWith('own')) throw new Error('Maker swap rejected: internal_hop_unsupported'); return { id: 's2' }; });
   expect(await prepare()).toEqual({ id: 's2' });
   mockSubmarine.mockRejectedValue(new Error('Maker swap rejected: invoice_no_route: no route'));
-  await expect(prepare()).rejects.toThrow('KaleidoSwap cannot reach your account over Lightning right now. Nothing was paid.');
+  await expect(prepare()).rejects.toThrow('This swap is not available right now: KaleidoSwap cannot reach your Arkade account over Lightning. Nothing was paid.');
 });
 
 test('only terms worse than the estimate need a second look', () => {
