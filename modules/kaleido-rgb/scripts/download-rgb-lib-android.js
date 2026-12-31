@@ -14,7 +14,7 @@ const { execFileSync } = require('node:child_process');
 const { RGB_LIB_VERSION, RELEASE_URL, download, sha256File } = require('./download-rgb-lib-ios');
 
 const ZIP = 'rgb-lib-android-jni.zip';
-// From the release's SHA256SUMS. Empty until it is published: the download is then refused.
+// From the release's SHA256SUMS. Empty until it is published: nothing is downloaded then.
 const JNI_SHA256 = '';
 // The release's rgb_lib.kt.
 const BINDING_SHA256 = '605d26cde04cf23379a333d178736bd75a397adf12778f4ff22df88bee1a49b0';
@@ -37,7 +37,7 @@ async function install(mainDir = MAIN_DIR) {
   const marker = path.join(target, MARKER);
   const version = `${RGB_LIB_VERSION} ${JNI_SHA256}`;
   if (fs.existsSync(marker) && fs.readFileSync(marker, 'utf8').trim() === version) return 'already installed';
-  if (!JNI_SHA256) throw new Error(`rgb-lib ${RGB_LIB_VERSION} for Android has no pinned release yet.`);
+  if (!JNI_SHA256) return `not installed: rgb-lib ${RGB_LIB_VERSION} has no pinned release yet, and the Android build stops without it`;
   const zip = path.join(mainDir, ZIP);
   try {
     console.log(`[kaleido-rgb] Downloading rgb-lib ${RGB_LIB_VERSION} for Android…`);

@@ -27,7 +27,7 @@ async function get(url: string): Promise<Response | null> {
   return res
 }
 
-/** The indexer read the transaction and said no, so what it holds is no longer private. */
+/** Bitcoin's node read the transaction and said no, so what it holds is no longer private. */
 export class RefusedTransaction extends Error {}
 
 export class Esplora {
@@ -62,10 +62,10 @@ export class Esplora {
     return { txid: spend.txid, confirmed: spend.status?.confirmed === true }
   }
 
-  /** Whole sat/vB for the next half hour or so. */
-  async feeRate(): Promise<number> {
+  /** Whole sat/vB to confirm within `blocks`: by default the next half hour or so. */
+  async feeRate(blocks: 3 | 10 = 3): Promise<number> {
     const estimates = await get(`${this.url}/fee-estimates`).then((r) => r?.json(), () => null) as Record<string, number> | null
-    const rate = Number(estimates?.['3'])
+    const rate = Number(estimates?.[blocks])
     return Number.isFinite(rate) && rate > 0 ? Math.min(Math.max(Math.ceil(rate), 2), 300) : 2
   }
 
@@ -75,7 +75,11 @@ export class Esplora {
     if (res.ok) return
     const reason = (await res.text().catch(() => '')).slice(0, 200)
     if (await this.tx(txid).catch(() => null)) return
-    throw new RefusedTransaction(`The Bitcoin network refused the transaction: ${reason || res.status}`)
+    // Only a node's own answer counts: a busy indexer or a proxy may never have passed it on.
+    if (res.status === 400 && /sendrawtransaction|"code"\s*:\s*-\d+/.test(reason)) {
+      throw new RefusedTransaction(`The Bitcoin network refused the transaction: ${reason}`)
+    }
+    throw new Error(`The Bitcoin indexer did not take the transaction (${res.status}).`)
   }
 }
 

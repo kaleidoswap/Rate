@@ -5,6 +5,7 @@ import { masterKey, sdkChain, sdkNetwork, type SwapContext } from './context'
 import { reversePreimage } from './create'
 import { isSwapDone, MAKER_FAILED } from './phase'
 import { swapErrorText, type SwapSdk } from './sdk'
+import { claimFeeRate } from './terms'
 import { decodeResponse, getSwap, putSecret, readSecret, updateSwap, type MakerSwap } from './store'
 
 /** A claim shows the preimage, so the lock must be past any likely reorganisation. */
@@ -174,7 +175,8 @@ async function claim(ctx: SwapContext, swap: MakerSwap, tip: number): Promise<vo
   const script = ctx.sdk.SwapScript.fromReverse(sdkChain(ctx), decodeResponse<SwapSdk.CreateReverseResponse>(swap.response), keys.public_())
   const outputAddress = await payoutAddress(ctx, swap)
   const common = { outputAddress, swapId: swap.id, chainClient: chainClient(ctx), boltzApi: client }
-  const feeRate = swap.rgb?.claimFeeRate ?? await ctx.esplora.feeRate()
+  const networkRate = await ctx.esplora.feeRate()
+  const feeRate = swap.rgb ? claimFeeRate(swap.rgb, networkRate) : networkRate
   if (swap.rgb) {
     const spend = await script.prepareRgbClaim({
       ...common, funding: ctx.sdk.RgbSpendFunding.HtlcValue.new({ feeRateSatVb: BigInt(feeRate) }),

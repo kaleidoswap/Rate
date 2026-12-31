@@ -12,7 +12,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as SecureStore from 'expo-secure-store'
 import { RawTx, Transaction } from '@scure/btc-signer'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
-import { RefusedTransaction, spentOutpoints } from './chain'
+import { Esplora, RefusedTransaction, spentOutpoints } from './chain'
 import type { SwapContext } from './context'
 import { createPair, payPair } from './pair'
 import { createReverse, createSubmarine, fundSubmarine } from './create'
@@ -42,11 +42,11 @@ function world() {
   const state = {
     tip: 1000, status: 'swap.created', txs: {} as Record<string, any>, spends: {} as Record<string, { txid: string; confirmed: boolean }>,
     broadcast: [] as string[], reverseTx: undefined as string | undefined, makerDown: false, partialSig: true,
-    operations: {} as Record<string, any>, calls: [] as string[], lockAmount: undefined as bigint | undefined, broadcastFails: false,
+    operations: {} as Record<string, any>, calls: [] as string[], lockAmount: undefined as bigint | undefined, broadcastFails: false, feeRate: 2, htlcSat: 1000n, claimFeeRate: 2n, claimFunding: undefined as any,
   }
   const spend = spendOf(LOCK, 0)
   const rgbLock = (amount: bigint) => ({
-    assetId: USDT, amount, recipientId: 'recipient', blinding: '18446744073709551615', htlcSat: 1000n, claimFeeRate: 2n, minConfirmations: 1, cooperativeRefund: 'v1',
+    assetId: USDT, amount, recipientId: 'recipient', blinding: '18446744073709551615', htlcSat: state.htlcSat, claimFeeRate: state.claimFeeRate, minConfirmations: 1, cooperativeRefund: 'v1',
   })
   const client = {
     getSubmarinePairs: async () => ({ pairs: new Map([
@@ -91,7 +91,7 @@ function world() {
     return {
       constructClaim: async (_: unknown, p: any) => { state.calls.push(p.options.cooperative ? 'claim:coop' : 'claim:script'); return spend },
       constructRefund: async (p: any) => { state.calls.push(p.options.cooperative ? 'refund:coop' : 'refund:script'); return spend },
-      prepareRgbClaim: async () => prepared('rgb-claim', amount),
+      prepareRgbClaim: async (p: any) => { state.claimFunding = p.funding; return prepared('rgb-claim', amount) },
       prepareRgbRefund: async () => prepared('rgb-refund:script', amount),
       prepareRgbCooperativeRefund: async () => prepared('rgb-refund:coop', amount),
     }
@@ -115,7 +115,7 @@ function world() {
     abortHtlcSpend: jest.fn(async () => undefined), finishHtlcSpend: jest.fn(async () => undefined),
   }
   const esplora = {
-    url: 'https://esplora.example', tip: async () => state.tip, feeRate: async () => 2, tx: async (id: string) => state.txs[id] ?? null, txHex: async () => 'lockhex',
+    url: 'https://esplora.example', tip: async () => state.tip, feeRate: async () => state.feeRate, tx: async (id: string) => state.txs[id] ?? null, txHex: async () => 'lockhex',
     addressTxs: async () => Object.values(state.txs), spender: async (id: string, v: number) => state.spends[`${id}:${v}`] ?? null,
     broadcast: jest.fn(async (hex: string, txid: string) => {
       if (state.broadcastFails) throw new Error('offline')
@@ -370,5 +370,38 @@ describe('on-chain → on-chain', () => {
     const w = world(); await pair(w, 'BTC', 'USDT-RGB'); w.state.status = 'swap.expired'
     await expect(payPair(w.ctx, 'sub1')).rejects.toThrow('Nothing was paid')
     expect(w.rgb.sendTransaction).not.toHaveBeenCalled()
+  })
+})
+
+describe('claim fees', () => {
+  test('pays the network’s rate when the lock can fund it, not the maker’s lower one', async () => {
+    const w = world(); w.state.htlcSat = 3000n; w.state.claimFeeRate = 1n
+    await reverse(w, 'USDT-RGB'); w.state.reverseTx = LOCK; w.lock(3000, 990); w.state.feeRate = 9
+    await step(w, 'rev1')
+    expect(JSON.stringify(w.state.claimFunding, (_, v) => (typeof v === 'bigint' ? Number(v) : v))).toContain('"feeRateSatVb":9')
+  })
+  test('refuses a lock too small to pay for its own claim', async () => {
+    const w = world(); w.state.feeRate = 9
+    await expect(reverse(w, 'USDT-RGB')).rejects.toThrow('too little bitcoin')
+  })
+  test.each([0n, -1n])('refuses a claim rate of %s', async (rate) => {
+    const w = world(); w.state.claimFeeRate = rate
+    await expect(reverse(w, 'USDT-RGB')).rejects.toThrow('unusable USDT terms')
+  })
+})
+
+describe('sending through the indexer', () => {
+  const answer = (status: number, body: string) => {
+    global.fetch = jest.fn(async (url: string) => (String(url).endsWith('/tx')
+      ? { ok: false, status, text: async () => body } : { ok: false, status: 404 })) as any
+    return new Esplora('https://esplora.example').broadcast('00', LOCK)
+  }
+  const realFetch = global.fetch
+  afterEach(() => { global.fetch = realFetch })
+  test('only a node’s own refusal is final', async () => {
+    await expect(answer(400, 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}')).rejects.toBeInstanceOf(RefusedTransaction)
+    for (const [status, body] of [[429, 'slow down'], [502, 'bad gateway'], [400, 'bad request']] as const) {
+      await expect(answer(status, body)).rejects.not.toBeInstanceOf(RefusedTransaction)
+    }
   })
 })

@@ -111,6 +111,15 @@ export function checkReversePayout(amount: number, sats: number, pair: PairTerms
   }
 }
 
+/** Size of a claim that pays its fee from the lock, and the least its USDT output may hold. */
+const CLAIM_VBYTES = 200
+const MIN_COLORED_SAT = 546
+
+/** What a USDT claim pays per vbyte: the network's rate, as far as the lock can fund it, never below the agreed one. */
+export function claimFeeRate({ htlcSat, claimFeeRate: agreed }: RgbLockTerms, networkRate: number): number {
+  return Math.max(agreed ?? 1, Math.min(networkRate, Math.floor((htlcSat - MIN_COLORED_SAT) / CLAIM_VBYTES)))
+}
+
 interface SdkRgbLock {
   assetId: string
   amount: bigint
@@ -136,6 +145,7 @@ export function rgbTerms(lock: SdkRgbLock | undefined, contractId: string, amoun
     cooperativeRefund: !!lock.cooperativeRefund,
   }
   if (terms.amount !== amount || !terms.recipientId || !/^\d{1,20}$/.test(terms.blinding) || BigInt(terms.blinding) > U64_MAX
+    || (terms.claimFeeRate !== undefined && !(Number.isSafeInteger(terms.claimFeeRate) && terms.claimFeeRate > 0))
     || !Number.isSafeInteger(terms.htlcSat) || terms.htlcSat <= 0 || terms.htlcSat > maxHtlcSat) {
     throw new Error('The maker sent unusable USDT terms. The swap was not started.')
   }

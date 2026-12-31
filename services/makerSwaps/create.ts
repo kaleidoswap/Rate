@@ -8,7 +8,7 @@ import {
   addSwap, decodeResponse, encodeResponse, getSwap, putSecret, readSecret, storedKeyIndex, takeKeyIndex, updateSwap, type MakerSwap, type SwapAsset,
 } from './store'
 import { swapErrorText, type SwapSdk } from './sdk'
-import { checkReversePayout, checkSubmarineLock, expectedLock, MAX_HTLC_SAT, pairTerms, readInvoice, rgbTerms, type PairTerms } from './terms'
+import { checkReversePayout, claimFeeRate, checkSubmarineLock, expectedLock, MAX_HTLC_SAT, pairTerms, readInvoice, rgbTerms, type PairTerms } from './terms'
 
 /** Blocks a reverse swap must leave for the lock to confirm and the claim to go out. */
 const MIN_CLAIM_BLOCKS = 12
@@ -121,12 +121,15 @@ export async function createReverse(ctx: SwapContext, params: { makerUrl: string
   const amount = Number(created.onchainAmount)
   checkReversePayout(amount, sats, pair, params.asset)
   ctx.sdk.validateReverseTimeoutHeadroom({ ...created, swapAuth: undefined }, await ctx.esplora.tip(), MIN_CLAIM_BLOCKS)
+  // The maker pays for this output, so its size is not this wallet's to cap. It pays the claim's fee, so it can be too small.
+  const rgb = contract ? rgbTerms(created.rgb, contract, amount, Number.MAX_SAFE_INTEGER) : undefined
+  const claimRate = await ctx.esplora.feeRate(10)
+  if (rgb && claimFeeRate(rgb, claimRate) < claimRate) throw new Error('The maker left too little bitcoin to collect the USDT at today’s network fee. The swap was not started.')
   return save(ctx, {
     id: created.id, kind: 'reverse', asset: params.asset, network: ctx.network, makerUrl, invoice: created.invoice!, invoiceSat: sats,
     amount, address: created.lockupAddress, timeoutHeight: created.timeoutBlockHeight, keyIndex,
     response: encodeResponse(created), preimageNonce, preimageHash, createdAt: Date.now(), status: 'swap.created',
-    // The maker pays for this output, so its size is not this wallet's to cap.
-    ...(contract ? { rgb: rgbTerms(created.rgb, contract, amount, Number.MAX_SAFE_INTEGER) } : {}),
+    ...(rgb ? { rgb } : {}),
   }, swapAuth)
 }
 
