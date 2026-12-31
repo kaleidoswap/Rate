@@ -30,7 +30,8 @@ import { loadSwapAttemptActivity, PAYMENT_ATTEMPT_KIND } from '../services/kalei
 import { useActivityFeed } from '../hooks/useActivityFeed';
 import { ACTIVITY_STATUS_VISUAL } from '../utils/paymentStatus';
 import { isRgbPaymentInProgress } from '../utils/activity-layers';
-import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityShortTime, activityTypeLabel, activityToneColor } from '../utils/activity-presentation';
+import { hasMarketValue } from '../utils/test-money';
+import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityShortTime, activityTypeLabel, activityToneColor, activitySwapNote } from '../utils/activity-presentation';
 import { rgbTransferProgressLabel } from '../utils/rgb-wallet';
 import { useFiatRates } from '../hooks/useFiatRates';
 import { formatSatoshisToUSD } from '../utils/bitcoinUnits';
@@ -87,7 +88,7 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
 
     const items = useMemo(() => {
         const list = assetId
-            ? feed.items.filter(item => item.asset === assetId || (!!assetTicker && item.type === 'swap' && item.asset === assetTicker))
+            ? feed.items.filter(item => item.asset === assetId || (!!assetTicker && item.type === 'swap' && (item.asset === assetTicker || item.swap?.pay.ticker === assetTicker)))
             : feed.items.filter(item => !isRgbPaymentInProgress(item))
                 .sort((a, b) => Number(['pending', 'unknown'].includes(b.status)) - Number(['pending', 'unknown'].includes(a.status)));
         return list.slice(0, limit ?? (assetId ? 25 : MAX_ITEMS));
@@ -104,10 +105,10 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
         const vColor = activityToneColor(v.tone, theme);
         const st = ACTIVITY_STATUS_VISUAL[item.status];
         const progressLabel = item.status !== 'confirmed' && item.rgbTransfer
-            ? rgbTransferProgressLabel(item.rgbTransfer) : st.label;
+            ? rgbTransferProgressLabel(item.rgbTransfer) : item.swap?.label ?? st.label;
         const hasAmount = item.amount !== '';
         const label = activityTypeLabel(item);
-        const fiat = hasAmount && item.rawSats != null && usdRate ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
+        const fiat = hasAmount && item.rawSats != null && usdRate && hasMarketValue(item.network) ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
 
         return (
             <TouchableOpacity
@@ -115,7 +116,7 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
                 activeOpacity={0.7}
                 style={styles.row}
                 accessibilityRole="button"
-                accessibilityLabel={`${label}${item.contactName ? ` · ${item.contactName}` : ''}, ${item.amount} ${item.assetTicker}${fiat ? `, ${fiat}` : ''}, ${progressLabel}. Open details`}
+                accessibilityLabel={`${label}${item.contactName ? ` · ${item.contactName}` : ''}, ${item.swap ? item.assetName : `${item.amount} ${item.assetTicker}`}${fiat ? `, ${fiat}` : ''}, ${progressLabel}. Open details`}
                 onPress={() => item.kind === PAYMENT_ATTEMPT_KIND && onOpenPaymentAttempt ? onOpenPaymentAttempt(item.id.replace('payment-attempt-', '')) : setSelected(item)}
             >
                 <View style={[styles.iconWrap, { backgroundColor: vColor + '1A' }]}>
@@ -126,8 +127,10 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
                     <Text style={styles.rowTitle} numberOfLines={1}>{item.contactName ? `${label} · ${item.contactName}` : label}</Text>
                     <View style={styles.rowMeta}>
                         {item.timestamp != null && <Text style={styles.rowSubtitle}>{activityShortTime(item.timestamp)}</Text>}
-                        <View style={[styles.statusDot, { backgroundColor: st.color }]} />
-                        <Text style={[styles.statusText, { color: st.color }]}>{progressLabel}</Text>
+                        {item.status !== 'confirmed' && <>
+                            <View style={[styles.statusDot, { backgroundColor: st.color }]} />
+                            <Text style={[styles.statusText, styles.shrink, { color: st.color }]} numberOfLines={1}>{progressLabel}</Text>
+                        </>}
                     </View>
                 </View>
 
@@ -136,13 +139,14 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
                         <Text
                             style={[
                                 styles.rowAmount,
-                                { color: activityAmountIsIncoming(item.type) ? theme.colors.tx.receive : theme.colors.text.primary },
+                                { color: activityAmountIsIncoming(item) ? theme.colors.tx.receive : theme.colors.text.primary },
                             ]}
                             numberOfLines={1}
                         >
-                            {item.status === 'failed' ? '' : activityAmountPrefix(item.type)}{item.amount} {item.assetTicker}
+                            {item.status === 'failed' ? '' : activityAmountPrefix(item)}{item.amount} {item.assetTicker}
                         </Text>
                         {!!fiat && <Text style={styles.fiatText} numberOfLines={1}>{fiat}</Text>}
+                        {!!item.swap && item.status !== 'failed' && <Text style={styles.fiatText} numberOfLines={1}>{activitySwapNote(item)}</Text>}
                     </View>
                 )}
             </TouchableOpacity>
@@ -261,6 +265,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
         height: 5,
         borderRadius: 3,
     },
+    shrink: { flexShrink: 1 },
     statusText: {
         fontSize: theme.typography.fontSize.xs,
         fontWeight: '600',

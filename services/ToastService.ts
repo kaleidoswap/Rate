@@ -1,5 +1,6 @@
 // services/ToastService.ts
-import { Alert, Platform } from 'react-native';
+import { Platform } from 'react-native';
+import { Alert } from '../utils/appAlert';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 export type ToastPosition = 'top' | 'bottom' | 'center';

@@ -1,5 +1,6 @@
 package com.kaleidoswap.rgb
 
+import android.util.Base64
 import com.sun.jna.NativeLibrary
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
@@ -10,10 +11,15 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
+import org.rgbtools.AssetColoringInfo
 import org.rgbtools.AssetFilter
+import org.rgbtools.Assignment
+import org.rgbtools.ColoringInfo
 import org.rgbtools.DatabaseType
+import org.rgbtools.ExpectedTransfer
 import org.rgbtools.Invoice
 import org.rgbtools.OnlineOptions
+import org.rgbtools.PsbtOpExpiry
 import org.rgbtools.ReceiveAmountPolicy
 import org.rgbtools.RgbLibException
 import org.rgbtools.SinglesigKeys
@@ -21,13 +27,12 @@ import org.rgbtools.TransferScope
 import org.rgbtools.Wallet
 import org.rgbtools.WalletData
 
-/** `-bfa` marks builds that carry the proxy v1 and EVM bridge options over the bridge. */
-const val RGB_LIB_VERSION = "0.3.0-beta.9-bfa"
+const val RGB_LIB_VERSION = "0.3.0-beta.9-kaleidoswap.1"
 
 private const val TEMP_DIR_VARIABLE = "TMPDIR"
 
 /**
- * rgb-lib (RGB-Tools' official Kotlin bindings) for the app. Every call takes a
+ * rgb-lib (kaleidoswap/rgb-lib's Kotlin bindings) for the app. Every call takes a
  * plain object of arguments; wallet calls take the handle `openWallet` returned
  * first and run on that wallet's own thread (see Session).
  */
@@ -257,6 +262,62 @@ class KaleidoRgbModule : Module() {
     }
     walletOp("backup") { s, a -> s.wallet.backup(a.string("backupPath"), a.string("password")); null }
     walletOp("backupInfo") { s, _ -> s.wallet.backupInfo() }
+    // A swap HTLC belongs to no wallet key: the swap SDK builds and signs its spend,
+    // these calls color it and move it into the wallet's state.
+    walletOp("htlcAcceptLock") { s, a ->
+      val online = s.requireOnline()
+      val assetId = a.string("assetId")
+      val txid = a.string("txid")
+      val accepted = s.wallet.acceptHtlcConsignment(
+        online = online,
+        consignment = a.string("consignment"),
+        txid = txid,
+        vout = a.uInt("vout"),
+        witnessRecipientId = a.string("recipientId"),
+        blinding = a.uLongString("blinding"),
+        minConfirmations = a.uByte("minConfirmations"),
+        expected = ExpectedTransfer(assetId, Mappers.schema(a.string("assetSchema")), Assignment.Fungible(a.uLong("amount"))),
+      )
+      // Accepting does not register the asset, and a spend of an unknown asset cannot be colored.
+      try {
+        s.wallet.getAssetBalance(assetId)
+      } catch (_: RgbLibException.AssetNotFound) {
+        s.wallet.saveNewAsset(online, accepted.consignment, txid)
+      }
+      accepted.assignments.map { Mappers.toJs(it) }
+    }
+    walletOp("htlcPrepareSpend") { s, a ->
+      Mappers.toJs(s.wallet.psbtOpPrepareWithExpiry(
+        psbt = a.string("psbt"),
+        coloringInfo = ColoringInfo(
+          assets = listOf(AssetColoringInfo(a.string("assetId"), mapOf(a.uInt("outputIndex") to a.uLong("amount")), null)),
+          staticBlinding = null,
+          nonce = null,
+        ),
+        inputOutpoints = listOf(Mappers.outpoint(a)),
+        minConfirmations = 1u,
+        expiry = PsbtOpExpiry.Never,
+      ))
+    }
+    walletOp("htlcOperationsSpending") { s, a -> s.wallet.psbtOpsSpending(Mappers.outpoint(a)).map { Mappers.toJs(it) } }
+    walletOp("htlcOperation") { s, a ->
+      try {
+        Mappers.toJs(s.wallet.psbtOpByTxid(a.string("txid")))
+      } catch (_: RgbLibException.PsbtOperationNotFound) {
+        null
+      }
+    }
+    walletOp("htlcMarkBroadcast") { s, a -> s.wallet.psbtOpMarkBroadcast(a.string("operationId")); null }
+    walletOp("htlcApply") { s, a -> s.wallet.psbtOpApply(s.requireOnline(), a.string("operationId")); null }
+    walletOp("htlcAbort") { s, a -> s.wallet.psbtOpAbort(s.requireOnline(), a.string("operationId")); null }
+    walletOp("htlcProvideReceive") { s, a ->
+      s.wallet.psbtOpProvideReceiveConsignment(s.requireOnline(), a.string("operationId"), a.string("assetId"))
+      null
+    }
+    walletOp("sentConsignment") { s, a ->
+      val bytes = s.wallet.getSendConsignment(a.string("assetId"), a.string("txid"))
+      Base64.encodeToString(ByteArray(bytes.size) { bytes[it].toByte() }, Base64.NO_WRAP)
+    }
     walletOp("getFeeEstimation") { s, a -> s.wallet.getFeeEstimation(s.requireOnline(), a.number("blocks").toInt().toUShort()) }
 
     OnDestroy {

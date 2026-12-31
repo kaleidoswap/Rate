@@ -216,3 +216,24 @@ describe('a Flashnet swap the provider had not confirmed', () => {
     expect(screen.queryByText('This swap was not confirmed')).toBeNull();
   });
 });
+
+test('a swap with the maker shows both sides and its transaction, a refunded one only what was paid', () => {
+  const swap: ActivityItem = {
+    id: 'maker-swap-1', type: 'swap', source: 'swap', asset: 'USDT', assetName: '59,295 sats → 27.5 USDT', assetTicker: 'USDT', assetPrecision: 0, amount: '27.5',
+    status: 'confirmed', txid: 'a'.repeat(64), layer: 'Swap', account: 'KaleidoSwap', network: 'mutinynet',
+    swap: { pay: { ticker: 'BTC', network: 'Arkade', text: '59,295 sats' }, receive: { ticker: 'USDT', network: 'RGB', text: '27.5 USDT' }, label: 'Completed', txids: [] },
+  };
+  const screen = render(<ActivityDetailSheet item={swap} onClose={jest.fn()} />);
+  expect(screen.getByText('+27.5 USDT')).toBeTruthy();
+  expect(screen.getByText('−59,295 sats')).toBeTruthy();
+  fireEvent.press(screen.getByText('Swap details'));
+  expect(screen.getByText('59,295 sats · Arkade')).toBeTruthy();
+  expect(screen.getByText('27.5 USDT · RGB')).toBeTruthy();
+  expect(screen.getByLabelText('View in explorer')).toBeTruthy();
+
+  screen.rerender(<ActivityDetailSheet item={{ ...swap, id: 'maker-swap-2', status: 'failed', amount: '59,295', assetTicker: 'sats', swap: { ...swap.swap!, label: 'Refunded', detail: 'The swap did not complete.' } }} onClose={jest.fn()} />);
+  expect(screen.getByText('Refunded')).toBeTruthy();
+  expect(screen.getByText('The swap did not complete.')).toBeTruthy();
+  fireEvent.press(screen.getByText('Swap details'));
+  expect(screen.queryByText('You receive')).toBeNull();
+});

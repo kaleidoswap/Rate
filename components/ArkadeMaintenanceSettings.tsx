@@ -1,7 +1,8 @@
 import { ArkadeExitSettings } from './ArkadeExitSettings';
 import { shareArkadeDiagnostics } from '../services/protocols/arkadeDiagnostics';
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Switch, ActivityIndicator, Alert, Pressable } from 'react-native';
+import { View, Text, Switch, ActivityIndicator, Pressable } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { useAppLanguage } from '../localization/useAppLanguage';
 import { Button } from './Button';

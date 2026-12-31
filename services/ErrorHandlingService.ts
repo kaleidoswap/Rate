@@ -1,5 +1,5 @@
 // services/ErrorHandlingService.ts
-import { Alert } from 'react-native';
+import { Alert } from '../utils/appAlert';
 
 export enum ErrorType {
   NETWORK = 'NETWORK',

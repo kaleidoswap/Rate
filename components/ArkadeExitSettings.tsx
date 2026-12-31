@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Text, TextInput, View } from 'react-native';
+import { AppState, Text, TextInput, View } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { useAppLanguage } from '../localization/useAppLanguage';
 import { Button } from './Button';

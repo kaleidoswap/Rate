@@ -5,7 +5,7 @@
 // Refuses outright while the app lock is closed, so a payment can never be
 // approved behind the lock screen; the NWC client can retry after unlocking.
 import { useEffect } from 'react';
-import { Alert } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import NWCService, { NWCPaymentApprovalRequest } from '../services/NWCService';
 import { isAppUnlocked } from '../services/appLockState';
 import { formatBitcoinAmount } from '../utils/bitcoinUnits';

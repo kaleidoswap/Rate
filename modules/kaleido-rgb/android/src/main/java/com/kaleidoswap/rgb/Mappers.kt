@@ -21,6 +21,9 @@ import org.rgbtools.Media
 import org.rgbtools.Metadata
 import org.rgbtools.OperationResult
 import org.rgbtools.Outpoint
+import org.rgbtools.PsbtOpAllocation
+import org.rgbtools.PsbtOpPrepareResult
+import org.rgbtools.PsbtOperation
 import org.rgbtools.ReceiveData
 import org.rgbtools.Recipient
 import org.rgbtools.RefreshFilter
@@ -51,6 +54,8 @@ class Args(private val map: Map<String, Any?>) {
   fun numberOrNull(key: String): Double? = (map[key] as? Number)?.toDouble()
   fun uLong(key: String): ULong = nonNegative(key, number(key)).toULong()
   fun uLongOrNull(key: String): ULong? = numberOrNull(key)?.let { nonNegative(key, it).toULong() }
+  /** A u64 as a decimal string: a JS number would round it above 2^53. */
+  fun uLongString(key: String): ULong = string(key).toULongOrNull() ?: throw InvalidArgument("$key must be a u64 decimal string")
   fun uInt(key: String): UInt = nonNegative(key, number(key)).toUInt()
   fun uByte(key: String): UByte = nonNegative(key, number(key)).let {
     if (it > 255) throw InvalidArgument("$key must be at most 255")
@@ -109,9 +114,23 @@ object Mappers {
     else -> throw InvalidArgument("Unknown assignment type: $type")
   }
 
+  fun outpoint(a: Args): Outpoint = Outpoint(a.string("txid"), a.uInt("vout"))
+
+  fun toJs(a: PsbtOpAllocation): Map<String, Any?> = mapOf("assetId" to a.assetId, "vout" to a.vout?.toDouble(), "assignment" to toJs(a.assignment))
+
+  fun toJs(r: PsbtOpPrepareResult): Map<String, Any?> = mapOf(
+    "operationId" to r.operationId, "coloredPsbt" to r.coloredPsbt, "allocations" to r.allocations.map { toJs(it) },
+  )
+
+  fun toJs(o: PsbtOperation): Map<String, Any?> = mapOf(
+    "operationId" to o.operationId, "coloredPsbt" to o.coloredPsbt, "allocations" to o.allocations.map { toJs(it) },
+    "status" to o.status.name, "broadcast" to o.broadcast.name,
+    "txid" to o.txid,
+  )
+
   fun recipient(r: Args): Recipient = Recipient(
     recipientId = r.string("recipientId"),
-    witnessData = r.objOrNull("witnessData")?.let { WitnessData(it.uLong("amountSat"), it.uLongOrNull("blinding")) },
+    witnessData = r.objOrNull("witnessData")?.let { WitnessData(it.uLong("amountSat"), if (it.has("blinding")) it.uLongString("blinding") else null) },
     assignment = assignment(r.obj("assignment")),
     transportEndpoints = r.strings("transportEndpoints"),
     publicKey = r.stringOrNull("publicKey"),
@@ -249,6 +268,7 @@ object Mappers {
   fun toJs(r: ReceiveData): Map<String, Any?> = mapOf(
     "invoice" to r.invoice, "recipientId" to r.recipientId,
     "expirationTimestamp" to r.expirationTimestamp.toDouble(), "batchTransferIdx" to r.batchTransferIdx,
+    "publicKey" to r.publicKey, "address" to r.address,
   )
 
   fun toJs(r: OperationResult): Map<String, Any?> = mapOf(

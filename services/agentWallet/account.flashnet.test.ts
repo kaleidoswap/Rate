@@ -51,3 +51,13 @@ test('a Flashnet operation running while the agent account connects uses the mai
   expect(seen.length).toBeGreaterThan(10);
   expect(seen.every((w) => w === mainWallet)).toBe(true);
 });
+
+test('a disconnect during connect leaves the agent account closed', async () => {
+  const adapter = new AgentSparkAdapter(loaders({ name: 'agent' }));
+  const connecting = adapter.connect({ mnemonic: PHRASE, network: 'mainnet' });
+  await tick();
+  await adapter.disconnect();
+  await expect(connecting).rejects.toThrow(/superseded/);
+  expect(adapter.isConnected()).toBe(false);
+  expect((adapter as any).account).toBeNull();
+});

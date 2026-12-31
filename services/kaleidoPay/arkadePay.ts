@@ -18,6 +18,7 @@ import { PaymentNotSentError } from './errors';
 import { ARKADE_INTENTS_SWAP_ID, createArkadeIntentsSwap } from './arkadeIntents';
 import type { ArkadeSwapStore } from 'kaleidoswap/arkade';
 import { arkadeServerUrlOf, arkadeWalletOf } from '../protocols/arkadeWallet';
+import type { Wallet } from '@arkade-os/sdk';
 
 /** The ArkadeWdkAdapter surface used here. `arkInfo` and `arkSdk` are adapter internals. */
 export interface ArkadePayAdapter {
@@ -29,7 +30,10 @@ export interface ArkadePayAdapter {
 }
 interface ArkadeInternals {
   arkInfo?: { signerPubkey?: string; deprecatedSigners?: { pubkey: string; cutoffDate: bigint }[]; network?: string; dust?: bigint | number | string; fees?: { txFeeRate?: string; intentFee?: Record<string, string | undefined> } } | null;
-  arkSdk?: { classifyContractSigner?: (key: string, info: any) => { status: string }; ArkAddress?: { decode(address: string): { serverPubKey: Uint8Array } }; Estimator?: new (config: Record<string, unknown>) => { evalOnchainOutput(o: { amount: bigint; script: string }): { satoshis: number } } } | null;
+  arkSdk?: { classifyContractSigner?: (key: string, info: any) => { status: string }; ArkAddress?: { decode(address: string): { serverPubKey: Uint8Array } }; Estimator?: new (config: Record<string, unknown>) => {
+    evalOnchainOutput(o: { amount: bigint; script: string }): { satoshis: number };
+    evalOffchainInput(i: { amount: bigint; type: 'recoverable' | 'vtxo'; weight: number; birth?: Date; expiry?: Date }): { satoshis: number };
+  } } | null;
 }
 
 const QUOTE_TTL_S = 120;
@@ -64,16 +68,49 @@ export function arkadeOffchainFee(adapter: ArkadePayAdapter): number | null {
   return rate === null ? null : Math.ceil(150 * rate);
 }
 
+export interface ArkadeExitFee {
+  /** Taken from the exit's on-chain output. Ramps.offboard deducts it from the amount it is given. */
+  output: number;
+  /** Taken from the coins the exit spends. */
+  inputs: number;
+  /** What stays in Arkade; undefined when the coins were not read. */
+  change?: number;
+}
+
 /**
- * Fee of a collaborative exit delivering `amountSat` to `address`. Ramps.offboard deducts the
- * on-chain output fee from the amount it is given, so the payment sends amount + output fee.
- * Input fees depend on which VTXOs are spent: only a server that charges none is quotable.
+ * Fees of a collaborative exit delivering `amountSat`. The SDK spends every coin in an exit and
+ * the server may charge each one by its age, so that part is read from the wallet's own coins.
  */
-export function arkadeOffboardFee(adapter: ArkadePayAdapter, amountSat: number, outputScriptHex?: string): number | null {
+export async function arkadeExitFee(adapter: ArkadePayAdapter, amountSat: number, outputScriptHex?: string): Promise<ArkadeExitFee | null> {
+  const output = exitOutputFee(adapter, amountSat, outputScriptHex);
+  const intentFee = internals(adapter).arkInfo?.fees?.intentFee;
+  if (output === null || !intentFee) return null;
+  const free = (fee?: string) => !fee?.trim() || statedNumber(fee) === 0;
+  if (!free(intentFee.offchainOutput)) return null; // the change would be charged too
+  if (free(intentFee.offchainInput)) return { output, inputs: 0 };
+  const Estimator = internals(adapter).arkSdk?.Estimator;
+  const wallet: Wallet | null = arkadeWalletOf(adapter);
+  if (!Estimator || !wallet?.getSpendableVtxos) return null;
+  try {
+    const estimator = new Estimator(intentFee);
+    let inputs = 0;
+    let left = -(amountSat + output);
+    for (const coin of await wallet.getSpendableVtxos({ withRecoverable: true, withUnrolled: false, genericallySpendableOnly: true })) {
+      const fee = Number(estimator.evalOffchainInput({
+        amount: BigInt(coin.value), type: coin.isSwept ? 'recoverable' : 'vtxo', weight: 0, birth: coin.createdAt, expiry: coin.expiresAt,
+      }).satoshis);
+      if (!Number.isSafeInteger(fee) || fee < 0) return null;
+      if (fee >= coin.value) continue; // the SDK leaves these out
+      inputs += fee;
+      left += coin.value - fee;
+    }
+    return { output, inputs, change: left };
+  } catch { return null; }
+}
+
+function exitOutputFee(adapter: ArkadePayAdapter, amountSat: number, outputScriptHex?: string): number | null {
   const fees = internals(adapter).arkInfo?.fees;
   if (!fees?.intentFee) return null;
-  const input = fees.intentFee.offchainInput ?? '';
-  if (input.trim() !== '' && statedNumber(input) !== 0) return null;
   const output = fees.intentFee.onchainOutput ?? '';
   const flat = output.trim() === '' ? 0 : statedNumber(output);
   let fee: number | null = flat === null ? null : Math.ceil(flat);
@@ -208,6 +245,9 @@ export function createArkadeAccount(adapter: ArkadePayAdapter, network: Network,
       if (!best) throw new Error(options.find(o => o.unavailable)?.unavailable ?? 'No Arkade swap provider can pay this.');
       return best;
     },
+    async confirm(preview, route, accepted) {
+      return route.kind === 'swap' ? intents.confirm(preview, route, accepted) : accepted.totalSat!;
+    },
     async execute(preview, route, accepted, attemptId) {
       if (route.kind === 'swap') {
         if (route.providerId !== ARKADE_INTENTS_SWAP_ID) throw new PaymentNotSentError('Unknown swap provider.');
@@ -257,7 +297,7 @@ export function createArkadeAccount(adapter: ArkadePayAdapter, network: Network,
 
 /** Pays a bitcoin address from the Arkade balance by a collaborative exit (offboard). */
 export function createArkadeOnchainAccount(adapter: ArkadePayAdapter, network: Network): PayAccount {
-  const quotes = new WeakMap<Quote, { address: string; fee: number }>();
+  const quotes = new WeakMap<Quote, { address: string; output: number; fee: number }>();
   const ref = (attemptId: string) => `kaleidopay-arkade-onchain-${attemptId}`;
   const name = 'On-chain send (Arkade exit)';
 
@@ -269,15 +309,20 @@ export function createArkadeOnchainAccount(adapter: ArkadePayAdapter, network: N
     if (preview.request.amountSat < minSat) {
       throw new Error(`Below Arkade's minimum amount of ${minSat.toLocaleString('en-US')} sats.`);
     }
-    const fee = arkadeOffboardFee(adapter, preview.request.amountSat, outputScriptHex(address, network));
-    if (fee === null) throw new Error(FEE_UNAVAILABLE);
+    const exit = await arkadeExitFee(adapter, preview.request.amountSat, outputScriptHex(address, network));
+    if (exit === null) throw new Error(FEE_UNAVAILABLE);
+    const fee = exit.output + exit.inputs;
     const total = preview.request.amountSat + fee;
     const balance = await spendableSats(adapter);
     if (balance === null) throw new Error('Could not read your Arkade balance. Please try again.');
     if (total > balance) throw new Error(`Insufficient Arkade balance (${total.toLocaleString('en-US')} sats needed).`);
+    if (exit.change !== undefined && exit.change < 0) throw new Error(`Insufficient Arkade balance (${total.toLocaleString('en-US')} sats needed).`);
+    if (exit.change && exit.change < minSat) {
+      throw new Error(`This would leave ${exit.change.toLocaleString('en-US')} sats in Arkade, too few to keep there. Send everything, or leave at least ${minSat.toLocaleString('en-US')} sats.`);
+    }
     const result: Quote = { recipientSat: preview.request.amountSat, feeSat: fee, totalSat: total,
       expiresAt: Math.floor(Date.now() / 1000) + QUOTE_TTL_S };
-    quotes.set(result, { address, fee });
+    quotes.set(result, { address, output: exit.output, fee });
     return result;
   }
 
@@ -295,15 +340,16 @@ export function createArkadeOnchainAccount(adapter: ArkadePayAdapter, network: N
       if (!approval || approval.address !== preview.code.address || accepted.expiresAt <= Math.floor(Date.now() / 1000)) {
         throw new PaymentNotSentError('Review the payment again to get a fresh quote.');
       }
-      const fee = arkadeOffboardFee(adapter, accepted.recipientSat, outputScriptHex(approval.address, network));
-      if (fee === null || fee !== approval.fee) throw new PaymentNotSentError('The Arkade exit fee changed. Review the payment again.');
+      const exit = await arkadeExitFee(adapter, accepted.recipientSat, outputScriptHex(approval.address, network));
+      // The fee on a coin only falls as it ages.
+      if (exit === null || exit.output !== approval.output || exit.output + exit.inputs > approval.fee) throw new PaymentNotSentError('The Arkade exit fee changed. Review the payment again.');
       const balance = await spendableSats(adapter);
       if (balance === null || accepted.totalSat! > balance) throw new PaymentNotSentError('Insufficient Arkade balance. Nothing was sent.');
       quotes.delete(accepted);
       let sent: { txid: string };
       try {
         // Ramps deducts the output fee from what it is given, so the receiver gets exactly recipientSat.
-        sent = await adapter.offboard!(approval.address, accepted.recipientSat + fee);
+        sent = await adapter.offboard!(approval.address, accepted.recipientSat + exit.output);
       } catch (error) {
         // These are raised while selecting coins, before anything is submitted.
         const message = error instanceof Error ? error.message : String(error);

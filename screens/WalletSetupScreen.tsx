@@ -6,7 +6,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Alert,
   TouchableOpacity,
   Animated,
   Easing,
@@ -16,6 +15,7 @@ import {
   Platform,
   KeyboardAvoidingView,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { useAppDispatch } from '../store/hooks';
 import { markSeedBackedUp } from '../utils/seedBackup';
 import { BackupWordCheck, backupWordsMatch } from '../components/BackupWordCheck';

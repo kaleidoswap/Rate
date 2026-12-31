@@ -56,3 +56,9 @@ test('each row tells one swap, and rows of other accounts are never touched', ()
   const told = tellArkadeSwaps(items, [swap({ id: 'rfq:1' }), swap({ id: 'rfq:2', createdAt: T + 1 })]);
   expect(told.map(i => i.kind)).toEqual([LIGHTNING_PAYMENT_KIND, LIGHTNING_PAYMENT_KIND, undefined]);
 });
+
+test('a row carries the payment hash of its swap', () => {
+  const receive = swap({ direction: 'receive', giveSats: 3_058, takeSats: 3_000, outcome: 'claimed', paymentHash: 'ab' });
+  expect(tellArkadeSwaps([row('in', 'receive', 3_000, T + 40)], [receive])[0].lightningHash).toBe('ab');
+  expect(tellArkadeSwaps([row('fund', 'send', 3_060, T)], [swap({ fundingTxid: 'fund', paymentHash: 'cd' })])[0].lightningHash).toBe('cd');
+});

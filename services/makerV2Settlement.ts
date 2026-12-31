@@ -21,6 +21,8 @@ import type { Network } from './kaleidoPay';
 
 /** Confirmations the maker's lockup needs before the preimage is shown to the network. */
 export const LOCKUP_CONFIRMATIONS = 3;
+/** Blocks that must be left before the timeout when the preimage is first shown. */
+export const CLAIM_MARGIN_BLOCKS = 3;
 const MAX_FEE_RATE = 100;
 /** A fee may take at most this share of what is being moved. */
 const MAX_FEE_SHARE = 0.25;
@@ -37,6 +39,8 @@ export type SettleOutcome =
   | { state: 'idle' }
   | { state: 'waiting'; detail: string }
   | { state: 'claimed' | 'refunded'; txid: string; broadcast: boolean }
+  /** The maker took its lockup: the swap is over, by the chain and not by the maker's word. */
+  | { state: 'settled' }
   | { state: 'blocked'; detail: string };
 
 /** Routes this file can finish: bitcoin on-chain on one side, Lightning on the other. */
@@ -47,7 +51,11 @@ export function canSettle(record: MakerV2SwapRecord): boolean {
 interface Chain {
   tip: () => Promise<number>;
   lockup: (address: string) => Promise<{ txid: string; vout: number; amountSat: number; confirmations: number; spent: boolean } | null>;
+  /** Every output still unspent at an address, the largest first. */
+  unspent: (address: string) => Promise<{ txid: string; vout: number; amountSat: number; confirmed: boolean }[]>;
   confirmed: (txid: string) => Promise<boolean>;
+  /** In a block or waiting for one. */
+  known: (txid: string) => Promise<boolean>;
   feeRate: () => Promise<number>;
   broadcast: (hex: string) => Promise<void>;
 }
@@ -78,9 +86,18 @@ function chainOf(network: Network, fetcher: typeof fetch): Chain {
       }
       return null;
     },
+    async unspent(address) {
+      const outputs: any[] = await (await get(`/address/${address}/utxo`)).json();
+      return outputs.map(o => ({ txid: String(o.txid), vout: Number(o.vout), amountSat: Number(o.value), confirmed: !!o.status?.confirmed })).sort((a, b) => b.amountSat - a.amountSat);
+    },
     async confirmed(txid) {
       const res = await fetcher(`${base}/tx/${txid}/status`);
       return res.ok ? !!(await res.json())?.confirmed : false;
+    },
+    async known(txid) {
+      const res = await fetcher(`${base}/tx/${txid}`); // `/status` also answers for unknown ones
+      if (!res.ok && res.status !== 404) throw new Error(`The block explorer answered ${res.status}.`);
+      return res.ok;
     },
     async feeRate() {
       try {
@@ -116,8 +133,31 @@ async function rebroadcast(chain: Chain, txid: string, hex: string | undefined):
   return true;
 }
 
+/** Sends a claim, and notes it as public only once the network has it. */
+async function sendClaim(chain: Chain, id: string, txid: string, hex: string): Promise<void> {
+  try {
+    await chain.broadcast(hex);
+  } catch (error) {
+    if (!(await chain.known(txid))) throw error;
+  }
+  await patchMakerV2Swap(id, { claimBroadcastAt: Date.now() });
+}
+
+const TOO_LATE = 'There was not enough time left to claim this swap. Your Lightning payment comes back by itself.';
+
 async function claimReverse(record: MakerV2ReverseQuote, network: Network, deps: SettleDeps, chain: Chain): Promise<SettleOutcome> {
-  if (record.claimTxid) return { state: 'claimed', txid: record.claimTxid, broadcast: await rebroadcast(chain, record.claimTxid, record.claimHex) };
+  const tooLate = async () => record.timeoutBlockHeight - (await chain.tip()) < CLAIM_MARGIN_BLOCKS;
+  if (record.claimTxid) {
+    // Only a claim the network has seen is past the time limit: until then its preimage is secret.
+    const known = !!record.claimBroadcastAt || await chain.known(record.claimTxid);
+    if (known && !record.claimBroadcastAt) await patchMakerV2Swap(record.id, { claimBroadcastAt: Date.now() });
+    if (!known && record.claimHex) {
+      if (await tooLate()) return { state: 'blocked', detail: TOO_LATE };
+      await sendClaim(chain, record.id, record.claimTxid, record.claimHex);
+      return { state: 'claimed', txid: record.claimTxid, broadcast: true };
+    }
+    return { state: 'claimed', txid: record.claimTxid, broadcast: await rebroadcast(chain, record.claimTxid, record.claimHex) };
+  }
   const lockup = await chain.lockup(record.lockupAddress);
   if (!lockup) return { state: 'waiting', detail: 'Waiting for the maker to lock the bitcoin.' };
   if (lockup.spent) return { state: 'blocked', detail: 'The lockup was already spent.' };
@@ -125,6 +165,8 @@ async function claimReverse(record: MakerV2ReverseQuote, network: Network, deps:
   if (lockup.confirmations < LOCKUP_CONFIRMATIONS) {
     return { state: 'waiting', detail: `Waiting for confirmations (${lockup.confirmations} of ${LOCKUP_CONFIRMATIONS}).` };
   }
+  // Past the timeout the maker can take the bitcoin back too: a claim now could lose both sides.
+  if (await tooLate()) return { state: 'blocked', detail: TOO_LATE };
   const mnemonic = await deps.mnemonic();
   if (!mnemonic) return { state: 'waiting', detail: 'Unlock the wallet to claim this swap.' };
   if (deriveSwapPublicKey(mnemonic, record.keyIndex) !== record.claimPublicKey) return { state: 'blocked', detail: 'This swap belongs to another wallet.' };
@@ -137,19 +179,32 @@ async function claimReverse(record: MakerV2ReverseQuote, network: Network, deps:
   });
   // Saved first: after this point the same transaction is sent again, never a second one.
   await patchMakerV2Swap(record.id, { claimTxid: claim.txid, claimHex: claim.hex, settleError: undefined });
-  await chain.broadcast(claim.hex);
+  await sendClaim(chain, record.id, claim.txid, claim.hex);
   return { state: 'claimed', txid: claim.txid, broadcast: true };
 }
 
 async function refundSubmarine(record: MakerV2SubmarineQuote, network: Network, deps: SettleDeps, chain: Chain): Promise<SettleOutcome> {
-  if (record.refundTxid) return { state: 'refunded', txid: record.refundTxid, broadcast: await rebroadcast(chain, record.refundTxid, record.refundHex) };
-  // Only a swap the maker has given up on is refunded; one it may still pay is left alone.
-  if (classifyMakerV2Status('submarine', record.status) !== 'refundable') return { state: 'idle' };
-  const lockup = await chain.lockup(record.address);
-  if (!lockup) return { state: 'idle' }; // never funded: nothing to take back
-  if (lockup.spent) return { state: 'blocked', detail: 'The lockup was already spent.' };
+  if (record.refundTxid) {
+    const pending = await rebroadcast(chain, record.refundTxid, record.refundHex);
+    // The address may have been paid more than once: go on until nothing is left there.
+    if (pending || !(await chain.unspent(record.address)).length) return { state: 'refunded', txid: record.refundTxid, broadcast: pending };
+  }
+  const phase = classifyMakerV2Status('submarine', record.status);
+  const outputs = await chain.unspent(record.address);
+  // An unconfirmed output can be replaced, and a refund of it would then block the rest.
+  // Someone else's small change must not go before the real amount while that one is still confirming.
+  const allConfirmed = outputs.every(o => o.confirmed);
+  const lockup = outputs.find(o => o.confirmed && (allConfirmed || o.amountSat >= record.expectedAmount));
+  if (!lockup && outputs.length) return phase === 'refundable' ? { state: 'waiting', detail: 'Waiting for your payment to confirm.' } : { state: 'idle' };
+  if (!lockup) {
+    // Never funded, or this wallet's own payment is not on the explorer yet: nothing to conclude.
+    if (!(await chain.lockup(record.address)) || (record.txid && !(await chain.known(record.txid)))) return { state: 'idle' };
+    return phase === 'settled' ? { state: 'settled' } : { state: 'blocked', detail: 'The lockup was already spent.' };
+  }
   const tip = await chain.tip();
   if (tip < record.timeoutBlockHeight) {
+    // The maker may still pay. From the timeout on, unspent bitcoin comes back whatever the maker says.
+    if (phase !== 'refundable') return { state: 'idle' };
     const blocks = record.timeoutBlockHeight - tip;
     return { state: 'waiting', detail: `Your bitcoin can be taken back in ${blocks} block${blocks === 1 ? '' : 's'}.` };
   }
@@ -196,8 +251,10 @@ export function runMakerV2Settlement(deps: SettleDeps): Promise<void> {
       if (!canSettle(swap) || swap.settledAt) continue;
       // A reverse swap the maker reports as failed, expired or refunded has nothing left to claim.
       if (swap.kind === 'reverse' && !swap.claimTxid && classifyMakerV2Status('reverse', swap.status) === 'failed') continue;
+      // Agreed and never paid: there is nothing on-chain to look for.
+      if (swap.kind === 'submarine' && !swap.startedAt && !swap.txid && classifyMakerV2Status('submarine', swap.status) !== 'refundable') continue;
       const outcome = await settleMakerV2Swap(swap, deps);
-      if ((outcome.state === 'claimed' || outcome.state === 'refunded') && !outcome.broadcast) {
+      if (outcome.state === 'settled' || ((outcome.state === 'claimed' || outcome.state === 'refunded') && !outcome.broadcast)) {
         await patchMakerV2Swap(swap.id, { settledAt: Date.now() }).catch(() => undefined);
       }
     }
@@ -209,5 +266,5 @@ export function runMakerV2Settlement(deps: SettleDeps): Promise<void> {
 export function needsSettlement(swap: MakerV2SwapRecord): boolean {
   if (!canSettle(swap) || swap.settledAt) return false;
   if (swap.kind === 'reverse') return !!swap.claimTxid || classifyMakerV2Status('reverse', swap.status) !== 'failed';
-  return !!swap.refundTxid || !!swap.txid || classifyMakerV2Status('submarine', swap.status) === 'refundable';
+  return !!swap.refundTxid || !!swap.txid || !!swap.startedAt || classifyMakerV2Status('submarine', swap.status) === 'refundable';
 }

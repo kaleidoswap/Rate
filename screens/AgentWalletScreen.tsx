@@ -1,7 +1,8 @@
 // The Agent wallet: a separate budget the assistant pays services from, with
 // the user's spending rules and a log of everything it paid.
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Switch, Pressable, Alert, RefreshControl, TextInput } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Switch, Pressable, RefreshControl, TextInput } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { theme, leading } from '../theme';
