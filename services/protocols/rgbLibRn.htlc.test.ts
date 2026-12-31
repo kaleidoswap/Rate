@@ -66,11 +66,12 @@ test('finishing twice is safe once the payout has the consignment', async () => 
 })
 
 test('finds its own lock, and gives a payout address', async () => {
-  const { acc } = await account({
+  const { acc, wallet } = await account({
     listTransfers: jest.fn(async () => [{ kind: 'SEND', status: 'FAILED', recipientId: 'r', txid: 'no' }, { kind: 'SEND', status: 'WAITING_CONFIRMATIONS', recipientId: 'r', txid: 'yes' }]),
     witnessReceive: jest.fn(async () => ({ address: 'tb1ppayout' })),
   })
   await expect(acc.htlcLockTxid('rgb:usdt', 'r')).resolves.toBe('yes')
   await expect(acc.htlcLockTxid('rgb:usdt', 'other')).resolves.toBeNull()
   await expect(acc.htlcPayoutAddress('rgb:usdt')).resolves.toBe('tb1ppayout')
+  expect(wallet.witnessReceive.mock.calls[0][3]).toEqual([])
 })

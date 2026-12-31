@@ -656,9 +656,12 @@ export class RgbLibRnAccount {
     return true
   }
 
-  /** An address of this wallet for a swap payout, valid long enough to outlive the swap. */
+  /**
+   * An address of this wallet for a swap payout, valid long enough to outlive the swap.
+   * No proxy: `htlcProvideReceive` only fills a receive made for a direct hand-over.
+   */
   async htlcPayoutAddress(assetId: string): Promise<string> {
-    const receive = await this.serial(() => this.wallet.witnessReceive(assetId, { type: 'ANY' }, HTLC_PAYOUT_SECONDS, [this.transportEndpoint], 1))
+    const receive = await this.serial(() => this.wallet.witnessReceive(assetId, { type: 'ANY' }, HTLC_PAYOUT_SECONDS, [], 1))
     this.onChange()
     if (!receive.address) throw new Error('The RGB wallet returned no payout address.')
     return receive.address
