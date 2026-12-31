@@ -457,6 +457,19 @@ describe('restart, offline and expiry guards', () => {
     await expect(swap.execute(preview, route, q, 'cltv')).rejects.toThrow('longer payment window');
     expect(mockClient.accept).not.toHaveBeenCalled();
   });
+  test.each([[10_051, false], [10_050, true]])('a confirmed price that expired is asked again and never paid above it (%i sats)', async (again, pays) => {
+    const { swap, preview, route } = fixture();
+    const q = (await swap.quoteOptions(preview, route))[0].quote!;
+    expect(q.totalSat).toBeGreaterThan(10_051);
+    mockClient.quote.mockResolvedValueOnce({ swapId: 'rfq:q0', quote: { id: 'q0' }, giveSats: 10_050, takeSats: 10_000, expiresAt: Math.floor(Date.now() / 1000) });
+    await expect(swap.confirm(preview, route, q)).resolves.toBe(10_050);
+    mockClient.binding.give = again;
+    const paid = swap.execute(preview, route, q, `again-${again}`);
+    if (pays) await expect(paid).resolves.toMatchObject({ status: 'pending' });
+    else await expect(paid).rejects.toThrow(/went up to 10,051.*Nothing was sent/);
+    expect(mockClient.quote).toHaveBeenCalledTimes(2);
+    expect(mockClient.accept).toHaveBeenCalledTimes(pays ? 1 : 0);
+  });
   test('concurrent double tap creates and funds exactly one RFQ', async () => {
     const { swap, preview, route } = fixture();
     const q = (await swap.quoteOptions(preview, route))[0].quote!;

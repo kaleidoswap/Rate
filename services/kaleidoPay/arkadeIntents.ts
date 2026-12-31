@@ -336,7 +336,7 @@ export interface ArkadeIntentsOptions {
   fetchImpl?: typeof fetch;
 }
 
-interface Approval { providerId: string; facts: InvoiceFacts; terms: string; fundingFee: number }
+interface Approval { providerId: string; facts: InvoiceFacts; terms: string; fundingFee: number; /** The binding total the user was shown. */ confirmedTotal?: number }
 interface AttemptRef { rfqId: string; providerId: string; fundAmountSats: number; fundingTxid?: string }
 
 export function resultOfPhase(phase: ArkadeSwapPhase | undefined, reference?: string): PaymentResult {
@@ -498,6 +498,7 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
     if (!provider || !('market' in provider)) throw new Error('That swap provider is no longer available.');
     const total = (await bind(await clientOptions(wallet), provider, check(preview, route))).giveSats + approval.fundingFee;
     if (total > quote.totalSat!) throw new Error(`${provider.name} now asks ${total.toLocaleString('en-US')} sats, more than its published price.`);
+    approval.confirmedTotal = total;
     return total;
   }
 
@@ -545,6 +546,9 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
     }
     if (spend > quote.totalSat!) {
       throw new PaymentNotSentError(`${provider.name} now asks ${spend.toLocaleString('en-US')} sats, more than the ${quote.totalSat!.toLocaleString('en-US')} you approved. Nothing was sent.`);
+    }
+    if (approval.confirmedTotal !== undefined && spend > approval.confirmedTotal) {
+      throw new PaymentNotSentError(`The price went up to ${spend.toLocaleString('en-US')} sats from the ${approval.confirmedTotal.toLocaleString('en-US')} you approved. Refresh the price to try again. Nothing was sent.`, 'retry-price');
     }
     const checkFundingDeadline = () => {
       const now = Math.floor(Date.now() / 1000);
