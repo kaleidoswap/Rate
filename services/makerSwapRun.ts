@@ -206,8 +206,9 @@ export async function makerWalletFees(network: Network): Promise<{ claim: number
   } catch { return { claim: 0, send: 0 }; }
 }
 
-/** The on-chain wallet's bitcoin, read again after a swap; null when it can't say. */
-export async function onchainBitcoin(): Promise<{ confirmed: number; unconfirmed: number; total: number } | null> {
+/** The on-chain wallet's bitcoin, read again (with `sync`, from the chain first); null when it can't say. */
+export async function onchainBitcoin(sync = false): Promise<{ confirmed: number; unconfirmed: number; total: number } | null> {
+  if (sync && rgbAccountIsOnDevice()) await swapContext().then(ctx => ctx.rgb.syncWallet()).catch(() => undefined);
   const wallet = rgbAccountAdapter();
   return rgbAccountIsOnDevice() && wallet?.isConnected() ? wallet.getBtcBalance().catch(() => null) : null;
 }

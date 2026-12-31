@@ -323,9 +323,9 @@ export default function SwapScreen({ navigation, route }: Props) {
 
   const btcBalanceRef = useRef(walletState?.btcBalance);
   btcBalanceRef.current = walletState?.btcBalance;
-  const refreshOnchainBitcoin = async () => {
+  const refreshOnchainBitcoin = async (sync = false) => {
     const walletKey = snapshotWalletKey(walletState?.activeWallet);
-    const onchain = await onchainBitcoin();
+    const onchain = await onchainBitcoin(sync);
     const known: any = btcBalanceRef.current;
     if (walletKey && onchain && known) dispatch(setBtcBalance({ walletKey, balance: { ...known, byProtocol: { ...known.byProtocol, RGB: onchain } } }));
   };
@@ -397,6 +397,7 @@ export default function SwapScreen({ navigation, route }: Props) {
   // Load trading pairs and assets on mount and whenever the selected swap network changes
   useEffect(() => {
     loadTradingPairs(swapNetwork);
+    void refreshOnchainBitcoin(true);
     loadAvailableAssets();
 
     if (!swapState.fromAsset) dispatch(setFromAsset('BTC'));
@@ -463,7 +464,7 @@ export default function SwapScreen({ navigation, route }: Props) {
     getQuoteRef.current();
   }, [quoteNow, currentQuote, reviewQuote, swapState.isExecuting, showConfirmModal, reviewCurrent, swapState.isQuoteLoading, reviewRefreshing]);
 
-  const loadTradingPairs = async (targetNetwork: SwapNetworkChoice = swapNetwork) => {
+  const loadTradingPairs = async (targetNetwork: SwapNetworkChoice = swapNetwork, keep: typeof makerPick = null) => {
     setPairsLoading(true);
     setPairsFailed(false);
     setMakerApiUnavailable(false);
@@ -573,7 +574,8 @@ export default function SwapScreen({ navigation, route }: Props) {
         }
       } else if (loadedCatalog && !loadedCatalog.halted) {
         const execRoutes = loadedCatalog.routes.filter(r => r.action === 'reverse-v2' || r.action === 'submarine-v2');
-        if (execRoutes.length > 0) {
+        if (keep) setMakerPick(keep);
+        else if (execRoutes.length > 0) {
           const sources = makerRouteSources(execRoutes);
           const first = sources[0]?.key;
           if (first) {
@@ -2074,7 +2076,7 @@ export default function SwapScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        refreshControl={<RefreshControl refreshing={false} tintColor={theme.colors.primary[500]} onRefresh={() => { void loadTradingPairs(swapNetwork); }} />}
+        refreshControl={<RefreshControl refreshing={false} tintColor={theme.colors.primary[500]} onRefresh={() => { void loadTradingPairs(swapNetwork, makerPick); void refreshOnchainBitcoin(true); }} />}
       >
         {swapState.error && (
           <Card style={styles.errorCard}>

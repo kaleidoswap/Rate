@@ -111,7 +111,7 @@ describe('the KaleidoSwap maker\'s routes', () => {
     const agreed = { id: 'sw1', kind: 'submarine', from: 'BTC', to: 'BTC', address: 'bc1plockup', invoice: 'lnbc800u1arkade', expectedAmount: 81_350, timeoutBlockHeight: 1_300, status: 'invoice.set', network: 'mainnet', createdAt: Date.now() };
     mockCreateSubmarine.mockImplementation(async () => { await jest.requireActual('../services/makerV2').saveMakerV2Swap(agreed); return agreed; });
     const sendBtcOnchain = jest.fn(async () => ({ ok: true, txid: 'fundtx' }));
-    mockOnchainWallet = { isConnected: () => true, sendBtcOnchain };
+    mockOnchainWallet = { isConnected: () => true, sendBtcOnchain, getBtcBalance: async () => null };
     try {
       const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
       await waitFor(() => expect(view.getByLabelText('Amount to receive in sats')).toBeTruthy(), { timeout: 3000 });
@@ -166,7 +166,7 @@ describe('the KaleidoSwap maker\'s routes', () => {
     const prepare = jest.spyOn(run, 'prepareMakerPair').mockResolvedValue(pair);
     const pay = jest.spyOn(run, 'payMakerPair').mockResolvedValue({ state: 'sent' });
     mockInventory.push({ asset_id: PREINSTALLED_RGB_USDT.mainnet, ticker: 'USDT', name: 'Tether USD', precision: 6, protocol: 'RGB', isNativeBtc: false, balance: 25_000_000 } as any);
-    mockOnchainWallet = { isConnected: () => true };
+    mockOnchainWallet = { isConnected: () => true, getBtcBalance: async () => null };
     try {
       const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
       await waitFor(() => expect(view.getByLabelText('Amount to pay in USDT')).toBeTruthy(), { timeout: 3000 });
