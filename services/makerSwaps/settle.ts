@@ -5,7 +5,7 @@ import { masterKey, sdkChain, sdkNetwork, type SwapContext } from './context'
 import { reversePreimage } from './create'
 import { isSwapDone, MAKER_FAILED } from './phase'
 import { swapErrorText, type SwapSdk } from './sdk'
-import { claimFeeRate } from './terms'
+import { claimFeeRate, refundFeeRate } from './terms'
 import { decodeResponse, getSwap, putSecret, readSecret, updateSwap, type MakerSwap } from './store'
 
 /** A claim shows the preimage, so the lock must be past any likely reorganisation. */
@@ -236,7 +236,8 @@ async function refund(ctx: SwapContext, swap: MakerSwap, lock: Lock, cooperative
   const keys = masterKey(ctx).deriveSwapKey(BigInt(swap.keyIndex))
   const script = ctx.sdk.SwapScript.fromSubmarine(sdkChain(ctx), decodeResponse<SwapSdk.CreateSubmarineResponse>(swap.response), keys.public_())
   const common = { outputAddress: await payoutAddress(ctx, swap), swapId: swap.id, chainClient: chainClient(ctx), boltzApi: client }
-  const feeRate = await ctx.esplora.feeRate()
+  const networkRate = await ctx.esplora.feeRate()
+  const feeRate = swap.rgb ? refundFeeRate(swap.rgb.htlcSat, networkRate) : networkRate
   if (swap.rgb) {
     const params = {
       ...common, funding: ctx.sdk.RgbSpendFunding.HtlcValue.new({ feeRateSatVb: BigInt(feeRate) }),

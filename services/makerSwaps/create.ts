@@ -8,7 +8,7 @@ import {
   addSwap, decodeResponse, encodeResponse, getSwap, putSecret, readSecret, storedKeyIndex, takeKeyIndex, updateSwap, type MakerSwap, type SwapAsset,
 } from './store'
 import { swapErrorText, type SwapSdk } from './sdk'
-import { btcClaimFee, checkReversePayout, claimFeeRate, checkSubmarineLock, expectedLock, MAX_HTLC_SAT, pairTerms, readInvoice, rgbTerms, type PairTerms } from './terms'
+import { btcClaimFee, checkRefundable, checkReversePayout, claimFeeRate, checkSubmarineLock, expectedLock, MAX_HTLC_SAT, pairTerms, readInvoice, rgbTerms, type PairTerms } from './terms'
 
 /** Blocks a reverse swap must leave for the lock to confirm and the claim to go out. */
 const MIN_CLAIM_BLOCKS = 12
@@ -85,11 +85,13 @@ export async function createSubmarine(ctx: SwapContext, params: { makerUrl: stri
   const amount = Number(created.expectedAmount)
   checkSubmarineLock(amount, sats, pair)
   ctx.sdk.validateSubmarineRefundTimeout({ ...created, swapAuth: undefined }, chain, await ctx.esplora.tip())
+  const rgb = contract ? rgbTerms(created.rgb, contract, amount, MAX_HTLC_SAT) : undefined
+  if (rgb) checkRefundable(rgb)
   return save(ctx, {
     id: created.id, kind: 'submarine', asset: params.asset, network: ctx.network, makerUrl, invoice, invoiceSat: sats,
     amount, address: created.address, timeoutHeight: Number(created.timeoutBlockHeight), keyIndex,
     response: encodeResponse(created), preimageHash: paymentHash, createdAt: Date.now(), status: 'swap.created',
-    ...(contract ? { rgb: rgbTerms(created.rgb, contract, amount, MAX_HTLC_SAT) } : {}),
+    ...(rgb ? { rgb } : {}),
   }, swapAuth)
 }
 

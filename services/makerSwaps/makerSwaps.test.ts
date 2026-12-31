@@ -93,7 +93,7 @@ function world() {
       constructClaim: async (_: unknown, p: any) => { state.calls.push(p.options.cooperative ? 'claim:coop' : 'claim:script'); return spend },
       constructRefund: async (p: any) => { state.calls.push(p.options.cooperative ? 'refund:coop' : 'refund:script'); return spend },
       prepareRgbClaim: async (p: any) => { state.claimFunding = p.funding; return prepared('rgb-claim', amount) },
-      prepareRgbRefund: async () => prepared('rgb-refund:script', amount),
+      prepareRgbRefund: async (p: any) => { state.claimFunding = p.funding; return prepared('rgb-refund:script', amount) },
       prepareRgbCooperativeRefund: async () => prepared('rgb-refund:coop', amount),
     }
   }
@@ -371,6 +371,19 @@ describe('on-chain → on-chain', () => {
     const w = world(); await pair(w, 'BTC', 'USDT-RGB'); w.state.status = 'swap.expired'
     await expect(payPair(w.ctx, 'sub1')).rejects.toThrow('Nothing was paid')
     expect(w.rgb.sendTransaction).not.toHaveBeenCalled()
+  })
+})
+
+describe('refund fees', () => {
+  test('a USDT refund pays what its lock can fund when the network asks for more', async () => {
+    const w = world(); await submarine(w, 'USDT-RGB'); await fundSubmarine(w.ctx, 'sub1')
+    w.lock(1000, 990); w.state.tip = 1100; w.state.feeRate = 50
+    expect((await step(w, 'sub1'))[0]).toBe('refunding')
+    expect(w.state.claimFunding.feeRateSatVb).toBe(2n)
+  })
+  test('refuses a lock that could not pay for its own refund', async () => {
+    const w = world(); w.state.htlcSat = 900n
+    await expect(submarine(w, 'USDT-RGB')).rejects.toThrow('too little bitcoin to refund')
   })
 })
 

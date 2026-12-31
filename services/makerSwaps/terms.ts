@@ -122,7 +122,22 @@ const MIN_COLORED_SAT = 546
 
 /** What a USDT claim pays per vbyte: the network's rate, as far as the lock can fund it, never below the agreed one. */
 export function claimFeeRate({ htlcSat, claimFeeRate: agreed }: RgbLockTerms, networkRate: number): number {
-  return Math.max(agreed ?? 1, Math.min(networkRate, Math.floor((htlcSat - MIN_COLORED_SAT) / CLAIM_VBYTES)))
+  return Math.max(agreed ?? 1, Math.min(networkRate, fundedRate(htlcSat)))
+}
+
+/** The least a USDT refund must be able to pay per vbyte for a swap to start. */
+const MIN_REFUND_RATE = 2
+
+const fundedRate = (htlcSat: number): number => Math.floor((htlcSat - MIN_COLORED_SAT) / CLAIM_VBYTES)
+
+/** What a USDT refund pays per vbyte. It has no deadline and shows no secret, so it goes out at what the lock can fund. */
+export function refundFeeRate(htlcSat: number, networkRate: number): number {
+  return Math.max(1, Math.min(networkRate, fundedRate(htlcSat)))
+}
+
+/** Refuses to lock USDT next to too little bitcoin to ever take it back. */
+export function checkRefundable({ htlcSat }: RgbLockTerms): void {
+  if (fundedRate(htlcSat) < MIN_REFUND_RATE) throw new Error('The maker left too little bitcoin to refund the USDT. The swap was not started.')
 }
 
 interface SdkRgbLock {
