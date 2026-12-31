@@ -20,6 +20,8 @@ interface Props {
   bitcoinUnit: 'BTC' | 'sats';
   showNetworks: boolean;
   hideBalances?: boolean;
+  /** Formats a dollar value in the user's currency. */
+  formatUsdValue?: (usd: number) => string;
   emptyReason?: 'search' | 'network' | 'hidden';
   onOpenSettings?: () => void;
   onAssetPress: (item: AssetListItem) => void;
@@ -52,13 +54,13 @@ export function AssetListSettingsButton({ onPress, filtered = false }: { onPress
 }
 
 /** Group the portfolio rows within the owning screen's vertical scroll. */
-export function AssetList({ items, walletKey, bitcoinUnit, showNetworks, hideBalances = false, emptyReason, onOpenSettings, onAssetPress }: Props) {
+export function AssetList({ items, walletKey, bitcoinUnit, showNetworks, hideBalances = false, formatUsdValue = formatUsd, emptyReason, onOpenSettings, onAssetPress }: Props) {
   const theme = useAppTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
   if (items.length) return (
     <View style={styles.group}>
       {items.map((item, index) => {
-        const row = { item, bitcoinUnit, showNetworks, hideBalances, divider: index < items.length - 1, onAssetPress, styles, theme };
+        const row = { item, bitcoinUnit, showNetworks, hideBalances, formatUsdValue, divider: index < items.length - 1, onAssetPress, styles, theme };
         return item.key === LITE_USD_KEY
           ? <LiteUsdRow key={`${item.key}:${walletKey ?? ''}`} {...row} />
           : <AssetRow key={item.key} {...row} />;
@@ -69,7 +71,7 @@ export function AssetList({ items, walletKey, bitcoinUnit, showNetworks, hideBal
   return <EmptyState {...empty} actionLabel={emptyReason ? 'Edit asset settings' : undefined} onAction={onOpenSettings} />;
 }
 
-interface AssetRowProps extends Required<Pick<Props, 'bitcoinUnit' | 'showNetworks' | 'hideBalances' | 'onAssetPress'>> {
+interface AssetRowProps extends Required<Pick<Props, 'bitcoinUnit' | 'showNetworks' | 'hideBalances' | 'formatUsdValue' | 'onAssetPress'>> {
   item: AssetListItem;
   divider: boolean;
   styles: ReturnType<typeof makeStyles>;
@@ -94,10 +96,10 @@ function LiteUsdRow(props: AssetRowProps) {
   );
 }
 
-const AssetRow = memo(function AssetRow({ item, bitcoinUnit, showNetworks, hideBalances, onAssetPress, divider, styles, theme, nested, expanded }: AssetRowProps) {
+const AssetRow = memo(function AssetRow({ item, bitcoinUnit, showNetworks, hideBalances, formatUsdValue, onAssetPress, divider, styles, theme, nested, expanded }: AssetRowProps) {
   const unit = item.isBtc ? bitcoinUnit : item.ticker;
   const amount = item.isBtc ? formatBitcoinAmount(item.amount, bitcoinUnit) : formatTokenAmount(item.amount, item.precision);
-  const fiat = !hideBalances && item.usdValue !== undefined && item.usdValue > 0 ? formatUsd(item.usdValue) : null;
+  const fiat = !hideBalances && item.usdValue !== undefined && item.usdValue > 0 ? formatUsdValue(item.usdValue) : null;
   const empty = !hideBalances && item.amount <= 0;
   const ticker = item.ticker !== item.name ? item.ticker : '';
   const networkNames = showNetworks ? item.networks.map(network => {

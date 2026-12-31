@@ -23,6 +23,11 @@ test('a row shows the amount with its unit and its dollar value', () => {
   expect(onAssetPress).toHaveBeenCalledWith(expect.objectContaining({ key: 'BTC' }));
 });
 
+test('a row uses the currency it is given', () => {
+  const screen = render(<AssetList items={items()} bitcoinUnit="sats" showNetworks={false} onAssetPress={jest.fn()} formatUsdValue={(usd) => `€${(usd * 0.9).toFixed(2)}`} />);
+  expect(screen.getByLabelText('Bitcoin, 21,000 sats, about €18.90')).toBeTruthy();
+});
+
 test('renders the full portfolio without default search or network controls', () => {
   const assets = ['ALPHA', 'BRAVO', 'CHARLIE', 'DELTA', 'ECHO', 'FOXTROT'].map(token);
   const screen = render(

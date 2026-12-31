@@ -29,6 +29,7 @@ import { btcInputFromWallet, buildAssetInventory, inventoryBtc, inventoryTokens,
 import { useAssetInventory } from '../hooks/useAssetInventory';
 import { assetDetailForItem } from '../utils/asset-list-model';
 import { useAssetListView } from '../hooks/useAssetListView';
+import { useUsdValueFormat } from '../hooks/useUsdValueFormat';
 import { snapshotWalletKey } from '../services/balanceSnapshot';
 import { requestBalanceRefresh, type BalanceRefreshResult } from '../services/balanceRefresh';
 
@@ -53,6 +54,7 @@ export default function AssetsScreen({ navigation, route }: Props) {
   const hideBalances = useSelector((state: RootState) => state.settings.hideBalances);
   const btcPriceUSD = useBitcoinPrice() || portfolio?.btcPriceUSD || 0;
   const { format: formatDisplayAmount, cycle: cycleDenomination } = useDisplayAmount();
+  const formatUsdValue = useUsdValueFormat();
   const policy = usePolicy();
   const isLite = policy.level === 'lite';
   const rgbSheets = useRgbWalletSheets();
@@ -163,6 +165,7 @@ export default function AssetsScreen({ navigation, route }: Props) {
           {...assetList.listProps}
           bitcoinUnit={bitcoinUnit}
           hideBalances={hideBalances}
+          formatUsdValue={formatUsdValue}
           onAssetPress={(item) => {
             const asset = assetDetailForItem(item, bitcoinUnit);
             if (asset) navigation.navigate('AssetDetail', { asset });

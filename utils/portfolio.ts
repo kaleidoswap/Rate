@@ -10,6 +10,7 @@ import { formatAssetAmount, getAssetBaseUnitBalance, type AssetBalanceLike } fro
 import { getAssetFamily } from './account-routing';
 import { LIQUID_USDT_ASSET_ID } from '@kaleidoswap/wallet-engine';
 import { USDB_TOKEN_ADDRESS } from './flashnet';
+import { FIAT_SYMBOLS } from './fiat-symbols';
 import { UTEXO_USDT } from '../services/protocols/utexoUsdt';
 
 const SATS_PER_BTC = 100_000_000;
@@ -78,11 +79,18 @@ export function tokenValueSats(
   return usdToSats(tokenValueUsd(assets, testProtocols), btcPriceUSD);
 }
 
-/** "$1,234.50"; sub-cent values keep up to four decimals so they don't read as $0.00. */
-export function formatUsd(value: number): string {
+/** "€1,234.50", "CHF 12.00", "¥1,235"; sub-cent values keep up to four decimals so they don't read as €0.00. */
+export function formatFiat(value: number, currency: string): string {
   const abs = Math.abs(value);
-  const digits = abs > 0 && abs < 0.01 ? 4 : 2;
-  return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: digits })}`;
+  // Yen has no minor unit.
+  const [min, max] = currency === 'JPY' ? [0, 0] : [2, abs > 0 && abs < 0.01 ? 4 : 2];
+  const figure = value.toLocaleString('en-US', { minimumFractionDigits: min, maximumFractionDigits: max });
+  const symbol = FIAT_SYMBOLS[currency] ?? currency;
+  return symbol === currency ? `${currency} ${figure}` : `${symbol}${figure}`;
+}
+
+export function formatUsd(value: number): string {
+  return formatFiat(value, 'USD');
 }
 
 export interface BreakdownAssetRow {

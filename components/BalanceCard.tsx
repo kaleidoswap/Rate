@@ -41,6 +41,8 @@ interface BalanceCardProps {
     refreshing: boolean;
     formatSatoshis: (amount: number) => string;
     formatUSD: (amount: number) => string;
+    /** Formats an asset's dollar value in the user's currency. */
+    formatUsdValue?: (usd: number) => string;
     onChainBalance: number;
     lightningBalance: number;
     byProtocol?: {
@@ -98,6 +100,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     refreshing,
     formatSatoshis,
     formatUSD,
+    formatUsdValue = formatUsd,
     lightningBalance,
     byProtocol,
     loading,
@@ -369,7 +372,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                                     return (
                                         <View key={row.key} style={styles.networkRow} accessibilityLabel={hideAmounts
                                             ? `${row.ticker}${row.networkLabel ? ` on ${row.networkLabel}` : ''}`
-                                            : `${row.amount} ${row.ticker}${row.networkLabel ? ` on ${row.networkLabel}` : ''}${row.usdValue !== undefined ? `, about ${formatUsd(row.usdValue)}` : ''}`}>
+                                            : `${row.amount} ${row.ticker}${row.networkLabel ? ` on ${row.networkLabel}` : ''}${row.usdValue !== undefined ? `, about ${formatUsdValue(row.usdValue)}` : ''}`}>
                                             <View style={[styles.networkAccentBar, { backgroundColor: accent }]} />
                                             <View style={[styles.networkIconChip, { backgroundColor: accent + '22' }]}>
                                                 {row.network
@@ -385,7 +388,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                                             <View style={styles.networkValueBlock}>
                                                 {row.usdValue !== undefined && (
                                                     <AmountText style={styles.networkValueFiat}>
-                                                        {hideAmounts ? '••••' : `≈ ${formatUsd(row.usdValue)}`}
+                                                        {hideAmounts ? '••••' : `≈ ${formatUsdValue(row.usdValue)}`}
                                                     </AmountText>
                                                 )}
                                                 <AmountText style={row.usdValue !== undefined ? styles.networkValueSats : styles.networkValueFiat}>

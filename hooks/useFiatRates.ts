@@ -6,15 +6,7 @@ import PriceService from '../services/PriceService';
 export const SUPPORTED_FIATS = ['USD', 'EUR', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD'] as const;
 export type FiatCode = (typeof SUPPORTED_FIATS)[number];
 
-export const FIAT_SYMBOLS: Record<string, string> = {
-  USD: '$',
-  EUR: '€',
-  GBP: '£',
-  CHF: 'CHF',
-  JPY: '¥',
-  CAD: 'C$',
-  AUD: 'A$',
-};
+export { FIAT_SYMBOLS } from '../utils/fiat-symbols';
 
 /**
  * Live BTC→fiat rates for the supported currencies.
