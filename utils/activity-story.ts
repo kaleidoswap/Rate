@@ -21,6 +21,8 @@ export interface ArkadeSwapSummary {
   takeSats: number;
   outcome: string;
   fundingTxid?: string;
+  /** Of the Lightning invoice behind the swap. */
+  paymentHash?: string;
   /** Unix seconds. */
   createdAt: number;
   updatedAt: number;
@@ -28,6 +30,8 @@ export interface ArkadeSwapSummary {
 
 export const LIGHTNING_PAYMENT_KIND = 'arkade-lightning-payment';
 export const LIGHTNING_REFUNDED_KIND = 'arkade-lightning-refunded';
+/** Bitcoin moved between the wallet's own accounts. */
+export const MOVE_KIND = 'move-funds';
 export const LIGHTNING_RECEIVE_KIND = 'arkade-lightning-receive';
 
 /** How long after a swap's last change its settling transaction may still appear. */
@@ -51,6 +55,7 @@ export function tellArkadeSwaps(items: ActivityItem[], swaps: ArkadeSwapSummary[
       if (!paid) continue;
       used.add(paid);
       paid.kind = LIGHTNING_PAYMENT_KIND;
+      paid.lightningHash = swap.paymentHash;
       if (swap.outcome !== 'refunded') continue;
       // The sats came back: one row that says so, in place of a payment and an unrelated receipt.
       paid.kind = LIGHTNING_REFUNDED_KIND;
@@ -62,6 +67,7 @@ export function tellArkadeSwaps(items: ActivityItem[], swaps: ArkadeSwapSummary[
       if (!landed) continue;
       used.add(landed);
       landed.kind = LIGHTNING_RECEIVE_KIND;
+      landed.lightningHash = swap.paymentHash;
     }
   }
   return out.filter(item => !gone.has(item));

@@ -1,6 +1,6 @@
 /**
- * kaleido-rgb: RGB-Tools' official rgb-lib bindings (rgb-lib-android from Maven
- * Central, rgb-lib-swift's xcframework + generated RgbLib.swift) behind an Expo
+ * kaleido-rgb: the bindings of KaleidoSwap's rgb-lib fork (an AAR on Android, an
+ * xcframework + generated RgbLib.swift on iOS) behind an Expo
  * module. This file is the typed JS side: a `Wallet` with rgb-lib's calls, plus
  * keys, invoices and backup restore. Every native call runs off the JS thread,
  * one at a time per wallet.
@@ -9,6 +9,7 @@ import { BRIDGE_ERROR_CODES, RgbLibError, toRgbLibError } from './errors'
 import { legacyBdkCacheAction } from './legacy'
 import { getNativeModule, type KaleidoRgbNative } from './native'
 import type {
+  HtlcLock, HtlcOperation, HtlcSpend, PreparedHtlcSpend,
   AssetCfa, AssetIfa, AssetNia, AssetSchema, AssetUda, Assets, Assignment, Balance, BitcoinNetwork, BtcBalance, CheckedMint,
   Encryption, InvoiceData, Keys, Metadata, OnlineOptions, OperationResult, ReceiveData, Recipient, RefreshFilter, RefreshResult, SyncOptions,
   Transaction, Transfer, Unspent, WalletOptions, WitnessVersion,
@@ -18,8 +19,8 @@ export * from './types'
 export * from './errors'
 export { legacyBdkCacheAction } from './legacy'
 
-/** The rgb-lib release this module is built on; must match what the native modules report. */
-export const RGB_LIB_VERSION = '0.3.0-beta.9-bfa'
+/** The build of KaleidoSwap's rgb-lib fork; must match what the native modules report. */
+export const RGB_LIB_VERSION = '0.3.0-beta.9-kaleidoswap.1'
 /** rgb-lib's old defaults (before expirations became mandatory in 0.3.0-beta.7). */
 export const DEFAULT_RECEIVE_SECONDS = 86_400
 export const DEFAULT_SEND_SECONDS = 3_600
@@ -78,6 +79,11 @@ export function supportsReceivedMint(): boolean {
 export function supportsUtxoReview(): boolean {
   const native = getNativeModule()
   return typeof native?.previewCreateUtxos === 'function' && typeof native?.finishCreateUtxos === 'function'
+}
+
+/** Whether this build can move assets in and out of a swap's HTLC. */
+export function supportsHtlc(): boolean {
+  return supportsBfa() && typeof getNativeModule()?.htlcAcceptLock === 'function'
 }
 
 export interface RgbUtxoPreview {
@@ -332,6 +338,47 @@ export class Wallet {
   /** True when the wallet changed since its last backup. */
   backupInfo(): Promise<boolean> {
     return this.op('backupInfo')
+  }
+
+  /** Validates a swap lock's consignment against its confirmed output and takes it into the wallet. */
+  htlcAcceptLock(lock: HtlcLock): Promise<Assignment[]> {
+    return this.op('htlcAcceptLock', lock as unknown as Record<string, unknown>)
+  }
+
+  /** Colors a swap spend; it stays prepared until applied or aborted. */
+  htlcPrepareSpend(spend: HtlcSpend): Promise<PreparedHtlcSpend> {
+    return this.op('htlcPrepareSpend', spend as unknown as Record<string, unknown>)
+  }
+
+  htlcOperationsSpending(txid: string, vout: number): Promise<HtlcOperation[]> {
+    return this.op('htlcOperationsSpending', { txid, vout })
+  }
+
+  /** The operation behind a transaction, or null. */
+  htlcOperation(txid: string): Promise<HtlcOperation | null> {
+    return this.op('htlcOperation', { txid })
+  }
+
+  htlcMarkBroadcast(operationId: string): Promise<void> {
+    return this.op('htlcMarkBroadcast', { operationId })
+  }
+
+  htlcApply(operationId: string): Promise<void> {
+    return this.op('htlcApply', { operationId })
+  }
+
+  htlcAbort(operationId: string): Promise<void> {
+    return this.op('htlcAbort', { operationId })
+  }
+
+  /** Hands an applied spend's consignment to this wallet's own receive. */
+  htlcProvideReceive(operationId: string, assetId: string): Promise<void> {
+    return this.op('htlcProvideReceive', { operationId, assetId })
+  }
+
+  /** The consignment of an asset send of this wallet, base64. */
+  sentConsignment(assetId: string, txid: string): Promise<string> {
+    return this.op('sentConsignment', { assetId, txid })
   }
 
   getFeeEstimation(blocks: number): Promise<number> {

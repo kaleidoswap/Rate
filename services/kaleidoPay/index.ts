@@ -53,6 +53,8 @@ export interface PayAccount {
   // Quote must validate destination, amount, network, offer signature/expiry and liquidity.
   quote: (preview: Preview, route: Route) => Promise<Quote>;
   quoteOptions?: (preview: Preview, route: Route) => Promise<AccountQuoteOption[]>;
+  /** Asks the provider now for the price it will pay at, in sats, and holds it. Nothing is sent. Throws when it refuses. */
+  confirm?: (preview: Preview, route: Route, quote: Quote) => Promise<number>;
   // Implementations must enforce the accepted quote, persist recovery data BEFORE
   // funding, and deduplicate attemptId. Never pay while generating a quote.
   execute?: (preview: Preview, route: Route, quote: Quote, attemptId: string) => Promise<PaymentResult>;
@@ -325,6 +327,16 @@ export function bestOffer(offers: PaymentOffer[]): PaymentOffer | undefined {
   const asset = quoteSpend(valid[0].quote!).asset;
   if (valid.some(o => { const a = quoteSpend(o.quote!).asset; return a.id !== asset.id || a.precision !== asset.precision; })) return undefined;
   return valid.reduce((best, o) => quoteSpend(o.quote!).total < quoteSpend(best.quote!).total ? o : best);
+}
+/**
+ * What an offer really costs, asked of its provider before the user confirms: a published price does
+ * not say whether the provider will take the payment. Only for an invoice this wallet made, since a
+ * provider may hold its price for that invoice and no other wallet should wait for it.
+ */
+export async function confirmPaymentOffer(preview: Preview, offer: PaymentOffer): Promise<number> {
+  const account = getAccount(preview, offer.route);
+  if (!offer.quote || owners.get(offer)?.account !== account) throw new Error('The selected quote changed. Refresh and review again.');
+  return account.confirm ? account.confirm(preview, offer.route, offer.quote) : offer.quote.totalSat!;
 }
 const executions = new Map<string, Promise<PaymentResult>>();
 const normalizeResult = (value: PaymentResult): PaymentResult => value && ['completed', 'pending', 'unknown', 'failed'].includes(value.status) ? value : { status: 'unknown' };

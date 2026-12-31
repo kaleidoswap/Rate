@@ -1,4 +1,5 @@
 // services/DatabaseService.test.ts
+import * as SQLite from 'expo-sqlite';
 import DatabaseService from './DatabaseService';
 
 // DatabaseService imports SecurityService; the settings paths don't use it.
@@ -41,6 +42,27 @@ describe('DatabaseService', () => {
 
       db.getFirstAsync.mockResolvedValue({ key: 'k', value: stored, encrypted: 1 });
       await expect(svc.getSetting('k')).resolves.toBe('secret');
+    });
+  });
+
+  describe('the active wallet', () => {
+    const open = SQLite.openDatabaseAsync as jest.Mock;
+
+    it('is read again on a new connection when the open one stopped answering', async () => {
+      const fresh = makeDb();
+      fresh.getFirstAsync.mockResolvedValue({ id: null, name: 'Mine' });
+      db.getFirstAsync.mockRejectedValue(new Error('prepareAsync was rejected'));
+      open.mockResolvedValue(fresh);
+      const both = await Promise.all([svc.getActiveWallet(), svc.getActiveWallet()]);
+      expect(both.map((w: any) => w.name)).toEqual(['Mine', 'Mine']);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith('rate_wallet.db', { useNewConnection: true });
+    });
+
+    it('is an error, not a missing wallet, when the new connection fails too', async () => {
+      db.getFirstAsync.mockRejectedValue(new Error('prepareAsync was rejected'));
+      open.mockRejectedValue(new Error('no database'));
+      await expect(svc.getActiveWallet()).rejects.toThrow('no database');
     });
   });
 });

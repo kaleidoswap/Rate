@@ -1118,6 +1118,7 @@ export default function DashboardScreen({ navigation }: Props) {
             loading={!displayingCurrentWallet || ((isConnecting || loading) && totalBalance === 0 && !refreshing && !showingSnapshot)}
             updating={isConnecting || isUpdating || loading}
             pendingAccounts={pendingBalanceAccounts.map(p => ({ RGB: 'RGB', LN: 'Lightning', SPARK: 'Spark', ARKADE: 'Arkade', BARK: 'Bark' }[p] ?? p))}
+            onMoveFunds={() => navigation.getParent()?.navigate('MoveFunds')}
             footer={
               <ActionButtons
                 onSend={() => navigation.getParent()?.navigate('Send')}

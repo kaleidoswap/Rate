@@ -95,20 +95,51 @@ export interface Metadata {
   rejectListUrl: string | null
 }
 
-export interface ReceiveData { invoice: string; recipientId: string; expirationTimestamp: number; batchTransferIdx: number }
+export interface ReceiveData {
+  invoice: string; recipientId: string; expirationTimestamp: number; batchTransferIdx: number
+  publicKey?: string
+  /** The Bitcoin address of a witness receive. */
+  address?: string | null
+}
 
-export interface WitnessData { amountSat: number; blinding?: number | null }
+/** `blinding` is a u64: a decimal string so it keeps every digit. */
+export interface WitnessData { amountSat: number; blinding?: string | null }
 export interface Recipient {
   recipientId: string
   witnessData?: WitnessData | null
   assignment: Assignment
   transportEndpoints: string[]
+  publicKey?: string | null
+  /** Defaults to OPTIONAL. */
+  encryption?: Encryption | null
+  expirationTimestamp?: number | null
 }
 
 /** `entropy` is a u64: a decimal string so it keeps every digit. */
 export interface OperationResult { txid: string; batchTransferIdx: number; entropy: string }
 
 export type Encryption = 'REQUIRED' | 'UNSUPPORTED' | 'OPTIONAL'
+
+/** A swap HTLC lock to accept: `blinding` is a u64 as a decimal string. */
+export interface HtlcLock {
+  consignment: string
+  txid: string
+  vout: number
+  recipientId: string
+  blinding: string
+  minConfirmations: number
+  assetId: string
+  assetSchema: AssetSchema
+  amount: number
+}
+export interface HtlcSpend { psbt: string; assetId: string; outputIndex: number; amount: number; txid: string; vout: number }
+export interface HtlcAllocation { assetId: string; vout: number | null; assignment: Assignment }
+export interface PreparedHtlcSpend { operationId: string; coloredPsbt: string; allocations: HtlcAllocation[] }
+export interface HtlcOperation extends PreparedHtlcSpend {
+  status: 'PREPARED' | 'APPLIED' | 'FAILED' | 'SETTLED'
+  broadcast: 'NOT_ATTEMPTED' | 'ATTEMPTED' | 'OBSERVED' | 'AMBIGUOUS'
+  txid: string
+}
 
 export interface OnlineOptions {
   failedWitnessReceiveGraceSecs?: number
@@ -137,7 +168,7 @@ export interface InvoiceData {
   transportEndpoints: string[]
   unknownQueryParams: Record<string, string>
   publicKey?: string | null
-  encryption?: Encryption | string | null
+  encryption?: Encryption | null
 }
 
 export interface BlockTime { height: number; timestamp: number }

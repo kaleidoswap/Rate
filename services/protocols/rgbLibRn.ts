@@ -65,6 +65,8 @@ const PROXY_CLOCK_SKEW_SECONDS = 300
 const INVOICE_EXPIRATION_MARGIN_SECONDS = 2 * PROXY_CLOCK_SKEW_SECONDS
 // The output a sender creates for a witness invoice: rgb-lib's colorable-UTXO size, above dust.
 const WITNESS_OUTPUT_SAT = 1000
+// A swap can take days to time out; its payout receive must still be open then.
+const HTLC_PAYOUT_SECONDS = 30 * 86_400
 /** Recipient IDs may include a chain prefix, e.g. Mutinynet `sbc:wvout:…`. */
 const isWitnessRecipient = (recipientId: string) => /(^|:)wvout:/i.test(recipientId)
 
@@ -296,7 +298,7 @@ export class RgbLibRnAccount {
     amount: number
     feeRate?: number
     minConfirmations?: number
-    witnessData?: { amountSat: number; blinding?: number }
+    witnessData?: { amountSat: number; blinding?: string }
   }, beforeCommit?: () => void): Promise<RgbLib.OperationResult> {
     const invoice = await this.lib.decodeInvoice(params.recipient)
     if (invoice.expirationTimestamp != null && invoice.expirationTimestamp <= Math.floor(Date.now() / 1000)) {
@@ -606,6 +608,119 @@ export class RgbLibRnAccount {
     const asset = await this.serial(() => this.wallet.issueAssetCfa(params.name, params.details || null, params.precision, params.amounts, params.filePath ?? null))
     this.onChange()
     return asset
+  }
+
+  /** Whether this wallet can hold, claim and refund assets locked in a swap. */
+  supportsHtlc(): boolean {
+    return this.schemas().includes('BFA') && this.lib.supportsHtlc?.() === true
+  }
+
+  /** Locks an asset in a swap's HTLC. The maker gets the consignment from the caller, never from a proxy. */
+  async lockHtlc(params: { assetId: string; amount: number; recipientId: string; blinding: string; htlcSat: number; minConfirmations: number; feeRate?: number }): Promise<string> {
+    const recipient: RgbLib.Recipient = {
+      recipientId: params.recipientId,
+      assignment: { type: 'FUNGIBLE', amount: params.amount },
+      witnessData: { amountSat: params.htlcSat, blinding: params.blinding },
+      transportEndpoints: [],
+      encryption: 'UNSUPPORTED',
+    }
+    const sent = await this.serial(() => this.wallet.send({ [params.assetId]: [recipient] }, true, params.feeRate ?? DEFAULT_FEE_RATE, params.minConfirmations))
+    this.lastRefresh = 0
+    this.onChange()
+    return sent.txid
+  }
+
+  /** The transaction of this wallet's own lock to `recipientId`, if it was sent. */
+  async htlcLockTxid(assetId: string, recipientId: string): Promise<string | null> {
+    const transfers = await this.serial(() => this.wallet.listTransfers(assetId))
+    return transfers.find((t) => t.kind === 'SEND' && t.status !== 'FAILED' && t.recipientId === recipientId)?.txid ?? null
+  }
+
+  sentConsignment(assetId: string, txid: string): Promise<string> {
+    return this.serial(() => this.wallet.sentConsignment(assetId, txid))
+  }
+
+  /** False while the lock needs more confirmations. */
+  async acceptHtlcLock(lock: RgbLib.HtlcLock): Promise<boolean> {
+    let assignments: RgbLib.Assignment[]
+    try {
+      assignments = await this.serial(() => this.wallet.htlcAcceptLock(lock))
+    } catch (e) {
+      if (/insufficient.?confirmations/i.test(errorText(e))) return false
+      throw e
+    }
+    this.onChange()
+    if (assignments.length !== 1 || assignmentAmount(assignments[0]) !== lock.amount || assignments[0].type !== 'FUNGIBLE') {
+      throw new Error('The swap lock does not hold the agreed amount.')
+    }
+    return true
+  }
+
+  /**
+   * An address of this wallet for a swap payout, valid long enough to outlive the swap.
+   * No proxy: `htlcProvideReceive` only fills a receive made for a direct hand-over.
+   */
+  async htlcPayoutAddress(assetId: string): Promise<string> {
+    const receive = await this.serial(() => this.wallet.witnessReceive(assetId, { type: 'ANY' }, HTLC_PAYOUT_SECONDS, [], 1))
+    this.onChange()
+    if (!receive.address) throw new Error('The RGB wallet returned no payout address.')
+    return receive.address
+  }
+
+  /**
+   * Colors the spend of a swap lock so the whole amount goes to `outputIndex`.
+   * Spends prepared earlier that were never broadcast are dropped first.
+   */
+  async prepareHtlcSpend(spend: RgbLib.HtlcSpend): Promise<RgbLib.HtlcOperation> {
+    const operation = await this.serial(async () => {
+      for (const stale of await this.wallet.htlcOperationsSpending(spend.txid, spend.vout)) {
+        if (stale.status !== 'PREPARED') continue
+        if (stale.broadcast !== 'NOT_ATTEMPTED') throw new Error(`The RGB wallet already sent ${stale.txid} for this swap.`)
+        await this.wallet.htlcAbort(stale.operationId)
+      }
+      const prepared = await this.wallet.htlcPrepareSpend(spend)
+      const found = (await this.wallet.htlcOperationsSpending(spend.txid, spend.vout)).find((o) => o.operationId === prepared.operationId)
+      const [allocation, ...rest] = prepared.allocations
+      const whole = !rest.length && allocation?.vout === spend.outputIndex && allocation.assetId === spend.assetId
+        && allocation.assignment.type === 'FUNGIBLE' && allocation.assignment.amount === spend.amount
+      if (!found || !whole) {
+        await this.wallet.htlcAbort(prepared.operationId)
+        throw new Error('The RGB wallet did not assign the whole swap amount to this wallet.')
+      }
+      return found
+    })
+    this.onChange()
+    return operation
+  }
+
+  markHtlcBroadcast(operationId: string): Promise<void> {
+    return this.serial(() => this.wallet.htlcMarkBroadcast(operationId))
+  }
+
+  htlcOperation(txid: string): Promise<RgbLib.HtlcOperation | null> {
+    return this.serial(() => this.wallet.htlcOperation(txid))
+  }
+
+  abortHtlcSpend(operationId: string): Promise<void> {
+    return this.serial(() => this.wallet.htlcAbort(operationId))
+  }
+
+  /** After the spend is out: moves it into the wallet and hands its consignment to the payout receive. Safe to repeat. */
+  async finishHtlcSpend(txid: string, assetId: string): Promise<void> {
+    await this.serial(async () => {
+      const operation = await this.wallet.htlcOperation(txid)
+      if (!operation) throw new Error(`The RGB wallet has no record of ${txid}.`)
+      if (operation.status === 'PREPARED') await this.wallet.htlcApply(operation.operationId)
+      try {
+        await this.wallet.htlcProvideReceive(operation.operationId, assetId)
+      } catch (e) {
+        const received = (await this.wallet.listTransfers(assetId)).some((t) => t.txid === txid && t.kind.startsWith('RECEIVE')
+          && (t.status === 'WAITING_CONFIRMATIONS' || t.status === 'SETTLED'))
+        if (!received) throw e
+      }
+    })
+    this.lastRefresh = 0
+    this.onChange()
   }
 
   /** Encrypted backup of everything the seed can't rebuild (RGB state, consignments). */

@@ -54,7 +54,7 @@ jest.mock('@arkade-os/swap/protocol', () => ({
 import {
   claimArkadeLightningReceive, createArkadeLightningReceive, estimateLightningReceive, forgetUnsupportedProviders, resultOfSwap,
   createArkadeIntentsSwap, createAsyncStorageArkadeSwapStore, estimateLightningSend, makerCorridorRoot,
-  registryNetwork, resultOfPhase,
+  isLightningReceiveMarket, isLightningSendMarket, registryNetwork, resultOfPhase,
   makerPartnerKey, withPartnerKey,
 } from './arkadeIntents';
 import type { Wallet } from '@arkade-os/sdk';
@@ -80,6 +80,14 @@ const adapter = {
   getBtcBalance: jest.fn(async () => ({ confirmed: 100_000 })),
 };
 const invoiceTarget = () => ({ kind: 'bolt11' as const, raw: 'lntb100u1x', invoice: 'lntb100u1x', networks: ['mutinynet' as const], amountSat: 10_000 });
+
+test('reads a market whose sides are named by asset id, as makers publish them now', () => {
+  const caip = (base: string, quote: string) => lnMarket({ base_asset: { id: base }, quote_asset: { id: quote }, quote_corridor: undefined });
+  expect(isLightningSendMarket(caip('arkade:mutinynet/slip44:1', 'bolt11:mutinynet/slip44:1'))).toBe(true);
+  expect(isLightningReceiveMarket(caip('bolt11:bitcoin/slip44:0', 'arkade:bitcoin/slip44:0'))).toBe(true);
+  expect(isLightningSendMarket(caip('arkade:mutinynet/slip44:1', 'bitcoin:mutinynet/slip44:1'))).toBe(false);
+  expect(isLightningSendMarket(caip(`arkade:mutinynet/asset:${'f'.repeat(68)}`, 'bolt11:mutinynet/slip44:1'))).toBe(false);
+});
 
 beforeEach(() => {
   mockStorage.clear();
@@ -448,6 +456,19 @@ describe('restart, offline and expiry guards', () => {
     mockClient.quote.mockRejectedValueOnce(Error('unsupported_payload (invoice_cltv_too_large at profile.invoice: 80 blocks, limit 48)'));
     await expect(swap.execute(preview, route, q, 'cltv')).rejects.toThrow('longer payment window');
     expect(mockClient.accept).not.toHaveBeenCalled();
+  });
+  test.each([[10_051, false], [10_050, true]])('a confirmed price that expired is asked again and never paid above it (%i sats)', async (again, pays) => {
+    const { swap, preview, route } = fixture();
+    const q = (await swap.quoteOptions(preview, route))[0].quote!;
+    expect(q.totalSat).toBeGreaterThan(10_051);
+    mockClient.quote.mockResolvedValueOnce({ swapId: 'rfq:q0', quote: { id: 'q0' }, giveSats: 10_050, takeSats: 10_000, expiresAt: Math.floor(Date.now() / 1000) });
+    await expect(swap.confirm(preview, route, q)).resolves.toBe(10_050);
+    mockClient.binding.give = again;
+    const paid = swap.execute(preview, route, q, `again-${again}`);
+    if (pays) await expect(paid).resolves.toMatchObject({ status: 'pending' });
+    else await expect(paid).rejects.toThrow(/went up to 10,051.*Nothing was sent/);
+    expect(mockClient.quote).toHaveBeenCalledTimes(2);
+    expect(mockClient.accept).toHaveBeenCalledTimes(pays ? 1 : 0);
   });
   test('concurrent double tap creates and funds exactly one RFQ', async () => {
     const { swap, preview, route } = fixture();

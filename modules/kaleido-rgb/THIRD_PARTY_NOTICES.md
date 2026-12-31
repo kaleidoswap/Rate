@@ -1,11 +1,10 @@
 # Third-party notices
 
-## rgb-lib-bfa (RGB-Tools and UTEXO)
+## rgb-lib (RGB-Tools)
 
-`ios/RgbLib.swift` is the UniFFI-generated Swift binding published with
-[UTEXO rgb-lib-swift](https://github.com/UTEXO-Protocol/rgb-lib-swift/releases/tag/0.3.0-beta.7-upstream-dev-bfa.8-bfa).
-The test build uses the paired `rgb_libFFI.xcframework` and the
-`com.utexo:rgb-lib-bfa-android` AAR at `0.3.0-beta.7-upstream-dev-bfa.8-bfa`.
+`ios/RgbLib.swift` and `android/src/main/java/org/rgbtools/rgb_lib.kt` are the
+UniFFI-generated bindings of [KaleidoSwap's rgb-lib fork](https://github.com/kaleidoswap/rgb-lib)
+at `0.3.0-beta.9-kaleidoswap.1`. The app ships the libraries built from the same sources.
 
 MIT License
 

@@ -70,7 +70,7 @@ const hasCode = (error: any, tag: string) =>
  * Sends, and when rgb-lib refuses for want of a slot for the asset change (nothing
  * was sent), offers to create some and sends once more.
  */
-async function sendPreparingSlots(l1: any, send: () => Promise<any>, rate: number): Promise<any> {
+export async function sendPreparingSlots<T>(l1: any, send: () => Promise<T>, rate: number): Promise<T> {
   const account = l1.account;
   try { return await send(); } catch (error) {
     if (!approveSlots || !hasCode(error, 'ERR_RGB_INSUFFICIENT_ALLOCATION_SLOTS')) throw error;
@@ -121,7 +121,7 @@ export function rgbL1PayAdapter(l1: any, feeRate: () => number | undefined = () 
       const rate = chosen ?? feeRate();
       recordRgbDiagnostic('send_start', `amount=${amount} feeRate=${rate ?? 'default'}`);
       try {
-        const res = await sendPreparingSlots(l1,
+        const res = await sendPreparingSlots<any>(l1,
           () => l1.sendAsset({ token: asset_id, recipient: recipientId, amount, ...(rate ? { feeRate: rate } : {}) }),
           rate ?? DEFAULT_RGB_FEE_RATES.normal);
         recordRgbDiagnostic('send_ok', `txid=${res?.txid ? 'present' : 'none'}`);

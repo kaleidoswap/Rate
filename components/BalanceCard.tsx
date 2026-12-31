@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { theme, protocolColor } from '../theme';
 import { NetworkIcon } from './NetworkIcon';
 import { AmountText } from './AmountText';
+import { PressableScale } from './PressableScale';
 import { Skeleton } from './Skeleton';
 import { formatUsd, type BreakdownAssetRow } from '../utils/portfolio';
 
@@ -66,6 +67,8 @@ interface BalanceCardProps {
      * the whole wallet header reads as one unified card (extension parity).
      */
     footer?: React.ReactNode;
+    /** Under the bitcoin accounts, when there are at least two to move between. */
+    onMoveFunds?: () => void;
 }
 
 
@@ -106,6 +109,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     secondaryText,
     onCycleDenomination,
     footer,
+    onMoveFunds,
 }) => {
     const theme = useAppTheme();
     const { t } = useSafeAppLanguage();
@@ -358,6 +362,12 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                             </View>
                         ))}
                     </View>
+                    {!!onMoveFunds && breakdownRows.length > 1 && (
+                        <PressableScale scaleTo={0.98} style={styles.moveFunds} onPress={onMoveFunds} accessibilityRole="button" accessibilityLabel="Move funds between your accounts">
+                            <Ionicons name="swap-vertical" size={18} color={theme.colors.primary[500]} />
+                            <Text style={styles.moveFundsText}>Move funds</Text>
+                        </PressableScale>
+                    )}
                     {/* Other assets (extension parity): priced ones count in the
                         total at their dollar value; unpriced ones show no fiat. */}
                     {assetRows.length > 0 && (
@@ -508,6 +518,11 @@ const makeStyles = (theme: typeof import('../theme').theme) => StyleSheet.create
     breakdownSection: {
         marginTop: theme.spacing[3],
     },
+    moveFunds: {
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing[2], minHeight: 44, marginTop: theme.spacing[2],
+        borderRadius: theme.borderRadius.lg, borderWidth: 1, borderColor: theme.colors.border.medium,
+    },
+    moveFundsText: { color: theme.colors.text.primary, fontSize: theme.typography.fontSize.sm, fontWeight: '600' },
     breakdownHairline: {
         height: StyleSheet.hairlineWidth,
         backgroundColor: theme.colors.border.medium,

@@ -1,4 +1,5 @@
-import { loadMakerCatalog, parseMakerCatalog, makerNetworkMatches, makerRoot, makerSendOffers, parseMakerReceiveReceipt, findMakerRoute, makerRouteAmount, makerRouteOtherSide, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets } from './makerRoutes';
+import { loadMakerCatalog, parseMakerCatalog, makerNetworkMatches, makerRoot, makerSendOffers, parseMakerReceiveReceipt, findMakerRoute, makerRouteAmount, makerRouteAskedFor, makerRouteOtherSide, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets, makerRouteUnit } from './makerRoutes';
+import { makerPairRoutes, pairInvoiceSats } from './makerPairs';
 const url = 'https://maker.signet.kaleidoswap.com';
 const pair = { pairId: 'BTC@ARKD/BTC@LN', hash: 'h', rate: 1, fees: { percentage: 0.5 }, limits: { minimal: 10000, maximal: 100000 } };
 const market = { base_asset: { id: 'btc' }, quote_asset: { id: 'btc' }, quote_corridor: 'lightning', fee_bps: 50, min_base_amount: '10000', max_base_amount: '100000', min_quote_amount: '10000', max_quote_amount: '100000' };
@@ -119,8 +120,64 @@ describe('routes as asset selector entries', () => {
     expect(makerRouteOtherSide(usdt, 20_000).amount).toBeCloseTo(10.05, 6); // 10 USDT + 0.5%
   });
 
+  test('the other side can be typed: the route is asked for what comes to it', () => {
+    const route = (kind: 'submarine' | 'reverse') => ({ kind, rawFrom: 'BTC', rawTo: 'BTC', rate: 1, feePercent: 0.4, minerFee: 2_280, min: 10_000, max: 1_900_000 }) as any;
+    for (const other of [8_000, 17_640, 17_641, 1_500_000]) {
+      const asked = makerRouteAskedFor(route('reverse'), other)!;
+      expect(makerRouteOtherSide(route('reverse'), asked).amount).toBeGreaterThanOrEqual(other); // receives at least it
+      expect(makerRouteOtherSide(route('reverse'), asked - 1).amount).toBeLessThan(other); // and pays no more than needed
+    }
+    for (const other of [12_345, 80_000, 80_001, 1_900_000]) {
+      const asked = makerRouteAskedFor(route('submarine'), other)!;
+      expect(makerRouteOtherSide(route('submarine'), asked).amount).toBeLessThanOrEqual(other); // never costs more
+      expect(makerRouteOtherSide(route('submarine'), asked + 1).amount).toBeGreaterThan(other);
+    }
+    expect(makerRouteAskedFor(route('submarine'), 500)).toBe(1); // less than the network fee: under the minimum
+    expect(makerRouteAskedFor(route('reverse'), 5_000_000)).toBeGreaterThan(1_900_000); // over the maximum, and said so
+  });
+
   test('a typed amount is whole sats or nothing', () => {
     expect(makerRouteSats('80000')).toBe(80_000);
     for (const bad of ['', '12,5', '1e5', '0', '-4']) expect(makerRouteSats(bad)).toBeNull();
+  });
+});
+
+describe('on-chain bitcoin and USDT', () => {
+  const leg = (over: object) => ({ rawTo: 'BTC', from: 'Bitcoin · on-chain', to: 'USDT · RGB', pairId: 'p', ...over }) as any;
+  const legs = [
+    leg({ kind: 'submarine', rawFrom: 'BTC', rate: 1, min: 25_000, max: 1_900_000, feePercent: 0.3, minerFee: 1_240, lockupFee: 1_240 }),
+    leg({ kind: 'submarine', rawFrom: 'USDT-RGB', from: 'USDT · RGB', rate: 0.00195, min: 10_000_000, max: 900_000_000, feePercent: 0.65, minerFee: 1_352, lockupFee: 1_352 }),
+    leg({ kind: 'reverse', rawFrom: 'BTC', rate: 1, min: 10_000, max: 1_900_000, feePercent: 0.4, minerFee: 3_040, lockupFee: 2_840, to: 'Bitcoin · on-chain' }),
+    leg({ kind: 'reverse', rawFrom: 'BTC', rawTo: 'USDT-RGB', rate: 512, min: 50_000, max: 1_900_000, feePercent: 0.65, minerFee: 2_686_222, lockupFee: 2_686_222 }),
+  ];
+  const [toUsdt, toBtc] = makerPairRoutes(legs, false);
+  test('is priced as one swap, inside the limits of both halves', () => {
+    expect(toUsdt).toMatchObject({ min: 51_390, feePercent: 0.95, rawFrom: 'BTC', rawTo: 'USDT-RGB' });
+    expect(pairInvoiceSats(toUsdt, toUsdt.min)).toBe(50_000);
+    expect(pairInvoiceSats(toUsdt, toUsdt.max)).toBeLessThanOrEqual(1_000_000);
+    expect(makerRouteAmount(toUsdt).side).toBe('from');
+    expect(makerRouteOtherSide(toUsdt, 90_000)).toMatchObject({ unit: 'USDT', amount: expect.closeTo(42.32, 1) });
+    expect(makerRouteRange(toBtc)).toMatch(/^Min 10 · Max [\d.,]+ USDT$/);
+    expect(makerRouteOtherSide(toBtc, 20_000_000)).toMatchObject({ unit: 'sats', amount: expect.closeTo(34_200, -3) });
+    expect(makerRouteSats('12.5', makerRouteUnit(toBtc).decimals)).toBe(12_500_000);
+    expect(makerRouteSats('1.1234567', 6)).toBeNull();
+  });
+  test('USDT to receive, or bitcoin to receive for USDT, can be typed', () => {
+    const forUsdt = makerRouteAskedFor(toUsdt, 42_000_000)!;
+    expect(makerRouteOtherSide(toUsdt, forUsdt).amount).toBeGreaterThanOrEqual(42);
+    expect(makerRouteOtherSide(toUsdt, forUsdt).amount).toBeLessThan(42.01);
+    const forBtc = makerRouteAskedFor(toBtc, 30_000)!;
+    expect(makerRouteOtherSide(toBtc, forBtc).amount).toBeGreaterThanOrEqual(30_000);
+    expect(makerRouteOtherSide(toBtc, forBtc - 1).amount).toBeLessThan(30_000);
+  });
+  test('counts what collecting the bitcoin costs this wallet, and nothing for USDT', () => {
+    const [usdt, btc] = makerPairRoutes(legs, false, 1_064);
+    expect(makerRouteOtherSide(btc, 20_000_000).amount).toBe(makerRouteOtherSide(toBtc, 20_000_000).amount - 1_064);
+    expect(btc.minerFee).toBe(toBtc.minerFee + 1_064);
+    expect(makerRouteOtherSide(usdt, 90_000)).toEqual(makerRouteOtherSide(toUsdt, 90_000));
+  });
+  test('needs both halves and a maker that is open', () => {
+    expect(makerPairRoutes(legs.slice(0, 3), false).map(r => r.id)).toEqual(['pair:USDT-RGB:BTC']);
+    expect(makerPairRoutes(legs, true)).toEqual([]);
   });
 });

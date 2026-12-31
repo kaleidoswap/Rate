@@ -11,7 +11,7 @@ import { canCheckFlashnetSwap } from '../services/orchestra/flashnetSwapStatus';
 import { recheckFlashnetSwap } from './FlashnetSwapRecovery';
 import { Callout } from './Callout';
 import { formatBitcoinAmount, formatSatoshisToUSD } from '../utils/bitcoinUnits';
-import { activityAmountPrefix, activityIcon, activityTypeLabel, activityToneColor } from '../utils/activity-presentation';
+import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityTypeLabel, activityToneColor, activitySwapNote } from '../utils/activity-presentation';
 import { useFiatRates } from '../hooks/useFiatRates';
 import {
     Modal,
@@ -38,6 +38,7 @@ import { preimageMatches } from '../utils/payment-proofs';
 import { chainLabel } from '../utils/orchestra-ui';
 import { formatRecordAmount } from '../utils/crosschain-history';
 import { activityExplorerUrl } from '../utils/explorer';
+import { MOVE_KIND } from '../utils/activity-story';
 import { canCancelRgbTransfer, canDeleteRgbTransfer, rgbTransferProgressLabel, rgbTransferStatusDetail, rgbWalletErrorMessage, rgbWalletSupport } from '../utils/rgb-wallet';
 import { cancelRgbTransfer, deleteRgbTransfer, refreshRgbTransfers } from '../services/rgbWallet';
 import { rgbAccountAdapter } from '../services/protocols';
@@ -114,9 +115,9 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
     const st = ACTIVITY_STATUS_VISUAL[cancelled ? 'failed' : item.status];
     const onchain = item.source === 'onchain' || item.layer === 'L1' || item.layer === 'RGB-L1';
     // One status vocabulary everywhere: the same label the rows show.
-    const statusLabel = cancelled ? 'Cancelled' : st.label;
+    const statusLabel = cancelled ? 'Cancelled' : item.swap?.label ?? st.label;
     const hasAmount = item.amount !== '';
-    const isIncoming = item.type === 'receive' || item.type === 'issuance';
+    const isIncoming = activityAmountIsIncoming(item);
     const txLabel = item.crossChain ? 'Order ID' : item.paymentHash ? 'Payment hash' : 'Transaction ID';
     const cc = item.crossChain;
     // Spark's history id isn't the payment hash; the proof brings the real one.
@@ -133,6 +134,7 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
     const pendingRgb = rgb && item.status === 'pending' && !cancelled;
     const canCheckStatus = pendingRgb && onRefresh && rgbSupport.listTransfers;
     const statusDetail = rgb ? (rgbSettled ? '' : rgbTransferStatusDetail(rgb.status, rgb.direction))
+        : item.swap ? item.swap.detail ?? ''
         : item.status === 'unknown' ? 'The provider has not confirmed the outcome. Check the status before paying again.'
         : item.status === 'pending' ? 'Submitted and waiting for confirmation. You can leave this screen and check again later.'
         : onchain && item.status === 'confirmed' ? 'Included in a Bitcoin block.' : '';
@@ -140,11 +142,20 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
     const accountName = item.account ?? (['LN', 'RGB-LN', 'RGB-L1', 'L1'].includes(item.layer) ? 'RGB' : item.layer);
     const methodText = [LAYER_LABEL[item.layer], accountName !== LAYER_LABEL[item.layer] && accountName !== item.layer ? accountName : null, item.network]
         .filter(Boolean).join(' · ');
-    const assetId = item.asset && item.asset !== 'BTC' && !item.crossChain ? item.asset : '';
+    const assetId = !item.swap && item.asset && item.asset !== 'BTC' && !item.crossChain ? item.asset : '';
     const assetTitle = item.assetName && item.assetTicker && item.assetName !== item.assetTicker ? `${item.assetName} (${item.assetTicker})` : item.assetName || item.assetTicker;
     const details: { key: string; label: string; value: React.ReactNode }[] = [];
     if (item.contactName) details.push({ key: 'contact', label: item.type === 'receive' ? 'From' : 'Recipient', value: <Text style={styles.rowValue}>{item.contactName}</Text> });
-    if (assetId || item.assetName) details.push({ key: 'asset', label: 'Asset', value: <Text style={styles.rowValue} numberOfLines={1}>{assetTitle}</Text> });
+    if (item.swap) {
+        const { pay, receive, costSat } = item.swap;
+        const move = item.kind === MOVE_KIND;
+        const sides = [{ key: 'pay', label: move ? 'From' : 'You paid', side: pay }, { key: 'receive', label: move ? 'To' : item.status === 'confirmed' ? 'You received' : 'You receive', side: receive }];
+        // A swap that came back delivered nothing.
+        for (const { key, label, side } of item.status === 'failed' ? sides.slice(0, 1) : sides) {
+            details.push({ key, label, value: <Text style={styles.rowValue}>{`${side.text} · ${side.network}`}</Text> });
+        }
+        if (costSat != null && item.status === 'confirmed') details.push({ key: 'cost', label: 'Total cost', value: <Text style={styles.rowValue}>{`${formatBitcoinAmount(costSat, unit)} ${unit}`}</Text> });
+    } else if (assetId || item.assetName) details.push({ key: 'asset', label: 'Asset', value: <Text style={styles.rowValue} numberOfLines={1}>{assetTitle}</Text> });
     if (assetId) details.push({ key: 'asset-id', label: 'Asset ID', value: <View style={styles.rowWithAction}>
         <Text style={styles.monoValue} selectable numberOfLines={1}>{middleEllipsis(assetId, 12, 8)}</Text>
         <CopyButton value={assetId} size={14} />
@@ -266,11 +277,12 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
                     {hasAmount && (
                         <View style={styles.amountColumn}>
                             <Text style={[styles.amount, { color: isIncoming ? theme.colors.tx.receive : theme.colors.text.primary }]}>
-                                {cancelled || item.status === 'failed' ? '' : amountPrefix(item.type)}{item.rawSats != null ? `${formatBitcoinAmount(item.rawSats, unit)} ${unit}` : `${item.amount} ${item.assetTicker}`}
+                                {cancelled || item.status === 'failed' ? '' : amountPrefix(item)}{item.rawSats != null ? `${formatBitcoinAmount(item.rawSats, unit)} ${unit}` : `${item.amount} ${item.assetTicker}`}
                             </Text>
                             {item.rawSats != null && !!usdRate && (
                                 <Text style={styles.amountFiat}>≈ ${formatSatoshisToUSD(item.rawSats, usdRate)}</Text>
                             )}
+                            {!!item.swap && item.status !== 'failed' && <Text style={styles.amountFiat}>{activitySwapNote(item)}</Text>}
                         </View>
                     )}
                     {/* Status: an RGB transfer's own step reads better than "Confirmed on-chain" + "Settled". */}
@@ -353,7 +365,7 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
                     {pendingRgb && onRefresh && !rgbSupport.kind && <Text style={styles.rowLabel}>Connect your RGB account to check for updates.</Text>}
                     {!!statusCheck?.message && <Text accessibilityLiveRegion="polite" style={styles.rowLabel}>{statusCheck.message}</Text>}
                     <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: detailsExpanded }} style={styles.closeButton} onPress={() => setDetailsExpanded(!detailsExpanded)}>
-                        <Text style={styles.closeButtonText}>{detailsExpanded ? 'Hide details' : 'Payment details'}</Text>
+                        <Text style={styles.closeButtonText}>{detailsExpanded ? 'Hide details' : item.swap && item.kind !== MOVE_KIND ? 'Swap details' : 'Payment details'}</Text>
                     </TouchableOpacity>
                     {detailsExpanded && <>
                     <View style={styles.card}>

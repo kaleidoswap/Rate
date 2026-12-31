@@ -1,5 +1,5 @@
 // screens/SwapScreen.tsx
-import React, { useState, useEffect, useLayoutEffect, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { usePolicy } from '../hooks/usePolicy';
 import {
   TextInput,
@@ -12,6 +12,8 @@ import {
   Alert,
   ActivityIndicator,
   Image,
+  Keyboard,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
@@ -35,22 +37,29 @@ import {
   SwapQuote,
   SwapExecution
 } from '../store/slices/swapSlice';
-import { protocolManager, rgbAccountAdapter, rgbAccountIsOnDevice } from '../services/protocols';
-import { arkadeReceiveOptions, kaleidoswapMakerUrl, receiveAccountChain } from '../services/kaleidoPay/connect';
-import { createArkadeLightningReceive } from '../services/kaleidoPay/arkadeIntents';
+import { protocolManager, rgbAccountIsOnDevice } from '../services/protocols';
+import { kaleidoswapMakerUrl, receiveAccountChain } from '../services/kaleidoPay/connect';
 import { getPayOptions } from '../services/kaleidoPay/payOptions';
+import { setRgbSlotApproval } from '../services/kaleidoPay/rgbL1Pay';
 import {
-  findMakerRoute, loadMakerCatalog, makerRouteAmount, makerRouteEnd, makerRouteOtherSide, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets,
+  findMakerRoute, loadMakerCatalog, makerCostSat, makerRouteAmount, makerRouteAskedFor, makerRouteEnd, makerRouteOtherSide, makerRouteOtherUnit, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets, makerRouteUnit,
   type MakerCatalog, type MakerRoute,
 } from '../services/makerRoutes';
+import { resolveDefaultMakerV2Url } from '../services/makerV2';
+import { isArkadePair } from '../services/makerPairs';
+import { arkadeSwapNeedsReview, arkadeTermsOld, payArkadeSwap, prepareArkadeSwap, type ArkadeSwapTerms } from '../services/arkadeSwaps';
 import {
-  createMakerV2ReverseSwap,
-  createMakerV2SubmarineSwap,
-  resolveDefaultMakerV2Url,
-  updateMakerV2SwapStatus,
-  type MakerV2SwapRecord,
-} from '../services/makerV2';
-import DatabaseService from '../services/DatabaseService';
+  hasOnchainWallet, makerPairNeedsReview, makerRouteBlocked, makerRoutesInApp, makerWalletFees, onchainBitcoin, onchainWalletStarting, payMakerPair, prepareMakerPair,
+} from '../services/makerSwapRun';
+import { swapReceives, type SwapPair as MakerSwapPair } from '../services/makerSwaps';
+import { preinstalledRgbUsdtContract } from '../services/protocols/utexoUsdt';
+import { formatSwapAmount } from '../utils/swap-amount';
+import { useMakerSwaps } from '../hooks/useMakerSwaps';
+import { MakerSwapList } from '../components/payments/MakerSwapList';
+import { SwapAssetSheet } from '../components/payments/SwapAssetSheet';
+import { SwapCompleted, SwapSides, SwapStatus } from '../components/payments/SwapStatus';
+import { AssetCoin } from '../components/AssetCoin';
+import { makerMinutes, type SwapSide } from '../utils/maker-swap-progress';
 import { kaleidoClientManager, flashnetClientManager } from '../services/protocols';
 import { syncAssets } from '../store/slices/assetsSlice';
 import { getAssetDisplayBalance, resolvePrecision } from '../utils/assetAmount';
@@ -60,6 +69,8 @@ import { formatUsd } from '../utils/portfolio';
 import ToastService from '../services/ToastService';
 import { inventoryBtc, inventoryTokens } from '../utils/asset-inventory';
 import { useAssetInventory } from '../hooks/useAssetInventory';
+import { snapshotWalletKey } from '../services/balanceSnapshot';
+import { setBtcBalance } from '../store/slices/walletSlice';
 import {
   SwapPair, SwapVenueFilter, SwapProgress,
   findPair, allTickers, tradableTickers, findPairAsset, getPairAsset,
@@ -78,13 +89,12 @@ import {
 } from '../services/swapQuotes';
 import { BTC_ASSET_PUBKEY } from '../utils/flashnet';
 import { formatSmallUnits } from '../utils/orchestra-ui';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, ZoomIn, FadeInDown } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, ZoomIn, FadeIn, FadeInDown } from 'react-native-reanimated';
 import { motion } from '../theme';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { feedback } from '../utils/feedback';
 import { swapStatusVisual } from '../utils/paymentStatus';
-import { Card, Button, Input, MainHeader, AssetIcon, AssetSelector, PressableScale, Sheet, AmountText, Callout } from '../components';
-import { NetworkIcon, networkIconForLabel } from '../components/NetworkIcon';
+import { Card, Button, Input, MainHeader, PressableScale, Sheet, AmountText, Callout } from '../components';
 import { CopyButton } from '../components/CopyButton';
 import { HoldToConfirm } from '../components/HoldToConfirm';
 import { startWalletPerformance } from '../utils/walletPerformance';
@@ -116,7 +126,20 @@ function safeReceiveChain(account: 'SPARK' | 'RGB' | 'ARKADE'): string | undefin
   }
 }
 
-function detectInitialSwapNetwork(): SwapNetworkChoice {
+/** True when all the bitcoin this wallet holds is on the test network, where alone it can be swapped. */
+function holdsOnlyTestBitcoin(balances: Record<string, { confirmed?: number } | undefined> | undefined, starting: SwapNetworkChoice | null = null): boolean {
+  let test = 0;
+  for (const account of ['RGB', 'SPARK', 'ARKADE'] as const) {
+    const held = balances?.[account]?.confirmed ?? 0;
+    if (held <= 0) continue;
+    if ((safeReceiveChain(account) ?? (account === 'RGB' ? starting : undefined)) !== 'mutinynet') return false;
+    test += held;
+  }
+  return test > 0;
+}
+
+function detectInitialSwapNetwork(balances?: Record<string, { confirmed?: number } | undefined>): SwapNetworkChoice {
+  if (holdsOnlyTestBitcoin(balances)) return 'mutinynet';
   const sparkChain = safeReceiveChain('SPARK');
   if (sparkChain === 'mainnet') return 'mainnet';
   const rgbChain = safeReceiveChain('RGB');
@@ -170,7 +193,35 @@ export default function SwapScreen({ navigation, route }: Props) {
   // A KaleidoSwap maker route, chosen in the same two selectors as any other pair.
   // Its sides are assets on a network ("Bitcoin · on-chain"), which a ticker cannot tell apart.
   const [makerPick, setMakerPick] = useState<{ from: string; to?: string } | null>(null);
-  const [makerAmount, setMakerAmount] = useState('');
+  // The typed amount and its side: `other` is the one the route is not asked for, converted below.
+  const [makerTyped, setMakerTyped] = useState<{ text: string; other: boolean }>({ text: '', other: false });
+  const setMakerAmount = (text: string, other = false) => setMakerTyped({ text, other });
+  // The number running up to the amount a preset chose; null when the field shows the amount itself.
+  const [countingAmount, setCountingAmount] = useState<string | null>(null);
+  const counting = useRef<number | null>(null);
+  const reduceMotion = useReducedMotion();
+  const stopCounting = () => {
+    if (counting.current !== null) cancelAnimationFrame(counting.current);
+    counting.current = null;
+    setCountingAmount(null);
+  };
+  useEffect(() => () => { if (counting.current !== null) cancelAnimationFrame(counting.current); }, []);
+  const countTo = (text: string, decimals: number, from: number, other: boolean) => {
+    stopCounting();
+    const to = Number(text);
+    setMakerAmount(text, other);
+    if (reduceMotion) return;
+    const start = Date.now();
+    const tick = () => {
+      const part = Math.min(1, (Date.now() - start) / 450);
+      if (part >= 1) { stopCounting(); return; }
+      setCountingAmount((from + (to - from) * (1 - (1 - part) ** 3)).toFixed(decimals ? 2 : 0));
+      counting.current = requestAnimationFrame(tick);
+    };
+    counting.current = requestAnimationFrame(tick);
+  };
+  // The paid swap whose progress the sheet is showing.
+  const [trackedSwap, setTrackedSwap] = useState<string | null>(null);
   // The flip arrow turns half a revolution per tap.
   const flipTurns = useSharedValue(0);
   const flipIconStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${flipTurns.value * 180}deg` }] }));
@@ -189,19 +240,63 @@ export default function SwapScreen({ navigation, route }: Props) {
   const [pollingInterval, setPollingInterval] = useState<ReturnType<typeof setInterval> | null>(null);
   const [tradingPairs, setTradingPairs] = useState<SwapPair[]>([]);
   const [venueFilter, setVenueFilter] = useState<SwapVenueFilter>('all');
-  const [swapNetwork, setSwapNetwork] = useState<SwapNetworkChoice>(() => detectInitialSwapNetwork());
+  const heldBitcoin = (walletState?.btcBalance as any)?.byProtocol as Record<string, { confirmed?: number } | undefined> | undefined;
+  const [swapNetwork, showSwapNetwork] = useState<SwapNetworkChoice>(() => detectInitialSwapNetwork(heldBitcoin));
+  const networkChosen = useRef(false);
+  const setSwapNetwork = (network: SwapNetworkChoice) => { networkChosen.current = true; showSwapNetwork(network); };
+  // Set while the on-chain wallet is still connecting, as it is when the app has just opened.
+  const [startingChain, setStartingChain] = useState<SwapNetworkChoice | null>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let left = 90;
+    let stopped = false;
+    const check = async () => {
+      const starting = left > 0 ? await onchainWalletStarting() : null;
+      if (stopped) return;
+      setStartingChain(starting);
+      if (starting) { left -= 1; timer = setTimeout(check, 1000); }
+    };
+    void check();
+    return () => { stopped = true; if (timer) clearTimeout(timer); };
+  }, []);
+  // The balance and the accounts can arrive after the screen opens.
+  useEffect(() => {
+    if (!networkChosen.current && holdsOnlyTestBitcoin(heldBitcoin, startingChain)) showSwapNetwork('mutinynet');
+  }, [heldBitcoin, startingChain]);
+  // Swapping part of the USDT needs a slot for the rest: asked here, created, then the swap goes on.
+  useEffect(() => {
+    setRgbSlotApproval(({ num, size, feeSat }) => new Promise(resolve => {
+      Alert.alert(
+        'One quick step first',
+        `Your wallet sets aside ${(num * size).toLocaleString('en-US')} sats to hold the USDT you keep, plus about ${feeSat.toLocaleString('en-US')} sats in network fees. The sats set aside stay yours. Your swap starts right after.`,
+        [
+          { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Prepare and swap', onPress: () => resolve(true) },
+        ],
+        { cancelable: false },
+      );
+    }));
+    return () => setRgbSlotApproval(null);
+  }, []);
   const [showNetworkPicker, setShowNetworkPicker] = useState(false);
   const [makerCatalog, setMakerCatalog] = useState<MakerCatalog | null>(null);
   const [makerReviewOpen, setMakerReviewOpen] = useState(false);
   const [makerExecuting, setMakerExecuting] = useState(false);
   const [makerExecError, setMakerExecError] = useState<string | null>(null);
-  const [makerDone, setMakerDone] = useState<{ title: string; subtitle: string; txid?: string; invoice?: string } | null>(null);
+  // Agreed with the maker but not paid yet: a retry pays this one instead of agreeing another.
+  const [makerPrepared, setMakerPrepared] = useState<ArkadeSwapTerms | null>(null);
+  const [makerCheck, setMakerCheck] = useState<'asking' | 'refused' | null>(null);
+  const [makerCheckTry, setMakerCheckTry] = useState(0);
+  const [makerPair, setMakerPair] = useState<MakerSwapPair | null>(null);
+  const [makerDone, setMakerDone] = useState<{ title: string; subtitle: string; txid?: string; waiting?: boolean } | null>(null);
   // Lite hides the venue filter and maker configuration.
   const policy = usePolicy();
   const [swapProgress, setSwapProgress] = useState<SwapProgress>('idle');
   const [pairsLoading, setPairsLoading] = useState(true);
   // A venue whose prices failed to load, so an empty list says why.
   const [pairsFailed, setPairsFailed] = useState(false);
+  // What the on-chain wallet itself pays the network: to collect bitcoin, and to send all it has.
+  const [walletFees, setWalletFees] = useState({ claim: 0, send: 0 });
   const [makerApiUnavailable, setMakerApiUnavailable] = useState(false);
   // v1 /api/v1/market/pairs is gone on the live maker; v2 routes can still exist.
   const [makerV2Routes, setMakerV2Routes] = useState(false);
@@ -229,6 +324,26 @@ export default function SwapScreen({ navigation, route }: Props) {
   // `unconfirmed`: no final status yet, so the swap may still complete.
   const [swapFailure, setSwapFailure] = useState<(SwapFailureCopy & { unconfirmed?: boolean }) | null>(null);
 
+  const btcBalanceRef = useRef(walletState?.btcBalance);
+  btcBalanceRef.current = walletState?.btcBalance;
+  const refreshBitcoin = async (sync = false) => {
+    const walletKey = snapshotWalletKey(walletState?.activeWallet);
+    const read = async (account: 'ARKADE' | 'SPARK') => {
+      const adapter = protocolManager.getAdapterIfAvailable(account);
+      return adapter?.isConnected() ? adapter.getBtcBalance() : null;
+    };
+    const [RGB, ARKADE, SPARK] = await Promise.all([onchainBitcoin(sync), read('ARKADE').catch(() => null), read('SPARK').catch(() => null)]);
+    const known: any = btcBalanceRef.current;
+    if (!walletKey || !known) return;
+    dispatch(setBtcBalance({ walletKey, balance: { ...known, byProtocol: { ...known.byProtocol, ...(RGB && { RGB }), ...(ARKADE && { ARKADE }), ...(SPARK && { SPARK }) } } }));
+  };
+  // Back from Move funds, the balances have changed.
+  const refreshBitcoinRef = useRef(refreshBitcoin);
+  refreshBitcoinRef.current = refreshBitcoin;
+  useEffect(() => {
+    let opened = false;
+    return navigation.addListener?.('focus', () => { if (opened) void refreshBitcoinRef.current(); opened = true; });
+  }, [navigation]);
   // After any swap, refresh balances everywhere: the global asset list (so a
   // freshly bought Spark token like USDB appears in Assets/Dashboard), the local
   // picker list, and the pair list. Spark inbound token transfers can settle a
@@ -239,6 +354,7 @@ export default function SwapScreen({ navigation, route }: Props) {
     const sync = () => {
       if (walletId) dispatch(syncAssets(walletId) as any);
       loadAvailableAssets();
+      void refreshBitcoin();
     };
     const sparkAdapter: any = protocolManager.getAdapterIfAvailable('SPARK');
     Promise.resolve(sparkAdapter?.refreshBalances?.()).catch(() => {}).finally(sync);
@@ -296,6 +412,7 @@ export default function SwapScreen({ navigation, route }: Props) {
   // Load trading pairs and assets on mount and whenever the selected swap network changes
   useEffect(() => {
     loadTradingPairs(swapNetwork);
+    void refreshBitcoin(true);
     loadAvailableAssets();
 
     if (!swapState.fromAsset) dispatch(setFromAsset('BTC'));
@@ -362,13 +479,15 @@ export default function SwapScreen({ navigation, route }: Props) {
     getQuoteRef.current();
   }, [quoteNow, currentQuote, reviewQuote, swapState.isExecuting, showConfirmModal, reviewCurrent, swapState.isQuoteLoading, reviewRefreshing]);
 
-  const loadTradingPairs = async (targetNetwork: SwapNetworkChoice = swapNetwork) => {
+  const loadTradingPairs = async (targetNetwork: SwapNetworkChoice = swapNetwork, keep: typeof makerPick = null) => {
     setPairsLoading(true);
     setPairsFailed(false);
     setMakerApiUnavailable(false);
     setTradingPairs([]);
     setMakerCatalog(null);
     setMakerPick(null);
+    // An amount never moves to a swap the user did not choose.
+    if (!keep) setMakerAmount('');
     const loadingStarted = Date.now();
     let failed = false;
     let loadedCatalog: MakerCatalog | null = null;
@@ -439,7 +558,8 @@ export default function SwapScreen({ navigation, route }: Props) {
         try {
           const makerUrl = kaleidoswapMakerUrl(targetNetwork, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(targetNetwork);
           if (makerUrl) {
-            const catalog = await loadMakerCatalog(makerUrl, targetNetwork);
+            const [catalog, fees] = await Promise.all([loadMakerCatalog(makerUrl, targetNetwork), makerWalletFees(targetNetwork)]);
+            setWalletFees(fees);
             loadedCatalog = catalog;
             setMakerCatalog(catalog);
             setMakerV2Routes(catalog.routes.some(route => !!route.action));
@@ -470,8 +590,9 @@ export default function SwapScreen({ navigation, route }: Props) {
           }
         }
       } else if (loadedCatalog && !loadedCatalog.halted) {
-        const execRoutes = loadedCatalog.routes.filter(r => r.action === 'reverse-v2' || r.action === 'submarine-v2');
-        if (execRoutes.length > 0) {
+        const execRoutes = makerRoutesInApp(loadedCatalog.routes, false);
+        if (keep) setMakerPick(keep);
+        else if (execRoutes.length > 0) {
           const sources = makerRouteSources(execRoutes);
           const first = sources[0]?.key;
           if (first) {
@@ -969,8 +1090,8 @@ export default function SwapScreen({ navigation, route }: Props) {
     setPollingInterval(interval);
   };
 
-  const getAssetIcon = (ticker: string) => {
-    return <AssetIcon ticker={ticker} size={28} showBadge={false} />;
+  const getAssetIcon = (ticker: string, quote = currentQuote) => {
+    return <AssetCoin ticker={ticker} network={networkLabelFor(ticker, quote)} size={34} ring={theme.colors.background.tertiary} />;
   };
 
   // Look up an available asset by ticker (swap state stores tickers, not ids).
@@ -985,9 +1106,11 @@ export default function SwapScreen({ navigation, route }: Props) {
       Record<string, { confirmed: number; total: number }> | undefined;
     if (!byProtocol) return undefined;
     const venues = new Set(selectedPairs.map(p => p.venue ?? 'kaleidoswap'));
+    // An account on the other network has nothing to spend here.
+    const here = (account: 'SPARK' | 'RGB') => (safeReceiveChain(account) ?? swapNetwork) === swapNetwork;
     const sats = [
-      ...(venues.size === 0 || venues.has('flashnet') ? [byProtocol.SPARK?.confirmed ?? 0] : []),
-      ...(venues.size === 0 || venues.has('kaleidoswap') ? [byProtocol.RGB?.total ?? 0] : []),
+      ...((venues.size === 0 || venues.has('flashnet')) && here('SPARK') ? [byProtocol.SPARK?.confirmed ?? 0] : []),
+      ...((venues.size === 0 || venues.has('kaleidoswap')) && here('RGB') ? [byProtocol.RGB?.total ?? 0] : []),
     ];
     return satsToBtcDisplay(Math.max(0, ...sats));
   };
@@ -1085,8 +1208,8 @@ export default function SwapScreen({ navigation, route }: Props) {
   };
 
   const executableMakerRoutes = useMemo<MakerRoute[]>(
-    () => (makerCatalog?.routes ?? []).filter(r => !!r.action),
-    [makerCatalog],
+    () => (makerCatalog ? makerRoutesInApp(makerCatalog.routes, makerCatalog.halted, walletFees.claim) : []),
+    [makerCatalog, walletFees.claim],
   );
 
   const makerEnds = useMemo(
@@ -1094,11 +1217,18 @@ export default function SwapScreen({ navigation, route }: Props) {
     [executableMakerRoutes],
   );
   const pickedRoute = makerPick ? findMakerRoute(executableMakerRoutes, makerPick.from, makerPick.to) : undefined;
+  /** What the route is asked for, whichever side was typed. */
+  const makerAmount = useMemo(() => {
+    if (!makerTyped.other || !pickedRoute) return makerTyped.text;
+    const other = makerRouteSats(makerTyped.text, makerRouteOtherUnit(pickedRoute).decimals);
+    const asked = other === null ? null : makerRouteAskedFor(pickedRoute, other);
+    return asked === null ? '' : plainAmount(asked, makerRouteUnit(pickedRoute).decimals);
+  }, [makerTyped, pickedRoute]);
   // The maker's routes change with the network and the maker: drop a choice that is no longer offered.
   useEffect(() => {
     if (!makerPick) return;
     if (!makerEnds.has(makerPick.from)) { setMakerPick(null); setMakerAmount(''); }
-    else if (makerPick.to && !findMakerRoute(executableMakerRoutes, makerPick.from, makerPick.to)) setMakerPick({ from: makerPick.from });
+    else if (makerPick.to && !findMakerRoute(executableMakerRoutes, makerPick.from, makerPick.to)) { setMakerPick({ from: makerPick.from }); setMakerAmount(''); }
   }, [makerPick, makerEnds, executableMakerRoutes]);
   /** The maker source that is the asset and network the pair form currently pays with, if any. */
   const makerSourceOfPairAsset = (): string | undefined => {
@@ -1122,7 +1252,7 @@ export default function SwapScreen({ navigation, route }: Props) {
   const showNetworkChoice = swapNetwork !== 'mainnet'
     || (['SPARK', 'RGB', 'ARKADE'] as const).some(account => { const chain = safeReceiveChain(account); return !!chain && chain !== 'mainnet'; });
 
-  // Why there is nothing to swap: still loading, no swap account, or prices failed.
+  // Why there is nothing to swap, when the user can do something about it.
   const renderPairsNotice = () => {
     if (pairsLoading) {
       return <View style={styles.makerInfoRow}>
@@ -1131,29 +1261,23 @@ export default function SwapScreen({ navigation, route }: Props) {
       </View>;
     }
     if (tradingPairs.length > 0 || executableMakerRoutes.length > 0) return null;
-    const noAccount = !rgbConnected && !sparkConnected;
-    const altNetwork: SwapNetworkChoice = swapNetwork === 'mainnet' ? 'mutinynet' : 'mainnet';
-    // The other network is an answer only for a wallet that has test accounts.
-    const offerAltNetwork = showNetworkChoice && !noAccount;
-    const message = noAccount
-      ? (makerSwapsOn ? 'Swaps need Spark or your RGB Lightning node. Connect one to see prices.' : 'Swaps need a Spark account. Turn it on in Settings to see prices.')
-      : pairsFailed ? 'Swap prices could not be loaded.'
-      : swapNetwork === 'mainnet'
-        ? `No swaps are available right now.${offerAltNetwork ? ' You can try again or switch to Mutinynet.' : ''}`
-        : 'No Mutinynet swaps are available right now.';
+    const onPhone = makerSwapsOn && (hasOnchainWallet('mainnet') || hasOnchainWallet('mutinynet'));
+    const connecting = makerSwapsOn && !rgbConnected && !sparkConnected && !onPhone && !!startingChain;
+    const noAccount = !rgbConnected && !sparkConnected && !onPhone && !connecting;
+    if (!connecting && !noAccount && !pairsFailed) return null;
+    const message = connecting ? 'Connecting your wallet…' : noAccount
+      ? (makerSwapsOn ? 'Swaps need Spark or RGB on this phone. Turn one on in Settings to see prices.' : 'Swaps need a Spark account. Turn it on in Settings to see prices.')
+      : 'Swap prices could not be loaded.';
     return <View style={styles.pairsNotice}>
       <Ionicons name={noAccount ? 'link-outline' : 'cloud-offline-outline'} size={18} color={theme.colors.text.secondary} />
       <Text style={styles.pairsNoticeText}>{message}</Text>
-      {offerAltNetwork && <TouchableOpacity accessibilityRole="button" hitSlop={8} onPress={() => setSwapNetwork(altNetwork)}>
-        <Text style={styles.pairsNoticeAction}>
-          {altNetwork === 'mutinynet' ? 'Mutinynet' : 'Mainnet'}
-        </Text>
-      </TouchableOpacity>}
       <TouchableOpacity accessibilityRole="button" hitSlop={8} onPress={() => (noAccount ? navigation.navigate('Settings') : void loadTradingPairs(swapNetwork))}>
         <Text style={styles.pairsNoticeAction}>{noAccount ? 'Settings' : 'Try again'}</Text>
       </TouchableOpacity>
     </View>;
   };
+
+  const swapsUnavailable = !pairsLoading && !pairsFailed && !tradingPairs.length && !executableMakerRoutes.length;
 
   const liquidityShortfall = currentQuote ? quoteChannelShortfall(currentQuote, liquidity, quoteLegLabel) : null;
   const quoteProtocol = currentQuote?.venue === 'flashnet' ? 'SPARK' : 'RGB_LN';
@@ -1355,7 +1479,7 @@ export default function SwapScreen({ navigation, route }: Props) {
 
       {/* Main Action Button */}
       <Button
-        title={awaitingQuote ? 'Comparing quotes…' : (hasLiveQuote ? 'Review swap' : Number(swapState.fromAmount) > 0 ? 'Refresh quotes' : 'Enter amount')}
+        title={swapsUnavailable ? 'Swaps unavailable' : awaitingQuote ? 'Comparing quotes…' : (hasLiveQuote ? 'Review swap' : Number(swapState.fromAmount) > 0 ? 'Refresh quotes' : 'Enter amount')}
         onPress={() => {
           if (!currentQuote || quoteHasExpired(currentQuote.expiry_timestamp)) { void getQuote(); return; }
           if (liquidityShortfall) return;
@@ -1363,7 +1487,7 @@ export default function SwapScreen({ navigation, route }: Props) {
           setPreviousReviewQuote(null);
           setShowConfirmModal(true);
         }}
-        disabled={awaitingQuote || (hasLiveQuote && !!liquidityShortfall) || !Number.isFinite(Number(swapState.fromAmount)) || Number(swapState.fromAmount) <= 0}
+        disabled={swapsUnavailable || awaitingQuote || (hasLiveQuote && !!liquidityShortfall) || !Number.isFinite(Number(swapState.fromAmount)) || Number(swapState.fromAmount) <= 0}
         loading={awaitingQuote}
         variant="primary"
         fullWidth
@@ -1375,53 +1499,120 @@ export default function SwapScreen({ navigation, route }: Props) {
     );
   };
 
-  // A maker route in the same two cards. The amount typed is the Lightning side (what a swap
-  // into Lightning delivers, what a swap out of Lightning costs); the other card is an estimate.
+  /** What this wallet holds at one end of a maker route on this network, in the smallest unit; undefined when it can't say. */
+  const heldAt = (end: { ticker: string; network: string }): number | undefined => {
+    if (end.ticker !== 'BTC') return end.network === 'RGB' && hasOnchainWallet(swapNetwork) ? tokens.find(t => t.asset_id === preinstalledRgbUsdtContract(swapNetwork))?.balance ?? 0 : undefined;
+    const byProtocol = (walletState?.btcBalance as any)?.byProtocol as Record<string, { confirmed?: number } | undefined> | undefined;
+    if (end.network === 'Arkade') return safeReceiveChain('ARKADE') === swapNetwork ? byProtocol?.ARKADE?.confirmed : undefined;
+    // On-chain bitcoin is the RGB wallet's on this phone; Lightning is the paired node's.
+    if (end.network === 'On-chain') return hasOnchainWallet(swapNetwork) ? byProtocol?.RGB?.confirmed : undefined;
+    return rgbAccountIsOnDevice() || safeReceiveChain('RGB') !== swapNetwork ? undefined : byProtocol?.RGB?.confirmed;
+  };
+
+  /** About how long a route takes to deliver, in minutes. */
+  const makerRouteMinutes = (route: MakerRoute): number => makerMinutes(isArkadePair(route) ? 2 : 3, swapNetwork);
+  // Test bitcoin has no price.
+  const costText = (sats: number) => `${sats.toLocaleString('en-US')} sats${swapNetwork === 'mainnet' && usdRate ? ` (${formatUsd(sats / 1e8 * usdRate)})` : ''}`;
+  const quoteRow = (label: string, value: string, strong = true) => (
+    <View style={styles.makerQuoteRow}>
+      <Text style={styles.makerQuoteLabel}>{label}</Text>
+      <Text style={[styles.makerQuoteValue, !strong && { fontWeight: '400' }]}>{value}</Text>
+    </View>
+  );
+
+  const heldText = (end: { ticker: string }, held: number) => formatSwapAmount(end.ticker === 'USDT' ? 'USDT-RGB' : 'BTC', held);
+
+  // A maker route in the same two cards. The amount typed is what an on-chain swap pays, or the
+  // Lightning side (what a swap into Lightning delivers, one out of it costs); the other card is an estimate.
   const renderMakerRouteForm = () => {
     const route = pickedRoute;
     const asked = route ? makerRouteAmount(route) : null;
-    const sats = makerRouteSats(makerAmount);
+    const { unit, decimals } = route ? makerRouteUnit(route) : { unit: 'sats', decimals: 0 };
+    const sats = makerRouteSats(makerAmount, decimals);
     const inRange = !!asked && sats !== null && sats >= asked.min && sats <= asked.max;
     const other = route && sats !== null ? makerRouteOtherSide(route, sats) : null;
     const back = route ? findMakerRoute(executableMakerRoutes, route.to, route.from) : undefined;
+    const connecting = !!route && startingChain === swapNetwork && !hasOnchainWallet(swapNetwork);
+    const blocked = route && !connecting ? makerRouteBlocked(route, swapNetwork) : null;
+    const held = route ? heldAt(makerRouteEnd(route, 'from')) : undefined;
+    const paying = asked?.side === 'from' ? sats : other?.amount ?? null;
+    const from = route ? makerRouteEnd(route, 'from') : undefined;
+    // Sending all the bitcoin still has to leave the network's fee for it.
+    const sendFee = from?.ticker === 'BTC' && from.network === 'On-chain' ? walletFees.send : 0;
+    const spendable = held === undefined ? undefined : Math.max(0, held - sendFee);
+    const short = spendable !== undefined && inRange && paying !== null && paying > spendable;
+    // The limits of what is paid, whichever side the route is asked for.
+    const paid = (n: number) => (!route || asked?.side === 'from' ? n : makerRouteOtherSide(route, n).amount);
+    const payLimits = asked ? { min: paid(asked.min), max: paid(asked.max) } : { min: 0, max: 0 };
+    const most = spendable !== undefined ? Math.min(spendable, payLimits.max) : 0;
+    // The paid amount as typed: the route's own can come to a sat less.
+    const payTyped = route && makerTyped.other === (asked?.side === 'to') ? makerRouteSats(makerTyped.text, makerTyped.other ? makerRouteOtherUnit(route).decimals : decimals) : paying;
+    const typedMost = most > 0 && payTyped === most;
+    const cost = route && sats !== null && inRange ? makerCostSat(route, sats) : null;
+    const wait = route ? makerRouteMinutes(route) : null;
+    const amountText = (n: number) => `${(n / 10 ** decimals).toLocaleString('en-US', { maximumFractionDigits: decimals ? 2 : 0 })} ${unit}`;
+    // A limit in the amount that was typed.
+    const limitText = (n: number) => {
+      if (!route || !makerTyped.other) return amountText(n);
+      const { amount, unit: otherUnit, decimals: places } = makerRouteOtherSide(route, n);
+      return `${amount.toLocaleString('en-US', { maximumFractionDigits: places })} ${otherUnit}`;
+    };
     const card = (side: 'from' | 'to') => {
-      const typed = (asked?.side ?? 'from') === side;
+      const isAsked = (asked?.side ?? 'from') === side;
+      const typed = isAsked !== makerTyped.other;
+      const { unit: sideUnit, decimals: sideDecimals } = route && !isAsked ? makerRouteOtherUnit(route) : { unit, decimals };
+      const estimate = isAsked ? sats !== null ? (sats / 10 ** decimals).toLocaleString('en-US', { maximumFractionDigits: decimals ? 2 : 0, useGrouping: false }) : ''
+        : other ? other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals, useGrouping: false }) : '';
       return (
         <View style={styles.swapInputContainer}>
-          <View style={styles.swapInputHeader}><Text style={styles.swapLabel}>{side === 'from' ? 'You pay' : 'You receive'}</Text></View>
-          <View style={styles.swapInputRow}>
-            {typed ? (
-              <TextInput
-                value={makerAmount}
-                onChangeText={text => { if (/^\d*$/.test(text)) setMakerAmount(text); }}
-                placeholder="0"
-                placeholderTextColor={theme.colors.text.tertiary}
-                keyboardType="number-pad"
-                accessibilityLabel={side === 'from' ? 'Amount to pay in sats' : 'Amount to receive in sats'}
-                style={styles.amountInput}
-              />
-            ) : (
-              <View>
-                <Text style={[styles.amountText, !other && styles.amountTextPlaceholder]}>
-                  {other ? `≈ ${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })}` : '—'}
-                  {!!other && <Text style={styles.amountUnit}> {other.unit}</Text>}
-                </Text>
+          <View style={styles.swapInputHeader}>
+            <Text style={styles.swapLabel}>{side === 'from' ? 'You pay' : other && !typed ? 'You receive about' : 'You receive'}{sideUnit === 'sats' ? ', in sats' : ''}</Text>
+            {side === 'from' && most > 0 && most >= payLimits.min && (
+              <View style={styles.presetRow}>
+                {([['25%', 0.25], ['50%', 0.5], ['MAX', 1]] as const).map(([label, part]) => {
+                  const amount = part === 1 ? most : Math.floor(most * part);
+                  const on = payTyped === amount;
+                  return (
+                    <PressableScale key={label} scaleTo={0.92} hitSlop={8} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Set swap amount to ${label}`}
+                      style={[styles.presetPill, on && { backgroundColor: theme.colors.primary[500], borderColor: theme.colors.primary[500] }]}
+                      onPress={() => { feedback.select?.(); countTo(plainAmount(amount, sideDecimals), sideDecimals, (paying ?? 0) / 10 ** sideDecimals, !isAsked); }}>
+                      <Text style={[styles.presetPillText, on && { color: theme.colors.text.inverse }]}>{label}</Text>
+                    </PressableScale>
+                  );
+                })}
               </View>
             )}
+          </View>
+          <View style={styles.swapInputRow}>
+            <View style={styles.amountField}>
+              {!typed && !!estimate && <Text style={styles.amountUnit}>≈</Text>}
+              <TextInput
+                value={typed ? (side === 'from' ? countingAmount : null) ?? makerTyped.text : estimate}
+                onChangeText={text => {
+                  stopCounting();
+                  const next = sideDecimals ? text.replace(',', '.') : text;
+                  if ((sideDecimals ? /^\d*\.?\d{0,6}$/ : /^\d*$/).test(next)) setMakerAmount(next, !isAsked);
+                }}
+                editable={!!route || side === 'from'}
+                placeholder="0"
+                placeholderTextColor={theme.colors.text.tertiary}
+                keyboardType={sideDecimals ? 'decimal-pad' : 'number-pad'}
+                accessibilityLabel={`Amount to ${side === 'from' ? 'pay' : 'receive'} in ${sideUnit}`}
+                style={[styles.amountInput, { minWidth: 0 }]}
+              />
+            </View>
             {renderTokenButton(side)}
           </View>
-          {!!route && typed && <Text style={styles.balanceFooter}>{makerRouteRange(route)}</Text>}
+          {side === 'from' && held !== undefined && (
+            <Text style={[styles.balanceFooter, short && { color: theme.colors.warning[500] }]}>
+              {short ? `You have ${heldText(from!, held)}. This swap needs about ${heldText(from!, paying! + sendFee)}${sendFee ? ' with network fees' : ''}.`
+                : typedMost && sendFee > 0 && most === spendable ? `${sendFee.toLocaleString('en-US')} of your ${held.toLocaleString('en-US')} sats stay aside for network fees`
+                : `Available ${heldText(from!, held)}`}
+            </Text>
+          )}
         </View>
       );
     };
-    // Fees and the estimate live in their own section, apart from the two amounts.
-    const makerFeeSats = route && sats !== null ? Math.round(sats * route.feePercent / 100) : null;
-    const quoteRow = (label: string, value: string, strong = false) => (
-      <View style={styles.makerQuoteRow}>
-        <Text style={styles.makerQuoteLabel}>{label}</Text>
-        <Text style={[styles.makerQuoteValue, strong && styles.makerQuoteValueStrong]}>{value}</Text>
-      </View>
-    );
     return (
       <>
         {card('from')}
@@ -1430,60 +1621,51 @@ export default function SwapScreen({ navigation, route }: Props) {
             style={[styles.swapArrowButton, !back && { opacity: 0.4 }]}
             scaleTo={0.9}
             disabled={!back}
-            onPress={() => { if (!back) return; feedback.tap(); setMakerPick({ from: back.from, to: back.to }); }}
+            onPress={() => { if (!back) return; feedback.tap(); stopCounting(); flipTurns.value = withSpring(flipTurns.value + 1, motion.springSnappy); setMakerPick({ from: back.from, to: back.to }); setMakerAmount(''); }}
             accessibilityRole="button"
             accessibilityState={{ disabled: !back }}
             accessibilityLabel={back ? 'Flip swap direction' : 'This swap has no reverse direction'}
           >
-            <Ionicons name="swap-vertical" size={22} color={theme.colors.primary[500]} />
+            <Animated.View style={flipIconStyle}><Ionicons name="swap-vertical" size={22} color={theme.colors.primary[500]} /></Animated.View>
           </PressableScale>
         </View>
         {card('to')}
 
-        {!!route && (
-          <View style={styles.makerQuote} accessibilityLabel="Fees and estimate">
-            <Text style={styles.makerQuoteTitle}>Fees and estimate</Text>
-            {quoteRow('Provider', 'KaleidoSwap')}
-            {quoteRow('Swap fee', makerFeeSats !== null ? `${route.feePercent}% · ${makerFeeSats.toLocaleString('en-US')} sats` : `${route.feePercent}%`)}
-            {route.minerFee > 0 && quoteRow('Network fee', `${route.minerFee.toLocaleString('en-US')} sats`)}
-            {!!other && quoteRow(
-              asked?.side === 'to' ? 'You pay about' : 'You receive about',
-              `${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })} ${other.unit}`,
-              true,
-            )}
-            <Text style={styles.makerQuoteNote}>The final amounts are confirmed before you pay.</Text>
-          </View>
+        {cost && !short ? (
+          <Animated.View entering={FadeInDown.springify().damping(motion.spring.damping)} style={styles.makerQuote}>
+            {quoteRow('Total cost', costText(cost.swap + cost.network + sendFee))}
+            {!!wait && quoteRow('Arrives in', `about ${wait} min`)}
+          </Animated.View>
+        ) : !!asked && sats === null && !blocked && (
+          <Text style={styles.makerRange}>
+            {spendable !== undefined && most < payLimits.min
+              ? `You need at least ${heldText(from!, payLimits.min + sendFee)} for this swap`
+              : `You can pay from ${heldText(from!, payLimits.min)} to ${heldText(from!, most || payLimits.max)}`}
+          </Text>
         )}
-
-        {!!asked && sats !== null && !inRange && (
-          <Callout
-            tone="warning"
-            message={sats < asked.min
-              ? `The smallest amount for this swap is ${asked.min.toLocaleString('en-US')} sats.`
-              : `The largest amount for this swap is ${asked.max.toLocaleString('en-US')} sats.`}
-            style={{ marginTop: theme.spacing[3] }}
-          />
-        )}
+        {!!blocked && <Callout tone="info" message={blocked} style={{ marginTop: theme.spacing[3] }} />}
 
         <Button
-          title={!makerPick?.to ? 'Choose what you receive' : sats === null ? 'Enter amount' : 'Review swap'}
+          title={connecting ? 'Connecting your wallet…' : blocked ? 'Open Settings' : !makerPick?.to ? 'Choose what you receive' : sats === null ? 'Enter amount'
+            : sats < asked!.min ? `The smallest swap is ${limitText(asked!.min)}` : sats > asked!.max ? `The largest swap is ${limitText(asked!.max)}`
+            : short ? `Not enough ${from!.ticker === 'BTC' ? 'bitcoin' : from!.ticker}` : 'Review swap'}
           onPress={() => {
-            if (!route || sats === null || !inRange) return;
-            if (route.action === 'send-arkade') {
-              const url = makerCatalog?.url ?? kaleidoswapMakerUrl(swapNetwork, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(swapNetwork);
-              navigation.navigate('Send', { makerNetwork: swapNetwork, makerUrl: url ?? undefined });
-              return;
-            }
+            if (blocked) { navigation.navigate('Settings'); return; }
+            if (!route || sats === null || !inRange || short) return;
             setMakerExecError(null);
             setMakerDone(null);
+            setMakerPrepared(null);
+            setMakerPair(null);
+            Keyboard.dismiss();
             setMakerReviewOpen(true);
           }}
-          disabled={!inRange}
+          disabled={connecting || (!blocked && (!inRange || short))}
           variant="primary"
           fullWidth
           style={styles.getQuoteButton}
           size="lg"
         />
+
       </>
     );
   };
@@ -1508,16 +1690,13 @@ export default function SwapScreen({ navigation, route }: Props) {
         accessibilityLabel={ticker ? `${side === 'from' ? 'Paying with' : 'Receiving'} ${ticker}. Change asset` : `Choose the asset you ${side === 'from' ? 'pay with' : 'receive'}`}
       >
         {ticker ? (
-          <>
-            {getAssetIcon(ticker)}
+          <Animated.View key={`${ticker}:${network}`} entering={FadeIn} style={styles.assetSelectorTokenBody}>
+            <AssetCoin ticker={ticker} network={network} size={34} ring={theme.colors.background.tertiary} />
             <View>
               <Text style={styles.assetSelectorTokenText}>{ticker}</Text>
-              <View style={styles.assetSelectorTokenNetworkRow}>
-                {networkIconForLabel(network) && <NetworkIcon network={networkIconForLabel(network)!} size={10} />}
-                <Text style={styles.assetSelectorTokenNetwork}>{network}</Text>
-              </View>
+              <Text style={styles.assetSelectorTokenNetwork}>{network}</Text>
             </View>
-          </>
+          </Animated.View>
         ) : pairsLoading && tradingPairs.length === 0 && !executableMakerRoutes.length ? (
           <ActivityIndicator size="small" color={theme.colors.text.inverse} accessibilityLabel="Loading assets" />
         ) : (
@@ -1539,15 +1718,6 @@ export default function SwapScreen({ navigation, route }: Props) {
     // With a maker route chosen, what you receive is one of that source's destinations.
     const pickerAssets = side === 'to' && makerPick ? [] : tickers.map(t => assetByTicker(t)).filter((a): a is Asset => !!a);
     const other = side === 'from' ? swapState.toAsset : swapState.fromAsset;
-    const byProtocol = (walletState?.btcBalance as any)?.byProtocol as Record<string, { confirmed?: number } | undefined> | undefined;
-    const heldAt = (end: { ticker: string; network: string }): number | undefined => {
-      if (end.ticker !== 'BTC') return assetByTicker(end.ticker)?.balance;
-      if (end.network === 'Arkade') return byProtocol?.ARKADE?.confirmed;
-      // On-chain bitcoin is the RGB wallet's on this phone; Lightning is the paired node's.
-      const onDevice = typeof rgbAccountIsOnDevice === 'function' && rgbAccountIsOnDevice();
-      if (end.network === 'On-chain') return onDevice ? byProtocol?.RGB?.confirmed : undefined;
-      return onDevice ? undefined : byProtocol?.RGB?.confirmed;
-    };
     // The maker's destinations for what is being paid: the chosen route's source, or the pair asset when it is one.
     const makerFromKey = makerPick?.from ?? makerSourceOfPairAsset();
     const makerAssets = !makerSwapsOn || venueFilter === 'flashnet' ? []
@@ -1556,46 +1726,49 @@ export default function SwapScreen({ navigation, route }: Props) {
           const held = heldAt(end);
           return {
             asset_id: `maker:${end.key}`, ticker: end.ticker, name: end.name, network: end.network, precision: 0, balance: held ?? 0,
-            balanceLabel: held === undefined ? (end.network === 'Lightning' ? 'Any Lightning wallet' : '')
-              : `${formatDisplayAmount(held, end.ticker)} ${unitLabelFor(end.ticker)}`,
+            balanceLabel: held === undefined ? ''
+              : heldText(end, held),
           };
         })
         : makerFromKey
           ? makerRouteTargets(executableMakerRoutes, makerFromKey).map(end => {
-            const route = findMakerRoute(executableMakerRoutes, makerFromKey, end.key)!;
+            const held = heldAt(end);
             return {
-              asset_id: `maker:${end.key}`, ticker: end.ticker, name: makerRouteRange(route), network: end.network, precision: 0,
-              balanceLabel: '',
+              asset_id: `maker:${end.key}`, ticker: end.ticker, name: end.name, network: end.network, precision: 0,
+              balanceLabel: held === undefined ? '' : heldText(end, held),
             };
           })
           : [];
-    const makerFrom = makerPick ? makerEnds.get(makerPick.from) : undefined;
-
     return (
-      <AssetSelector
+      <SwapAssetSheet
         visible={!!side}
         onClose={() => setShowAssetPicker(null)}
-        title={side === 'to' ? 'You receive' : 'You pay'}
-        subtitle={side === 'to' && makerFrom ? `What you can get for ${makerFrom.name} · ${makerFrom.network}`
-          : side === 'to' && swapState.fromAsset ? `Assets you can get for ${swapState.fromAsset}` : 'Assets with a market right now'}
-        quickPicks={makerAssets.length ? [] : ['BTC', 'USDT']}
-        selectedAssetId={makerPick
+        title={side === 'to' ? 'What do you want?' : 'What do you pay with?'}
+        onMoveFunds={() => { setShowAssetPicker(null); navigation.navigate('MoveFunds'); }}
+        selectedId={makerPick
           ? `maker:${side === 'from' ? makerPick.from : makerPick.to}`
           : pickerAssets.find(a => a.ticker === (side === 'from' ? swapState.fromAsset : swapState.toAsset))?.asset_id}
-        assets={[...pickerAssets.map(asset => ({
-          asset_id: asset.asset_id,
-          ticker: asset.ticker,
-          name: asset.ticker === other ? `Selected as ${side === 'from' ? 'what you receive' : 'what you pay'} · tap to flip` : asset.name,
-          icon: asset.icon,
-          precision: asset.precision,
-          balance: asset.balance,
-          network: networkLabelFor(asset.ticker),
-          balanceLabel: `${formatDisplayAmount(asset.balance, asset.ticker)} ${unitLabelFor(asset.ticker)}`,
-        })), ...makerAssets]}
-        onSelect={asset => {
-          if (asset.asset_id.startsWith('maker:')) {
-            const key = asset.asset_id.slice('maker:'.length);
-            if (side === 'to') { if (makerFromKey) setMakerPick({ from: makerFromKey, to: key }); return; }
+        options={[...pickerAssets.map(asset => ({
+          id: asset.asset_id, ticker: asset.ticker, name: asset.name, network: networkLabelFor(asset.ticker),
+          balance: `${formatDisplayAmount(asset.balance, asset.ticker)} ${unitLabelFor(asset.ticker)}`,
+        })), ...makerAssets.map(end => ({ id: end.asset_id, ticker: end.ticker, name: end.name, network: end.network, balance: end.balanceLabel }))]}
+        onSelect={id => {
+          feedback.select?.();
+          setShowAssetPicker(null);
+          stopCounting();
+          if (id.startsWith('maker:')) {
+            const key = id.slice('maker:'.length);
+            if (side === 'to') {
+              if (!makerFromKey) return;
+              // What is paid stays; what was to be received is another asset now.
+              const next = findMakerRoute(executableMakerRoutes, makerFromKey, key);
+              const askedSide = pickedRoute && makerRouteAmount(pickedRoute).side;
+              const paidTyped = !askedSide || (askedSide === 'from') !== makerTyped.other;
+              if (next && paidTyped) setMakerAmount(makerTyped.text, makerRouteAmount(next).side !== 'from');
+              else if (key !== makerPick?.to) setMakerAmount('');
+              setMakerPick({ from: makerFromKey, to: key });
+              return;
+            }
             // A source with one destination needs no second choice.
             const targets = makerRouteTargets(executableMakerRoutes, key);
             const keep = makerPick?.to && targets.some(t => t.key === makerPick.to) ? makerPick.to : undefined;
@@ -1606,6 +1779,8 @@ export default function SwapScreen({ navigation, route }: Props) {
           setMakerPick(null);
           // Swap state identifies assets by TICKER (matches findPair / the quote logic).
           // Picking the other side's asset flips the pair instead of making it X → X.
+          const asset = pickerAssets.find(a => a.asset_id === id);
+          if (!asset) return;
           if (asset.ticker === other) dispatch(swapAssets());
           else if (side === 'from') dispatch(setFromAsset(asset.ticker));
           else dispatch(setToAsset(asset.ticker));
@@ -1665,6 +1840,45 @@ export default function SwapScreen({ navigation, route }: Props) {
     dispatch(resetSwap());
   };
 
+  const makerUrlNow = () => makerCatalog?.url ?? kaleidoswapMakerUrl(swapNetwork, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(swapNetwork);
+
+  // A swap with Arkade is agreed when its review opens: only the providers know if they will pay each
+  // other, and the user has to know before confirming. Nothing is paid.
+  const checkedRoute = makerReviewOpen && isArkadePair(pickedRoute) ? pickedRoute : null;
+  const checkedSats = checkedRoute ? makerRouteSats(makerAmount, makerRouteUnit(checkedRoute).decimals) : null;
+  useEffect(() => {
+    setMakerCheck(null);
+    const makerUrl = makerUrlNow();
+    if (!checkedRoute || !checkedSats || !makerUrl) return;
+    let closed = false;
+    setMakerCheck('asking');
+    setMakerPrepared(null);
+    setMakerExecError(null);
+    prepareArkadeSwap({ route: checkedRoute, amount: checkedSats, network: swapNetwork, makerUrl }).then(
+      terms => { if (!closed) { setMakerPrepared(terms); setMakerCheck(null); } },
+      error => { if (!closed) { setMakerExecError(error instanceof Error ? error.message : 'This swap is not available right now.'); setMakerCheck('refused'); } },
+    );
+    return () => { closed = true; };
+    // A price refresh behind the open review must not agree a second swap.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkedRoute?.id, checkedSats, swapNetwork, makerCheckTry]);
+
+  const makerSwaps = useMakerSwaps(swapNetwork, makerSwapsOn, () => refreshAfterSwap());
+
+  const tracked = makerSwaps.swaps.find(swap => swap.id === trackedSwap);
+  const closeMakerSheet = () => {
+    if (makerExecuting) return;
+    setMakerReviewOpen(false);
+    setTrackedSwap(null);
+    setMakerExecError(null);
+    setMakerPrepared(null);
+    setMakerPair(null);
+    if (makerDone) {
+      setMakerDone(null);
+      setMakerAmount('');
+    }
+  };
+
   // Leave the failure view; the amount and pair stay for another go.
   const closeFailure = () => {
     setSwapFailure(null);
@@ -1722,22 +1936,17 @@ export default function SwapScreen({ navigation, route }: Props) {
 
     // Success screen — shown for both venues once a swap settles.
     if (swapSuccess) {
+      const network = (ticker: string) => (swapSuccess.venue === 'flashnet' ? 'Spark' : isBtcTicker(ticker) ? 'Lightning' : 'RGB Lightning');
+      const paid: SwapSide = { ticker: swapSuccess.fromTicker, network: network(swapSuccess.fromTicker), text: quoteLegLabel(swapSuccess.fromAmount, swapSuccess.fromTicker) };
+      const received: SwapSide = {
+        ticker: swapSuccess.toTicker, network: network(swapSuccess.toTicker),
+        text: `${swapSuccess.toEstimated ? '≈ ' : ''}${swapSuccess.toLabel ?? quoteLegLabel(swapSuccess.toAmount, swapSuccess.toTicker)}`,
+      };
       return (
         <View>
-          <View style={{ alignItems: 'center', paddingVertical: theme.spacing[2] }}>
-            <FlowVisual
-              kind="swap"
-              state="done"
-              size={120}
-              fromNetwork={isBtcTicker(swapSuccess.fromTicker) ? 'btc' : swapSuccess.venue === 'flashnet' ? 'spark' : 'rgb'}
-              toNetwork={isBtcTicker(swapSuccess.toTicker) ? 'btc' : swapSuccess.venue === 'flashnet' ? 'spark' : 'rgb'}
-            />
-            <Text style={styles.confirmTitle}>Swap complete</Text>
-            <Text style={{ color: theme.colors.text.secondary, marginTop: theme.spacing[1.5], textAlign: 'center' }}>
-              {formatDisplayAmount(swapSuccess.fromAmount, swapSuccess.fromTicker)} {unitLabelFor(swapSuccess.fromTicker)}
-              {'  →  '}
-              {swapSuccess.toEstimated ? '≈ ' : ''}{swapSuccess.toLabel ?? quoteLegLabel(swapSuccess.toAmount, swapSuccess.toTicker)}
-            </Text>
+          <View style={{ gap: theme.spacing[2] }}>
+            <SwapCompleted pay={paid} receive={received} />
+            <SwapSides pay={paid} receive={received} done />
             {!!swapSuccess.txid && (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2], marginTop: theme.spacing[2] }}>
                 <Text selectable style={{ color: theme.colors.text.tertiary, fontSize: theme.typography.fontSize.xs, fontFamily: 'monospace' }}>
@@ -1779,7 +1988,7 @@ export default function SwapScreen({ navigation, route }: Props) {
         {/* What leaves and what arrives, the two numbers that matter, at the top. */}
         <View style={styles.reviewHero}>
           <View style={styles.reviewLeg}>
-            {getAssetIcon(fromTicker)}
+            {getAssetIcon(fromTicker, reviewQuote)}
             <View style={{ flex: 1 }}>
               <Text style={styles.reviewLegLabel}>You pay</Text>
               <AmountText style={styles.reviewLegAmount}>{formatDisplayAmount(reviewQuote.from_amount, fromTicker)} {unitLabelFor(fromTicker)}</AmountText>
@@ -1788,7 +1997,7 @@ export default function SwapScreen({ navigation, route }: Props) {
           </View>
           <View style={styles.reviewArrow}><Ionicons name="arrow-down" size={16} color={theme.colors.text.secondary} /></View>
           <View style={styles.reviewLeg}>
-            {getAssetIcon(toTicker)}
+            {getAssetIcon(toTicker, reviewQuote)}
             <View style={{ flex: 1 }}>
               <Text style={styles.reviewLegLabel}>You receive</Text>
               <AmountText style={[styles.reviewLegAmount, { color: theme.colors.primary[500] }]}>{formatDisplayAmount(reviewQuote.to_amount, toTicker)} {unitLabelFor(toTicker)}</AmountText>
@@ -1922,6 +2131,7 @@ export default function SwapScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        refreshControl={<RefreshControl refreshing={false} tintColor={theme.colors.primary[500]} onRefresh={() => { void loadTradingPairs(swapNetwork, makerPick); void refreshBitcoin(true); }} />}
       >
         {swapState.error && (
           <Card style={styles.errorCard}>
@@ -1936,41 +2146,46 @@ export default function SwapScreen({ navigation, route }: Props) {
         )}
 
         {renderSwapInterface()}
+        <MakerSwapList swaps={makerSwaps.swaps} onOpen={id => { feedback.tap(); setTrackedSwap(id); }} />
       </ScrollView>
 
       {renderAssetPicker()}
       {renderConfirmModal()}
       <Sheet
-        visible={makerReviewOpen && !!pickedRoute}
-        title={makerDone ? undefined : makerExecuting ? 'Swapping…' : 'Review swap'}
-        onClose={() => {
-          if (makerExecuting) return;
-          setMakerReviewOpen(false);
-          setMakerExecError(null);
-          if (makerDone) {
-            setMakerDone(null);
-            setMakerAmount('');
-          }
-        }}
+        visible={!!tracked || (makerReviewOpen && !!pickedRoute)}
+        title={tracked ? 'Your swap' : makerDone ? undefined : makerExecuting ? 'Starting your swap…' : 'Review swap'}
+        onClose={closeMakerSheet}
       >
-        {pickedRoute && (() => {
-          const sats = makerRouteSats(makerAmount);
+        {tracked ? <SwapStatus swap={tracked} onDone={closeMakerSheet} onLeave={() => { closeMakerSheet(); navigation.goBack(); }} /> : pickedRoute && (() => {
+          const { unit, decimals } = makerRouteUnit(pickedRoute);
+          const sats = makerRouteSats(makerAmount, decimals);
+          const arkade = isArkadePair(pickedRoute);
           const other = sats !== null ? makerRouteOtherSide(pickedRoute, sats) : null;
-          const asked = makerRouteAmount(pickedRoute);
-          const feeSats = sats !== null ? Math.round((sats * pickedRoute.feePercent) / 100) : 0;
-          const payText = asked.side === 'from'
-            ? `${(sats ?? 0).toLocaleString('en-US')} sats`
-            : other ? `≈ ${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })} ${other.unit}` : '—';
-          const receiveText = asked.side === 'to'
-            ? `${(sats ?? 0).toLocaleString('en-US')} sats`
-            : other ? `≈ ${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })} ${other.unit}` : '—';
+          const typedText = `${((sats ?? 0) / 10 ** decimals).toLocaleString('en-US', { maximumFractionDigits: decimals })} ${unit}`;
+          const otherText = other ? `≈ ${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })} ${other.unit}` : '—';
+          const payEnd = makerRouteEnd(pickedRoute, 'from');
+          const receiveEnd = makerRouteEnd(pickedRoute, 'to');
+          const agreed = makerPair ? { pays: makerPair.into.amount, receives: swapReceives(makerPair.out) } : makerPrepared;
+          const payText = agreed ? heldText(payEnd, agreed.pays) : typedText;
+          const receiveText = agreed ? heldText(receiveEnd, agreed.receives) : otherText;
+          const cost = makerCostSat(pickedRoute, sats ?? 0);
+          const legs = pickedRoute.legs!;
+          const arkadeLeg = arkade ? payEnd.network === 'Arkade' ? legs.into : legs.out : null;
+          const swapFee = arkadeLeg ? pickedRoute.feePercent - arkadeLeg.feePercent : pickedRoute.feePercent;
+          const partOf = (percent: number) => (pickedRoute.feePercent ? Math.round(cost.swap * percent / pickedRoute.feePercent) : 0);
+          const sendFee = payEnd.ticker === 'BTC' && payEnd.network === 'On-chain' ? walletFees.send : 0;
+          const networkFees = cost.network + sendFee;
+          const paySats = payEnd.ticker === 'BTC' ? agreed?.pays ?? sats : null;
+          const costSat = cost.swap + networkFees;
+          const wait = makerRouteMinutes(pickedRoute);
+          const worse = !!sats && (makerPair ? makerPairNeedsReview(makerPair, pickedRoute, sats) : !!makerPrepared && isArkadePair(pickedRoute) && arkadeSwapNeedsReview(makerPrepared, pickedRoute, sats));
 
           if (makerDone) {
             return (
               <View style={{ gap: theme.spacing[3] }}>
                 <View style={{ alignItems: 'center', gap: theme.spacing[2], paddingVertical: theme.spacing[2] }}>
-                  <View style={[styles.progressDot, styles.successDot, styles.progressDotDone]}>
-                    <Ionicons name="checkmark" size={30} color={theme.colors.text.inverse} />
+                  <View style={[styles.progressDot, makerDone.waiting ? { backgroundColor: theme.colors.warning[500] } : styles.successDot, styles.progressDotDone]}>
+                    <Ionicons name={makerDone.waiting ? 'time-outline' : 'checkmark'} size={30} color={theme.colors.text.inverse} />
                   </View>
                   <Text style={styles.confirmTitle}>{makerDone.title}</Text>
                   <Text style={{ color: theme.colors.text.secondary, textAlign: 'center', fontSize: theme.typography.fontSize.sm }}>
@@ -1984,33 +2199,20 @@ export default function SwapScreen({ navigation, route }: Props) {
                       <CopyButton value={makerDone.txid} />
                     </View>
                   )}
-                  {!!makerDone.invoice && (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2] }}>
-                      <Text selectable style={{ color: theme.colors.text.tertiary, fontSize: theme.typography.fontSize.xs, fontFamily: 'monospace' }}>
-                        {makerDone.invoice.slice(0, 22)}…
-                      </Text>
-                      <CopyButton value={makerDone.invoice} />
-                    </View>
-                  )}
                 </View>
                 <Button
                   title="Done"
                   variant="primary"
                   fullWidth
-                  onPress={() => {
-                    setMakerReviewOpen(false);
-                    setMakerDone(null);
-                    setMakerAmount('');
-                    refreshAfterSwap();
-                  }}
+                  onPress={() => { closeMakerSheet(); refreshAfterSwap(); }}
                 />
               </View>
             );
           }
 
           const executeMakerInline = async () => {
-            if (!sats || makerExecuting) return;
-            const makerUrl = makerCatalog?.url ?? kaleidoswapMakerUrl(swapNetwork, getPayOptions().makerUrl) ?? resolveDefaultMakerV2Url(swapNetwork);
+            if (!sats || makerExecuting || makerCheck) return;
+            const makerUrl = makerUrlNow();
             if (!makerUrl) {
               setMakerExecError('KaleidoSwap maker is unavailable on this network right now.');
               return;
@@ -2018,109 +2220,38 @@ export default function SwapScreen({ navigation, route }: Props) {
             setMakerExecuting(true);
             setMakerExecError(null);
             try {
-              const wallet = await DatabaseService.getInstance().getActiveWallet().catch(() => null);
-              const mnemonic = wallet?.encrypted_mnemonic ?? null;
-              if (pickedRoute.action === 'reverse-v2') {
-                const created: MakerV2SwapRecord = await createMakerV2ReverseSwap({
-                  makerUrl,
-                  from: pickedRoute.rawFrom,
-                  to: pickedRoute.rawTo,
-                  invoiceAmount: sats,
-                  pairHash: pickedRoute.pairHash,
-                  mnemonic,
-                  network: swapNetwork,
-                });
-                const spark: any = protocolManager.getAdapterIfAvailable('SPARK');
-                // Spark can pay this invoice only when it is on the swap's own network.
-                if (spark?.isConnected?.() && typeof spark.payInvoice === 'function' && safeReceiveChain('SPARK') === swapNetwork) {
-                  await spark.payInvoice({ invoice: created.invoice });
-                  feedback.swap();
-                  setMakerDone({
-                    title: 'Swap submitted',
-                    subtitle: `${payText} → ${receiveText} via KaleidoSwap. The wallet claims the bitcoin once the maker's lockup has confirmed.`,
-                    txid: created.id,
-                  });
-                } else {
-                  feedback.swap();
-                  setMakerDone({
-                    title: 'Pay Lightning invoice',
-                    subtitle: 'Pay this invoice from any Lightning wallet. The wallet then claims the bitcoin once the maker\'s lockup has confirmed.',
-                    invoice: created.invoice,
-                  });
+              let payment;
+              let id;
+              if (isArkadePair(pickedRoute)) {
+                const kept = makerPrepared && !arkadeTermsOld(makerPrepared) ? makerPrepared : null;
+                const terms = kept ?? await prepareArkadeSwap({ route: pickedRoute, amount: sats, network: swapNetwork, makerUrl });
+                if (!kept) {
+                  setMakerPrepared(terms);
+                  // Renewed terms count as reviewed only when they are no worse than what was on screen.
+                  if (makerPrepared ? terms.pays > makerPrepared.pays || terms.receives < makerPrepared.receives : arkadeSwapNeedsReview(terms, pickedRoute, sats)) return;
                 }
-              } else if (pickedRoute.action === 'submarine-v2') {
-                // Where the Lightning side lands: Spark when it is on the swap's network, else Arkade.
-                const spark: any = protocolManager.getAdapterIfAvailable('SPARK');
-                let invoice = '';
-                if (spark?.isConnected?.() && typeof spark.createInvoice === 'function' && safeReceiveChain('SPARK') === swapNetwork) {
-                  const invResult = await spark.createInvoice({
-                    layer: 'BTC_LN',
-                    amount: sats,
-                    description: `KaleidoSwap ${pickedRoute.from} → ${pickedRoute.to}`,
-                  });
-                  invoice = typeof invResult === 'string' ? invResult : (invResult?.invoice ?? invResult?.paymentRequest ?? '');
-                } else {
-                  const arkade = arkadeReceiveOptions();
-                  if (!arkade || arkade.network !== swapNetwork) throw new Error('This swap pays out over Lightning, and no account on this network can receive it. Connect Arkade first.');
-                  invoice = (await createArkadeLightningReceive(arkade, sats)).invoice;
+                id = terms.swap.id;
+                payment = await payArkadeSwap(terms, costSat).finally(() => makerSwaps.reload().catch(() => undefined));
+              } else {
+                const pair = makerPair ?? await prepareMakerPair({ route: pickedRoute, amount: sats, makerUrl, costSat });
+                if (!makerPair) {
+                  setMakerPair(pair);
+                  if (makerPairNeedsReview(pair, pickedRoute, sats)) return;
                 }
-                if (!invoice || !/^(lnbc|lntbs|lntb|lnbcrt)/i.test(invoice.trim())) {
-                  throw new Error('Could not generate a Lightning invoice for this swap.');
-                }
-                const created = await createMakerV2SubmarineSwap({
-                  makerUrl,
-                  from: pickedRoute.rawFrom,
-                  to: pickedRoute.rawTo,
-                  invoice,
-                  pairHash: pickedRoute.pairHash,
-                  mnemonic,
-                  network: swapNetwork,
-                });
-                const rgb: any = rgbAccountAdapter();
-                if (pickedRoute.rawFrom === 'BTC' && rgb?.isConnected?.() && typeof rgb.sendBtcOnchain === 'function') {
-                  const sent = await rgb.sendBtcOnchain({ address: created.address, amount: created.expectedAmount });
-                  const txid = typeof sent === 'string' ? sent : sent?.txid;
-                  if (typeof txid === 'string' && txid) {
-                    await updateMakerV2SwapStatus(created.id, 'transaction.mempool', txid).catch(() => {});
-                  }
-                  feedback.swap();
-                  setMakerDone({
-                    title: 'Swap submitted',
-                    subtitle: `${payText} → ${receiveText} via KaleidoSwap. Your Lightning payment arrives as soon as the transaction confirms.`,
-                    txid: typeof txid === 'string' ? txid : created.id,
-                  });
-                } else {
-                  feedback.swap();
-                  setMakerDone({
-                    title: 'Fund swap address',
-                    subtitle: `Send ${created.expectedAmount.toLocaleString('en-US')} ${pickedRoute.rawFrom === 'BTC' ? 'sats' : pickedRoute.rawFrom} to complete the swap.`,
-                    invoice: created.address,
-                  });
-                }
-              } else if (pickedRoute.action === 'receive-arkade') {
-                const opts = arkadeReceiveOptions();
-                if (!opts) throw new Error('Connect Arkade on this network before receiving into Arkade.');
-                const rec = await createArkadeLightningReceive({ ...opts, providerId: 'kaleidoswap' }, sats);
-                const spark: any = protocolManager.getAdapterIfAvailable('SPARK');
-                if (spark?.isConnected?.() && typeof spark.payInvoice === 'function') {
-                  await spark.payInvoice({ invoice: rec.invoice });
-                  feedback.swap();
-                  setMakerDone({
-                    title: 'Swap submitted',
-                    subtitle: `${payText} → ${receiveText} into Arkade via KaleidoSwap.`,
-                    txid: rec.rfqId,
-                  });
-                } else {
-                  feedback.swap();
-                  setMakerDone({
-                    title: 'Pay Lightning invoice',
-                    subtitle: 'Copy and pay this invoice to receive into Arkade.',
-                    invoice: rec.invoice,
-                  });
-                }
+                id = pair.into.id;
+                payment = await payMakerPair(pair).finally(() => makerSwaps.reload().catch(() => undefined));
               }
+              feedback.swap();
+              setMakerPair(null);
+              setMakerPrepared(null);
+              if (payment.state === 'sent') setTrackedSwap(id);
+              setMakerDone(payment.state === 'unconfirmed'
+                ? { title: 'Payment not confirmed', subtitle: 'It may have been sent. Follow this swap in Your swaps before starting another.', waiting: true }
+                : { title: 'Swap started', subtitle: `${receiveText} arrive after a few confirmations. Keep the app open: it collects them for you.` });
             } catch (e: any) {
               feedback.error();
+              // Nothing was paid. Terms refused here are dropped, so a retry agrees new ones.
+              if (!/insufficient|not enough|time limit. Nothing was paid. Try again/i.test(e?.message ?? '')) { setMakerPrepared(null); setMakerPair(null); }
               setMakerExecError(e instanceof Error ? e.message : 'Swap failed. Try again.');
             } finally {
               setMakerExecuting(false);
@@ -2130,36 +2261,42 @@ export default function SwapScreen({ navigation, route }: Props) {
           return (
             <View style={{ gap: theme.spacing[3] }}>
               {!!makerExecError && <Callout tone="warning" message={makerExecError} />}
-              <View style={styles.confirmRow}>
-                <Text style={styles.confirmLabel}>You pay</Text>
-                <Text style={styles.confirmValue}>{payText}</Text>
+              <SwapSides
+                pay={{ ticker: payEnd.ticker, network: payEnd.network, text: payText }}
+                receive={{ ticker: receiveEnd.ticker, network: receiveEnd.network, text: receiveText }}
+              />
+              <View style={[styles.makerQuote, { backgroundColor: theme.colors.surface.elevated }]}>
+                {arkadeLeg === legs.into && quoteRow(`Arkade to Lightning, ${arkadeLeg.feePercent}%`, `${partOf(arkadeLeg.feePercent).toLocaleString('en-US')} sats`, false)}
+                {quoteRow(`Swap fee, ${Number(swapFee.toFixed(4))}%`, `${partOf(swapFee).toLocaleString('en-US')} sats`, false)}
+                {networkFees > 0 && quoteRow('Network fees', `${networkFees.toLocaleString('en-US')} sats`, false)}
+                {arkadeLeg === legs.out && quoteRow(`Lightning to Arkade, ${arkadeLeg.feePercent}%`, `${partOf(arkadeLeg.feePercent).toLocaleString('en-US')} sats`, false)}
+                {quoteRow('Total cost', costText(costSat))}
+                {sendFee > 0 && paySats !== null && quoteRow('Leaves your account', `≈ ${(paySats + sendFee).toLocaleString('en-US')} sats`)}
+                {!!wait && quoteRow('Arrives in', `about ${wait} min`)}
+                {quoteRow('Provider', 'KaleidoSwap', false)}
               </View>
-              <View style={styles.confirmRow}>
-                <Text style={styles.confirmLabel}>You receive</Text>
-                <Text style={styles.confirmValue}>{receiveText}</Text>
-              </View>
-              <View style={styles.confirmRow}>
-                <Text style={styles.confirmLabel}>Provider</Text>
-                <Text style={styles.confirmValue}>KaleidoSwap</Text>
-              </View>
-              <View style={styles.confirmRow}>
-                <Text style={styles.confirmLabel}>Swap fee</Text>
-                <Text style={styles.confirmValue}>{`${pickedRoute.feePercent}% · ${feeSats.toLocaleString('en-US')} sats`}</Text>
-              </View>
-              {pickedRoute.minerFee > 0 && (
-                <View style={styles.confirmRow}>
-                  <Text style={styles.confirmLabel}>Network fee</Text>
-                  <Text style={styles.confirmValue}>{`${pickedRoute.minerFee.toLocaleString('en-US')} sats`}</Text>
-                </View>
+              {worse && !makerExecuting && !makerExecError && (
+                <Callout tone="info" message={`The final amounts are ${payText} for ${receiveText}. Confirm to continue.`} />
               )}
+              {payEnd.ticker === 'USDT' && (
+                <Text style={styles.makerQuoteNote}>Sending USDT also uses a few hundred sats from On-chain for the network.</Text>
+              )}
+              <Text style={styles.makerQuoteNote}>
+                {payEnd.network === 'Arkade' ? 'If the swap does not complete, your bitcoin comes back to Arkade.'
+                  : `If the swap does not complete, your ${payEnd.ticker === 'BTC' ? 'bitcoin' : 'USDT'} comes back to this wallet after a waiting time. The app takes it back when it is open.`}
+              </Text>
               <View style={{ marginTop: theme.spacing[2] }}>
-                <HoldToConfirm
+                {makerCheck === 'refused' ? (
+                  <Button title="Check again" variant="secondary" size="lg" fullWidth onPress={() => setMakerCheckTry(n => n + 1)} />
+                ) : makerCheck === 'asking' ? (
+                  <Button title="Checking with KaleidoSwap…" variant="secondary" size="lg" fullWidth disabled onPress={() => undefined} />
+                ) : <HoldToConfirm
                   label={`Swap ${receiveText}`}
-                  confirmationKey={`${pickedRoute.id}:${sats}`}
+                  confirmationKey={`${pickedRoute.id}:${sats}:${makerPrepared?.swap.id ?? makerPair?.into.id ?? ''}`}
                   loading={makerExecuting}
                   disabled={!sats || makerExecuting}
                   onConfirm={executeMakerInline}
-                />
+                />}
               </View>
             </View>
           );
@@ -2224,6 +2361,9 @@ export default function SwapScreen({ navigation, route }: Props) {
     </View>
   );
 }
+
+/** A whole amount of smallest units as it would be typed. */
+const plainAmount = (n: number, decimals: number) => String(decimals ? Number((n / 10 ** decimals).toFixed(decimals)) : n);
 
 const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
   quoteChangeNotice: { color: theme.colors.warning[500], fontSize: theme.typography.fontSize.sm, lineHeight: 20, marginBottom: theme.spacing[3] },
@@ -2305,16 +2445,13 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     padding: theme.spacing[4],
     gap: theme.spacing[2.5],
     borderRadius: theme.borderRadius['2xl'],
-    borderWidth: 1,
-    borderColor: theme.colors.border.light,
     backgroundColor: theme.colors.surface.primary,
   },
-  makerQuoteTitle: {
-    fontSize: theme.typography.fontSize.xs,
-    fontWeight: theme.typography.fontWeight.semibold,
+  makerRange: {
+    marginTop: theme.spacing[2],
+    textAlign: 'center',
+    fontSize: theme.typography.fontSize.sm,
     color: theme.colors.text.secondary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
   },
   makerQuoteRow: {
     flexDirection: 'row',
@@ -2330,9 +2467,6 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     fontSize: theme.typography.fontSize.sm,
     fontWeight: theme.typography.fontWeight.medium,
     color: theme.colors.text.primary,
-  },
-  makerQuoteValueStrong: {
-    fontWeight: theme.typography.fontWeight.bold,
   },
   makerQuoteNote: {
     fontSize: theme.typography.fontSize.xs,
@@ -2439,8 +2573,8 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
   },
 
   presetPill: {
-    paddingHorizontal: theme.spacing[2.5],
-    paddingVertical: theme.spacing[1],
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[1.5],
     borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.surface.secondary,
     borderWidth: StyleSheet.hairlineWidth,
@@ -2456,8 +2590,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
   balanceFooter: {
     marginTop: theme.spacing[2],
     fontSize: theme.typography.fontSize.xs,
-    color: theme.colors.text.tertiary,
-    textAlign: 'right',
+    color: theme.colors.text.secondary,
   },
 
   maxButton: {
@@ -2498,6 +2631,13 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     marginBottom: 0,
   },
 
+  amountField: {
+    flex: 1,
+    minWidth: 110,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[1],
+  },
   amountInput: {
     flex: 1,
     minWidth: 110,
@@ -2552,11 +2692,10 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     paddingLeft: theme.spacing[4],
   },
 
-  assetSelectorTokenNetworkRow: {
+  assetSelectorTokenBody: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    marginTop: -1,
+    gap: theme.spacing[3],
   },
   assetSelectorTokenNetwork: {
     fontSize: theme.typography.fontSize.xs,

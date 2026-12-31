@@ -4,7 +4,10 @@ jest.mock('../protocols/MobileSparkAdapter', () => {
     manager: any = null;
     network = 'mainnet';
     connected = false;
-    async releasePreviousConnection() { if (this.connected) await this.disconnect(); }
+    async openConnection(open: (attempt: any) => Promise<void>) {
+      if (this.connected) await this.disconnect();
+      await open({ assertCurrent: () => {}, onAbandon: () => {} });
+    }
     async disconnect() { this.connected = false; this.account = null; this.manager = null; }
     isConnected() { return this.connected; }
     assertConnected() { if (!this.connected) throw new Error('not connected'); }
