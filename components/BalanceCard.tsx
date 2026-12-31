@@ -387,7 +387,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                                         {hideAmounts ? '••••' : `${formatSatoshis(row.value)} ${bitcoinUnit}`}
                                     </AmountText>
                                     <AmountText style={styles.networkValueSats}>
-                                        {hideAmounts ? '••••' : testOf(row.key) ? testOnly ? '' : 'Test' : `$${formatUSD(row.value)}`}
+                                        {hideAmounts ? '••••' : testOnly ? '' : testOf(row.key) ? 'Test' : `$${formatUSD(row.value)}`}
                                     </AmountText>
                                 </View>
                             </View>
