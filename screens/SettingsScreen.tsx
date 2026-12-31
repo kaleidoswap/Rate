@@ -3,13 +3,12 @@ import { LANGUAGE_LABELS, LANGUAGE_OPTIONS, type AppLanguage } from '../localiza
 import { AccountSettings } from '../components/AccountSettings';
 import { BARK_ENABLED } from '../services/protocols/bark';
 import { loadRgbL1Network, rgbL1HomeNetwork, RGB_L1_ENABLED, RGB_L1_NETWORK_LABEL, type RgbL1Network } from '../services/protocols/rgbL1';
-import { RgbAccountSettings, RGB_STATUS } from '../components/RgbAccountSettings';
-import { RgbOnDeviceSettings } from '../components/RgbOnDeviceSettings';
+import { RgbAccountSettings, RGB_PAGE_TITLES, RGB_STATUS, type RgbSettingsPage } from '../components/RgbAccountSettings';
 import { rgbNetworkLabel } from '../services/protocols/rgbAccount';
 import { currentBarkHost, isBarkOff, loadBarkHost, saveBarkNetwork, setBarkOff } from '../services/protocols/barkPreferences';
 import { toEngineProtocol } from '../utils/protocol-bridge'
 // screens/SettingsScreen.tsx
-import React, { useCallback, useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import { View, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, BackHandler, Keyboard, Platform, Clipboard } from 'react-native';
 import { Alert } from '../utils/appAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -201,6 +200,12 @@ export default function SettingsScreen({ navigation, route }: Props) {
   type SettingsPage = 'preferences' | 'security' | 'connections' | 'labs';
   const [accountView, setAccount] = useState<SettingsAccount | 'rgb-backup' | null>(null);
   const account = accountView === 'rgb-backup' ? 'RGB' : accountView;
+  const [openRgbPage, setOpenRgbPage] = useState<RgbSettingsPage | null>(null);
+  // Security & backup opens the backup page directly; Back then returns there.
+  const rgbPage = accountView === 'rgb-backup' ? 'backup' : accountView === 'RGB' ? openRgbPage : null;
+  const showRgbPage = (next: RgbSettingsPage | null) => { Keyboard.dismiss(); setAccount('RGB'); setOpenRgbPage(next); };
+  const scrollRef = useRef<ScrollView>(null);
+  useEffect(() => { scrollRef.current?.scrollTo?.({ y: 0, animated: false }); }, [rgbPage]);
   const [page, setPage] = useState<SettingsPage | null>(null);
   const titles: Record<SettingsPage, string> = { preferences: 'Preferences', security: 'Security & backup', connections: 'Connections', labs: 'Labs' };
   const sections = [
@@ -226,11 +231,12 @@ export default function SettingsScreen({ navigation, route }: Props) {
   const atHome = !account && page === null && !query;
   const openPage = (next: SettingsPage) => { Keyboard.dismiss(); setSettingsQuery(''); setPage(next); };
   const goBack = useCallback(() => {
-    if (account) setAccount(null);
+    if (accountView === 'RGB' && openRgbPage) setOpenRgbPage(null);
+    else if (account) setAccount(null);
     else if (settingsQuery) { setSettingsQuery(''); Keyboard.dismiss(); }
     else if (page) setPage(null);
     else navigation.goBack();
-  }, [settingsQuery, page, navigation, account]);
+  }, [settingsQuery, page, navigation, account, accountView, openRgbPage]);
   useFocusEffect(useCallback(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!account && !page && !settingsQuery) return false;
@@ -814,8 +820,8 @@ export default function SettingsScreen({ navigation, route }: Props) {
 
   return (
     <View style={styles.container}>
-      <MainHeader title={accountView === 'rgb-backup' ? t('RGB data backup') : account ? ACCOUNT_NAMES[account] : t(query ? 'Search settings' : page ? titles[page] : 'Settings')} onBack={canGoBack ? goBack : undefined} />
-      <ScrollView key={account ?? page ?? 'home'} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <MainHeader title={accountView === 'rgb-backup' ? t('RGB data backup') : rgbPage ? t(RGB_PAGE_TITLES[rgbPage]) : account ? ACCOUNT_NAMES[account] : t(query ? 'Search settings' : page ? titles[page] : 'Settings')} onBack={canGoBack ? goBack : undefined} />
+      <ScrollView ref={scrollRef} key={account ?? page ?? 'home'} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
 
         {!account && !page && <Input
           value={settingsQuery}
@@ -1108,7 +1114,7 @@ export default function SettingsScreen({ navigation, route }: Props) {
         </>}
 
         {account === 'RGB' && activeWallet?.id != null && (
-          <RgbAccountSettings walletId={activeWallet.id}
+          <RgbAccountSettings walletId={activeWallet.id} page={rgbPage} onPage={showRgbPage}
             allowNewPhoneSetup={feature.rgbOnDevice || hasSavedRgbData}
             node={{ connected: rgbNodeConnected(), alias: selectedNwcConnection?.alias, network: selectedNwcConnection?.network ?? protoNetworks.rln }}
             onOpenNode={() => feature.rgbNode || (nostrState.nwcConnections ?? []).length > 0

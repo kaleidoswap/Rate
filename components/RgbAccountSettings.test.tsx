@@ -1,20 +1,29 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import type { RgbBackupStatus } from '../services/protocols/rgbBackup';
-import { RgbAccountSettings } from './RgbAccountSettings';
+import { RgbAccountSettings as Settings, type RgbSettingsPage } from './RgbAccountSettings';
 
 jest.mock('../localization/useAppLanguage', () => ({ useAppLanguage: () => ({ t: (text: string) => text }) }));
-jest.mock('../store/hooks', () => ({ useAppSelector: (select: any) => select({ settings: { hideBalances: false } }) }));
+jest.mock('../store/hooks', () => ({ useAppSelector: (select: any) => select({ settings: { hideBalances: false } }), useAppDispatch: () => jest.fn() }));
 jest.mock('./rgb/RgbWalletTools', () => ({
   RgbWalletTools: () => {
     const { Text } = require('react-native');
-    return <Text>Manage UTXOs & Slots</Text>;
+    return <Text>Maintenance rows</Text>;
+  },
+}));
+jest.mock('./rgb/RgbSlotsPage', () => ({
+  RgbSlotsPage: () => {
+    const { Text } = require('react-native');
+    return <Text>Slots page</Text>;
   },
 }));
 const mockAdapters: Record<string, any> = {};
 let mockNetwork: string | null = null;
 jest.mock('../services/DatabaseService', () => ({ __esModule: true, default: { getInstance: () => ({ getActiveWallet: async () => ({ id: 7, encrypted_mnemonic: 'seed words' }) }) } }));
-jest.mock('../services/protocols', () => ({ protocolManager: { getAdapterIfAvailable: (p: string) => mockAdapters[p] } }));
+jest.mock('../services/protocols', () => ({
+  protocolManager: { getAdapterIfAvailable: (p: string) => mockAdapters[p] },
+  rgbAccountAdapter: () => mockAdapters.RGB_LN ?? mockAdapters.RGB_L1 ?? null,
+}));
 jest.mock('../services/protocols/rgbL1', () => ({
   ...jest.requireActual('../services/protocols/rgbL1'),
   RGB_L1_ENABLED: true,
@@ -44,198 +53,187 @@ jest.mock('../services/protocols/rgbBackup', () => ({
 
 beforeEach(() => { jest.clearAllMocks(); mockNetwork = null; for (const k of Object.keys(mockAdapters)) delete mockAdapters[k]; });
 
-test('keeps the wallet summary visible while one compact settings card is open at a time', async () => {
-  mockNetwork = 'mutinynet';
-  const listAssets = jest.fn(async () => []);
-  mockAdapters.RGB_L1 = { isConnected: () => true, account: { backupRequired: async () => true }, listAssets };
-  const onOpenNode = jest.fn();
-  const screen = render(<RgbAccountSettings walletId={7} node={{ connected: false }} onOpenNode={onOpenNode} />);
+let goTo: (page: RgbSettingsPage | null) => void;
+/** Keeps the open page the way the Settings screen does. */
+function RgbAccountSettings({ start = null, ...props }: Omit<React.ComponentProps<typeof Settings>, 'page' | 'onPage'> & { start?: RgbSettingsPage | null }) {
+  const [page, setPage] = useState<RgbSettingsPage | null>(start);
+  goTo = setPage;
+  return <Settings {...props} page={page} onPage={setPage} />;
+}
+const phoneWallet = (extra: Record<string, unknown> = {}) => ({
+  protocolName: 'RGB_L1', isConnected: () => true, account: { backupRequired: async () => false }, listAssets: jest.fn(async () => []),
+  listUnspents: jest.fn(async () => []), createRgbUtxos: jest.fn(), ...extra,
+});
+const props = { walletId: 7, node: { connected: false }, onOpenNode: jest.fn() };
+const show = async (element = <RgbAccountSettings {...props} />) => {
+  const screen = render(element);
   await act(async () => {});
-  expect(screen.getByText('On this phone')).toBeTruthy();
-  const summary = within(screen.getByTestId('rgb-account-summary'));
-  expect(summary.getByText('Mutinynet')).toBeTruthy();
-  expect(summary.getByText('Changed since the last backup · backs up automatically')).toBeTruthy();
-  const sections = ['Storage & Receive Slots', 'Backup & recovery', 'Connection & validation'];
-  sections.forEach(name => expect(screen.getByRole('button', { name, expanded: false })).toBeTruthy());
-  expect(screen.queryByRole('button', { name: 'Advanced' })).toBeNull();
+  return screen;
+};
+const back = () => act(async () => { goTo(null); });
+
+test('the overview says what is held, whether it is backed up and which network, and each row opens its page', async () => {
+  mockNetwork = 'mutinynet';
+  mockFindBackup.mockResolvedValueOnce({ createdAt: Date.now() });
+  mockAdapters.RGB_L1 = phoneWallet();
+  mockAdapters.RGB_L1.listAssets.mockResolvedValue([
+    { id: 'rgb:example', name: 'Example', ticker: 'EX', layer: 'RGB_L1', balance: { availableDisplay: '1' } }, { id: 'btc', layer: 'BTC_L1' },
+  ]);
+  const screen = await show();
+  expect(within(screen.getByTestId('rgb-account-summary')).getByText('RGB on this phone')).toBeTruthy();
   expect(screen.getByLabelText('RGB status: Connected')).toBeTruthy();
-  expect(screen.queryByText('Connected · Mutinynet')).toBeNull();
-  expect(screen.queryByText('Export backup file')).toBeNull();
-  expect(listAssets).not.toHaveBeenCalled();
-  expect(screen.getAllByText('Backup')).toHaveLength(1);
-  fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery' }));
+  expect(screen.getByLabelText('Assets: 1')).toBeTruthy();
+  expect(screen.getByLabelText('Receive slots: 0 free')).toBeTruthy();
+  expect(screen.getByLabelText(/^Backup: Today, /)).toBeTruthy();
+  expect(screen.getByText('Test · Mutinynet')).toBeTruthy();
+  expect(screen.queryByText('Your latest changes are not backed up')).toBeNull();
+  // Nothing technical on the overview.
+  for (const hidden of ['Export backup file', 'Indexer', 'Turn off RGB on this phone', 'Maintenance rows']) expect(screen.queryByText(hidden)).toBeNull();
+
+  await act(async () => { fireEvent.press(screen.getByLabelText('Assets: 1')); });
+  expect(screen.getByText(/Example · EX/)).toBeTruthy();
+  expect(screen.queryByTestId('rgb-account-summary')).toBeNull();
+  await back();
+  fireEvent.press(screen.getByLabelText('Receive slots: 0 free'));
+  expect(screen.getByText('Slots page')).toBeTruthy();
+  await back();
+  fireEvent.press(screen.getByLabelText(/^Backup: /));
   expect(screen.getByText('Export backup file')).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getByLabelText('Back up RGB data now')); });
   expect(mockRunBackup).toHaveBeenCalledWith(true);
-  await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Storage & Receive Slots' })); });
-  expect(listAssets).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText('Export backup file')).toBeNull();
-  expect(screen.getByText('Wallet assets')).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
-  expect(screen.getByText('Connected · Mutinynet')).toBeTruthy();
-  expect(screen.queryByText('Wallet assets')).toBeNull();
-  fireEvent.press(screen.getByLabelText('RGB node'));
-  expect(screen.queryByText('Connected · Mutinynet')).toBeNull();
-  fireEvent.press(screen.getByLabelText('Connect an RGB node'));
-  expect(onOpenNode).toHaveBeenCalledTimes(1);
-  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation', expanded: true }));
-  sections.forEach(name => expect(screen.getByRole('button', { name, expanded: false })).toBeTruthy());
-  expect(summary.getByText('Mutinynet')).toBeTruthy();
+  await back();
+  fireEvent.press(screen.getByLabelText('Network: Mutinynet'));
+  expect(screen.getByLabelText('Use Mainnet')).toBeTruthy();
+  await back();
+  fireEvent.press(screen.getByLabelText('Advanced'));
+  for (const name of ['Indexer', 'Maintenance rows', 'Technical details', 'Turn off RGB on this phone']) expect(screen.getByText(name)).toBeTruthy();
+  expect(mockFindBackup).toHaveBeenCalledTimes(1);
 });
 
-test('the summary follows an automatic upload with the backup controls closed', async () => {
+test('mainnet is not marked as a test network', async () => {
+  mockNetwork = 'mainnet';
+  mockAdapters.RGB_L1 = phoneWallet();
+  const screen = await show();
+  expect(screen.getByText('Mainnet')).toBeTruthy();
+  expect(screen.queryByText(/^Test · /)).toBeNull();
+});
+
+test('a failed backup is on the overview with its action; an upload clears it', async () => {
   mockNetwork = 'mainnet';
   const backupRequired = jest.fn().mockResolvedValue(true);
-  mockAdapters.RGB_L1 = { isConnected: () => true, account: { backupRequired }, listAssets: async () => [] };
-  const screen = render(<RgbAccountSettings walletId={7} node={{ connected: false }} onOpenNode={jest.fn()} />);
-  await screen.findByText('Changed since the last backup · backs up automatically');
-  expect(mockRunBackup).not.toHaveBeenCalled();
+  mockAdapters.RGB_L1 = phoneWallet({ account: { backupRequired } });
+  const screen = await show();
+  // Waiting for the automatic upload is not a failure.
+  expect(screen.getByLabelText('Backup: Waiting')).toBeTruthy();
+  expect(screen.queryByText('Your latest changes are not backed up')).toBeNull();
+  act(() => mockBackupListener?.({ state: 'failed', error: 'offline', lastBackupAt: Date.now() }));
+  expect(screen.getByText('Your latest changes are not backed up')).toBeTruthy();
+  expect(screen.getByText(/Last cloud backup · Today, .* Your recovery phrase alone cannot restore RGB assets\./)).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByText('Back up now')); });
+  expect(mockRunBackup).toHaveBeenCalledWith(true);
   act(() => mockBackupListener?.({ state: 'backing-up' }));
-  expect(screen.getByText('Backing up…')).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery', expanded: false }));
-  fireEvent.press(screen.getByLabelText('Back up RGB data now'));
-  expect(mockRunBackup).not.toHaveBeenCalled();
+  expect(screen.queryByText('Your latest changes are not backed up')).toBeNull();
+  expect(screen.getByLabelText('Backup: Backing up…')).toBeTruthy();
   backupRequired.mockResolvedValue(false);
-  await act(async () => mockBackupListener?.({ state: 'done', lastBackupAt: 1_000 }));
-  expect(within(screen.getByTestId('rgb-account-summary')).getByText(/^Up to date ·/)).toBeTruthy();
-  await act(async () => { fireEvent.press(screen.getByLabelText('Back up RGB data now')); });
-  expect(mockRunBackup).toHaveBeenCalledTimes(1);
+  await act(async () => mockBackupListener?.({ state: 'done', lastBackupAt: Date.now() }));
+  expect(screen.getByLabelText(/^Backup: Today, /)).toBeTruthy();
 });
 
-test('reads the existing cloud manifest for the active network when opening a connected wallet', async () => {
+test('counts that cannot be read are left out', async () => {
   mockNetwork = 'mainnet';
-  mockAdapters.RGB_L1 = { isConnected: () => true, account: { backupRequired: async () => false }, listAssets: async () => [] };
-  mockFindBackup.mockResolvedValueOnce({ createdAt: 1_700_000_000_000 });
-  const screen = render(<RgbAccountSettings walletId={7} node={{ connected: false }} onOpenNode={jest.fn()} />);
-  const summary = within(screen.getByTestId('rgb-account-summary'));
-  expect(await summary.findByText(/^Last cloud backup ·/)).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
-  fireEvent.press(screen.getByLabelText('RGB node'));
-  expect(mockFindBackup).toHaveBeenCalledTimes(1);
-  expect(mockFindBackup).toHaveBeenCalledWith('seed words', 'mainnet');
-  expect(mockRunBackup).not.toHaveBeenCalled();
+  mockAdapters.RGB_L1 = phoneWallet({ listAssets: jest.fn(async () => { throw new Error('offline'); }), listUnspents: jest.fn(async () => { throw new Error('offline'); }) });
+  const screen = await show();
+  expect(screen.getByLabelText('Assets')).toBeTruthy();
+  expect(screen.getByLabelText('Receive slots')).toBeTruthy();
 });
 
-test('with nothing connected, the header says Not connected and mentions an idle phone setup', async () => {
+test('before it is connected, the overview is the setup: network, connect and restore', async () => {
   mockNetwork = 'mainnet';
-  const screen = render(<RgbAccountSettings walletId={7} node={{ connected: false }} onOpenNode={jest.fn()} />);
-  await act(async () => {});
-  const summary = within(screen.getByTestId('rgb-account-summary'));
-  expect(summary.getAllByText('This phone').length).toBeGreaterThanOrEqual(1);
-  expect(summary.getByText('Mainnet')).toBeTruthy();
-  expect(summary.getByText('Backup status unavailable offline')).toBeTruthy();
+  const screen = await show();
   expect(screen.getByLabelText('RGB status: Not connected')).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery' }));
-  expect(screen.getByText('Restore from a backup file')).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
+  expect(screen.getByText(/On for Mainnet/)).toBeTruthy();
+  expect(screen.queryByText('Your assets')).toBeNull();
   fireEvent.press(screen.getByText('Mutinynet'));
-  fireEvent.press(screen.getByLabelText('RGB node'));
-  fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery' }));
+  expect(screen.getByText('Restore from a backup file')).toBeTruthy();
   expect(screen.getByText('This wallet’s automatic backup on Mutinynet')).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getByText('Restore from cloud')); });
   expect(mockFindBackup).toHaveBeenCalledWith('seed words', 'mutinynet');
   expect(screen.getByText(/There’s no RGB backup of this wallet on Mutinynet/)).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Advanced'));
+  expect(screen.getByText('Turn off RGB on this phone')).toBeTruthy();
+  expect(screen.queryByText('Maintenance rows')).toBeNull();
+});
+
+test('the backup page opened on its own still offers restoring before it is connected', async () => {
+  const screen = await show(<RgbAccountSettings {...props} start="backup" />);
+  expect(screen.getByText('Connect')).toBeTruthy();
+  expect(screen.getByText('Restore from cloud')).toBeTruthy();
+});
+
+test('where RGB runs compares the phone and the node, and connects a node on its own screen', async () => {
+  mockNetwork = 'mainnet';
+  mockAdapters.RGB_L1 = phoneWallet();
+  const onOpenNode = jest.fn();
+  const screen = await show(<RgbAccountSettings {...props} onOpenNode={onOpenNode} />);
+  fireEvent.press(screen.getByLabelText('Where RGB runs: This phone'));
+  expect(screen.getAllByText('In use')).toHaveLength(1);
+  expect(screen.getByText('Assets do not move between the two. What you hold on this phone stays here.')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Connect an RGB node'));
+  expect(onOpenNode).toHaveBeenCalledTimes(1);
 });
 
 test('with an RGB node in use, it shows its name and network; this phone steps aside', async () => {
   mockNetwork = 'mainnet';
-  const screen = render(<RgbAccountSettings walletId={7} node={{ connected: true, alias: 'My node', network: 'bitcoin' }} onOpenNode={jest.fn()} />);
-  await act(async () => {});
+  const screen = await show(<RgbAccountSettings {...props} node={{ connected: true, alias: 'My node', network: 'bitcoin' }} />);
   expect(screen.getByText('On your RGB node')).toBeTruthy();
-  expect(screen.getByText('My node · Mainnet')).toBeTruthy();
-  expect(screen.getByText('Managed on the node')).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
-  expect(screen.getByLabelText('Manage RGB node')).toBeTruthy();
-  expect(screen.queryByText('Connect an RGB node')).toBeNull();
-  fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery' }));
+  expect(screen.getByText('My node')).toBeTruthy();
+  expect(screen.getByText('Mainnet')).toBeTruthy();
+  expect(screen.queryByLabelText('Network: Mainnet')).toBeNull(); // the node decides it
+  expect(screen.queryByText('Share logs with support')).toBeNull();
+  fireEvent.press(screen.getByLabelText('Backup: On the node'));
   expect(screen.getByText('Node backup')).toBeTruthy();
   expect(screen.queryByText('Cloud backup')).toBeNull();
-  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
-  fireEvent.press(screen.getByLabelText('This phone'));
-  expect(screen.getByText(/Your RGB Lightning Node is the RGB account/)).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery' }));
-  expect(screen.getByText('Node backup')).toBeTruthy();
-  expect(screen.queryByText('Restore from cloud')).toBeNull();
+  await back();
+  fireEvent.press(screen.getByLabelText('Where RGB runs: Your node'));
+  expect(screen.getByLabelText('Manage RGB node')).toBeTruthy();
+  expect(screen.getByText(/remove the node connection first/)).toBeTruthy();
+  await back();
+  fireEvent.press(screen.getByLabelText('Advanced'));
+  expect(screen.queryByText('Indexer')).toBeNull();
+  expect(screen.queryByText('Turn off RGB on this phone')).toBeNull();
 });
 
-
-test('validation follows the active wallet when previewing a connection and reads node details only on demand', async () => {
-  mockNetwork = 'mutinynet';
+test('technical details follow the wallet in use and read the node only on demand', async () => {
+  mockNetwork = 'mainnet';
   mockAdapters.RGB_LN = {
     isConnected: () => true,
     listAssets: async () => [],
     getNodeInfo: jest.fn(async () => ({ num_channels: 0, pubkey: 'node public key', max_media_upload_size_mb: 12, account_xpub_colored: 'private wallet data' })),
   };
-  const screen = render(<RgbAccountSettings walletId={7} node={{ connected: true, network: 'signet', relays: ['wss://node.example/connection?key=fixture', 'invalid'] }} onOpenNode={jest.fn()} />);
-  await act(async () => {});
+  const screen = await show(<RgbAccountSettings {...props} node={{ connected: true, network: 'signet', relays: ['wss://node.example/connection?key=fixture', 'invalid'] }} />);
+  fireEvent.press(screen.getByLabelText('Advanced'));
   expect(mockAdapters.RGB_LN.getNodeInfo).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
-  expect(mockAdapters.RGB_LN.getNodeInfo).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByLabelText('Client-side validation'));
-  await act(async () => {});
+  await act(async () => { fireEvent.press(screen.getByLabelText('Technical details')); });
   expect(screen.getByText('Configured on your node')).toBeTruthy();
   expect(screen.getByText('node.example')).toBeTruthy();
   expect(screen.getByText('12 MB')).toBeTruthy();
-  expect(screen.getByText('0')).toBeTruthy();
   expect(screen.queryByText(/key=fixture|private wallet data/)).toBeNull();
-  fireEvent.press(screen.getByLabelText('This phone'));
-  expect(screen.getByText('node.example')).toBeTruthy();
-  expect(screen.queryByText(/rgb-lib test-native-release/)).toBeNull();
-  screen.rerender(<RgbAccountSettings walletId={7} node={{ connected: false }} onOpenNode={jest.fn()} />);
+  screen.rerender(<RgbAccountSettings {...props} />);
   await act(async () => {});
-  expect(screen.queryByText('Wallet assets')).toBeNull();
-  fireEvent.press(screen.getByLabelText('Client-side validation'));
+  fireEvent.press(screen.getByLabelText('Technical details'));
   expect(screen.getByText('rgb-lib test-native-release')).toBeTruthy();
-  expect(screen.getByText('NIA, CFA, UDA, IFA, BFA')).toBeTruthy();
+  expect(screen.getByText('rgb:A6Nr_ndv-Cx_t3_i-YfPXoL6-pT8ibp3-CR6LH5q-fQvTsp8')).toBeTruthy();
   expect(screen.queryByText('node.example')).toBeNull();
 });
 
-test('Storage & Receive Slots loads wallet assets without offering asset issuance', async () => {
-  mockNetwork = 'mainnet';
-  const listAssets = jest.fn()
-    .mockResolvedValueOnce([{ id: 'rgb:example', name: 'Example', ticker: 'EX', layer: 'RGB_L1', balance: { availableDisplay: '1' } }]);
-  mockAdapters.RGB_L1 = { isConnected: () => true, account: { backupRequired: async () => false }, listAssets };
-  const screen = render(<RgbAccountSettings walletId={7} node={{ connected: false }} onOpenNode={jest.fn()} />);
-  await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Storage & Receive Slots' })); });
-  expect(await screen.findByText(/Example · EX/)).toBeTruthy();
-  expect(screen.getByText('Manage UTXOs & Slots')).toBeTruthy();
-  expect(screen.queryByText('Issue an asset')).toBeNull();
-  expect(listAssets).toHaveBeenCalledTimes(1);
-});
-
-test('when on-device setup is held, a new wallet only offers the node and an existing device wallet stays accessible', async () => {
-  const screen = render(<RgbAccountSettings walletId={7} allowNewPhoneSetup={false} node={{ connected: false }} onOpenNode={jest.fn()} />);
-  await act(async () => {});
-  fireEvent.press(screen.getByRole('button', { name: 'Backup & recovery' }));
-  expect(screen.getByText('Node backup')).toBeTruthy();
-  expect(screen.queryByText('Restore from cloud')).toBeNull();
-  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
-  expect(screen.queryByLabelText('This phone')).toBeNull();
+test('a build holding phone setup offers only the node, but keeps a phone account set up before', async () => {
+  const screen = await show(<RgbAccountSettings {...props} allowNewPhoneSetup={false} />);
   expect(screen.getByLabelText('Connect an RGB node')).toBeTruthy();
+  expect(screen.queryByText('Where RGB runs')).toBeNull();
+  expect(screen.queryByText('Restore from cloud')).toBeNull();
   screen.unmount();
   mockNetwork = 'mainnet';
-  const existing = render(<RgbAccountSettings walletId={7} allowNewPhoneSetup={false} node={{ connected: false }} onOpenNode={jest.fn()} />);
-  await act(async () => {});
-  fireEvent.press(existing.getByRole('button', { name: 'Connection & validation' }));
-  expect(existing.getByLabelText('This phone')).toBeTruthy();
-  fireEvent.press(existing.getByRole('button', { name: 'Backup & recovery' }));
+  const existing = await show(<RgbAccountSettings {...props} allowNewPhoneSetup={false} />);
+  expect(existing.getByLabelText('Where RGB runs: This phone')).toBeTruthy();
   expect(existing.getByText('Restore from a backup file')).toBeTruthy();
-});
-
-test('a build holding phone setup still shows a previously configured phone account', async () => {
-  const props = { walletId: 7, node: { connected: false }, allowNewPhoneSetup: false, onOpenNode: jest.fn() };
-  const screen = render(<RgbAccountSettings {...props} />);
-  await act(async () => {});
-  expect(screen.queryByLabelText('This phone')).toBeNull();
-  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
-  expect(screen.queryByLabelText('This phone')).toBeNull();
-  expect(screen.getByText('Connect an RGB node')).toBeTruthy();
-
-  screen.unmount();
-  mockNetwork = 'mainnet';
-  const configured = render(<RgbAccountSettings {...props} />);
-  await act(async () => {});
-  fireEvent.press(configured.getByRole('button', { name: 'Connection & validation' }));
-  expect(configured.getByLabelText('This phone')).toBeTruthy();
-  expect(configured.getByText(/On for Mainnet/)).toBeTruthy();
 });

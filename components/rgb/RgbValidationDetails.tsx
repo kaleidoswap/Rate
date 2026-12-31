@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { RecordField } from '../ui/lists';
-import { Surface, Collapsible } from '../ui/surfaces';
+import { Copyable } from '../ui/surfaces';
+import { RgbSettingsRow } from './RgbSettingsList';
 import { Typography } from '../ui/typography';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { useAppLanguage } from '../../localization/useAppLanguage';
 import { protocolManager } from '../../services/protocols';
 import { rgbLibSchemas } from '../../services/protocols/rgbLibRn';
-import { installedRgbLibVersion, type RgbL1Network } from '../../services/protocols/rgbL1';
+import { utexoUsdtContract } from '../../services/protocols/utexoUsdt';
+import { installedRgbLibVersion, RGB_L1_NETWORK_LABEL, type RgbL1Network } from '../../services/protocols/rgbL1';
 import type { RgbNodeSummary } from '../RgbAccountSettings';
 
 interface Props {
@@ -68,6 +70,8 @@ function ValidationFields({ onDevice, phoneNetwork, node }: Props) {
     }
   }
 
+  const usdtContract = onDevice && phoneNetwork ? utexoUsdtContract(phoneNetwork) : null;
+
   return (
     <View style={{ gap: theme.spacing[3] }}>
       <Typography role="caption" muted>
@@ -76,6 +80,10 @@ function ValidationFields({ onDevice, phoneNetwork, node }: Props) {
           : 'Your RGB node checks each consignment against the contract rules and Bitcoin anchors, keeps the contract history and reports asset balances to this phone.')}
       </Typography>
       {rows.map(([label, value]) => <RecordField key={label} label={t(label)} value={value} />)}
+      {usdtContract && phoneNetwork && <View>
+        <Typography role="caption" muted>{`Utexo USDT · ${RGB_L1_NETWORK_LABEL[phoneNetwork]}`}</Typography>
+        <Copyable value={usdtContract} label={t('Copy contract ID')} />
+      </View>}
       {!onDevice && node.connected && !nodeInfo && <Typography role="caption" muted accessibilityLiveRegion="polite">
         {t(failed ? 'Node details unavailable. Reopen to retry.' : 'Reading node details…')}
       </Typography>}
@@ -86,11 +94,11 @@ function ValidationFields({ onDevice, phoneNetwork, node }: Props) {
 export function RgbValidationDetails(props: Props) {
   const theme = useAppTheme();
   const { t } = useAppLanguage();
+  const [open, setOpen] = useState(false);
   return (
-    <Surface style={{ paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[1] }}>
-      <Collapsible title={t('Client-side validation')}>
-        <ValidationFields {...props} />
-      </Collapsible>
-    </Surface>
+    <>
+      <RgbSettingsRow label={t('Technical details')} detail={t('Library version, validation and contract IDs')} expanded={open} onPress={() => setOpen(v => !v)} />
+      {open && <View style={{ paddingHorizontal: theme.spacing[3.5], paddingBottom: theme.spacing[3.5] }}><ValidationFields {...props} /></View>}
+    </>
   );
 }

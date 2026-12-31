@@ -1,14 +1,14 @@
 // components/RgbOnDeviceSettings.tsx
 //
-// Settings › RGB › RGB on this phone (rgb-lib, on-chain, mainnet or Mutinynet).
-// Before it starts: pick the network (servers under Advanced), then Connect, or
-// restore this wallet's RGB data from the cloud backup or an exported file.
-// Connect looks for a cloud backup first and asks before restoring it.
-// Each network is a separate RGB wallet; once connected it can switch networks (an older app build keeps the first network). Once connected: status, back up now, export a file, the
-// servers, and turning it off. While an RGB node is connected it is the RGB
-// account and this wallet steps aside.
+// RGB on this phone (rgb-lib, on-chain): its state, and the controls that
+// Settings › RGB lays out on its pages. Before it starts: pick the network, then
+// Connect, or restore this wallet's RGB data from the cloud backup or an exported
+// file. Connect looks for a cloud backup first and asks before restoring it.
+// Each network is a separate RGB wallet; once connected it can switch networks (an
+// older app build keeps the first network). While an RGB node is connected it is
+// the RGB account and this wallet steps aside.
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Platform, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Alert } from '../utils/appAlert';
 import { Ionicons } from '@expo/vector-icons';
 import { File, Paths } from 'expo-file-system';
@@ -17,8 +17,9 @@ import { theme } from '../theme';
 import { useAppLanguage } from '../localization/useAppLanguage';
 import DatabaseService from '../services/DatabaseService';
 import { CHANNEL } from '../services/features';
+import { formatDayTime } from '../utils/day-time';
 import { rgbWalletErrorMessage } from '../utils/rgb-wallet';
-import { utexoUsdtContract } from '../services/protocols/utexoUsdt';
+import { RgbSettingsRow } from './rgb/RgbSettingsList';
 import { protocolManager, reconcileRgbOnDevice, switchRgbOnDeviceNetwork } from '../services/protocols';
 import {
   RGB_L1_ENABLED, loadRgbL1Network, saveRgbL1Network, isRgbLibNativeAvailable, loadRgbL1Host, saveRgbL1Endpoints,
@@ -63,25 +64,46 @@ export function rgbStartError(error?: string): string {
 type Phase = 'checking' | 'connecting' | 'restoring' | 'stopping' | 'saving';
 type Restore = { kind: 'cloud' } | { kind: 'file'; uri: string };
 
+export interface RgbBackupSummary {
+  /** A few words for the overview row. */
+  value: string;
+  /** The whole state, for the backup page. */
+  line: string;
+  /** The last change is not in the cloud. */
+  warning: boolean;
+  failed: boolean;
+  lastBackup?: string;
+}
+
+/** State and controls of RGB on this phone. A control is missing when it doesn't apply. */
 export interface RgbDeviceSections {
+  loading?: boolean;
   connected?: boolean;
   enabledNetwork?: RgbL1Network | null;
   network?: RgbL1Network;
-  backupStatus?: string;
-  backup?: React.ReactNode;
-  connection?: React.ReactNode;
   notice?: React.ReactNode;
+  /** Why this phone can't run RGB at all. */
+  unavailable?: string;
+  backupSummary?: RgbBackupSummary;
+  backUpNow?: () => void;
+  /** Rows of the backup page, once connected. */
+  backup?: React.ReactNode;
+  /** Network choice and Connect, before it is connected. */
+  setup?: React.ReactNode;
+  /** Bringing back data, before this network has any. */
+  restore?: React.ReactNode;
+  networks?: React.ReactNode;
+  servers?: React.ReactNode;
+  turnOff?: React.ReactNode;
+  shareLogs?: () => void;
 }
 
-export function RgbOnDeviceSettings({ walletId, nodeActive = false, backupOnly = false, onOpenNode, onChanged, children }: {
+export function RgbOnDeviceSettings({ walletId, nodeActive = false, onChanged, children }: {
   walletId: number;
   /** An RGB Lightning Node is connected: it is the RGB account, this wallet steps aside. */
   nodeActive?: boolean;
-  backupOnly?: boolean;
-  /** Lay out the same backup and connection controls separately in the RGB account. */
-  children?: (sections: RgbDeviceSections) => React.ReactElement;
-  onOpenNode?: () => void;
   onChanged?: () => void;
+  children: (sections: RgbDeviceSections) => React.ReactElement;
 }) {
   const { t } = useAppLanguage();
   const [loaded, setLoaded] = useState(false);
@@ -99,9 +121,10 @@ export function RgbOnDeviceSettings({ walletId, nodeActive = false, backupOnly =
   const [backupNeeded, setBackupNeeded] = useState<boolean | null>(null);
   const [cloud, setCloud] = useState<RgbBackupStatus>(rgbBackupStatus());
   const [showServers, setShowServers] = useState(false);
-  const [showNetworks, setShowNetworks] = useState(false);
   const [indexer, setIndexer] = useState('');
   const [proxy, setProxy] = useState('');
+  /** The servers in use, as opposed to what is being typed. */
+  const [savedHost, setSavedHost] = useState<{ indexerUrl: string; transportEndpoint: string } | null>(null);
   const [serversEdited, setServersEdited] = useState(false);
   const [endpointError, setEndpointError] = useState<string | null>(null);
   const [manifest, setManifest] = useState<{ network: RgbL1Network; at: number | null; unavailable?: boolean }>();
@@ -164,16 +187,17 @@ export function RgbOnDeviceSettings({ walletId, nodeActive = false, backupOnly =
     let live = true;
     setServersEdited(false);
     setEndpointError(null);
-    if (backupOnly || nodeActive) return;
+    if (nodeActive) return;
     const defaults = rgbL1Host(network);
     setIndexer(defaults.indexerUrl);
     setProxy(defaults.transportEndpoint);
+    setSavedHost(null);
     activeMnemonic(walletId)
       .then((mnemonic) => loadRgbL1Host(mnemonic, network))
-      .then((host) => { if (live) { setIndexer(host.indexerUrl); setProxy(host.transportEndpoint); } })
+      .then((host) => { if (live) { setIndexer(host.indexerUrl); setProxy(host.transportEndpoint); setSavedHost(host); } })
       .catch(() => undefined); // the defaults stay shown; refresh() reports a locked wallet
     return () => { live = false; };
-  }, [walletId, network, backupOnly, nodeActive]);
+  }, [walletId, network, nodeActive]);
 
   const label = RGB_L1_NETWORK_LABEL[network];
   const busy = phase !== null;
@@ -347,6 +371,7 @@ export function RgbOnDeviceSettings({ walletId, nodeActive = false, backupOnly =
     try {
       const mnemonic = await activeMnemonic(walletId);
       await saveRgbL1Endpoints(mnemonic, network, endpoints);
+      setSavedHost(endpoints ?? rgbL1Host(network));
       setServersEdited(false);
       if (protocolManager.getAdapterIfAvailable('RGB_L1')?.isConnected()) await protocolManager.disconnect('RGB_L1');
       const result = await reconcileRgbOnDevice();
@@ -389,193 +414,102 @@ export function RgbOnDeviceSettings({ walletId, nodeActive = false, backupOnly =
     void Share.share({ title: 'RGB diagnostics', message: report }).catch(() => ToastService.getInstance().error('Could not share the RGB diagnostics.'));
   };
 
-  const accent = theme.colors.primary[500];
-  const errorText = !!error && <Callout tone="error" message={error} style={styles.callout} />;
-  const renderSections = (sections: RgbDeviceSections) => children ? children({
-    connected, enabledNetwork: enabled, network: loaded ? network : undefined, ...sections,
-  }) : (
-    <View>
-      {sections.notice}
-      {sections.connection}
-      {sections.backup && <>
-        <Text accessibilityRole="header" style={styles.sectionLabel}>{t('Backup')}</Text>
-        {sections.backup}
-      </>}
-    </View>
-  );
-  const rowIcon = (name: keyof typeof Ionicons.glyphMap, tint: string = theme.colors.text.secondary) => (
-    <View style={[styles.icon, { backgroundColor: tint + '1A' }]}><Ionicons name={name} size={16} color={tint} /></View>
-  );
-  const chevron = <Ionicons name="chevron-forward" size={16} color={theme.colors.text.tertiary} />;
+  const shared: RgbDeviceSections = {
+    connected, enabledNetwork: enabled, network: loaded ? network : undefined,
+    notice: error ? <Callout tone="error" message={error} /> : undefined,
+  };
 
+  if (nodeActive) return children({ ...shared, connected: false });
   if (!RGB_L1_ENABLED || !isRgbLibNativeAvailable()) {
-    return renderSections({ backup: <View style={styles.section}><Text style={styles.description}>{t('RGB on this phone needs a newer app build.')}</Text></View> });
+    return children({ ...shared, unavailable: t('RGB on this phone needs a newer app build.') });
   }
-  if (!loaded) {
-    return renderSections({ backup: <View style={styles.section}><ActivityIndicator color={accent} /></View> });
-  }
+  if (!loaded) return children({ ...shared, loading: true });
 
-  if (nodeActive) {
-    return renderSections({ connection: (
-      <View style={styles.section}>
-        <Callout tone="info" message={`Your RGB Lightning Node is the RGB account while it’s connected. ${enabled
-          ? `RGB on this phone (${RGB_L1_NETWORK_LABEL[enabled]}) comes back when you remove the node.`
-          : 'To use RGB on this phone instead, remove the node connection first.'}`} />
-        {onOpenNode && <Button title={t('Manage RGB node')} variant="secondary" size="sm" onPress={onOpenNode} fullWidth />}
-      </View>
-    ) });
-  }
-
+  const defaults = rgbL1Host(network);
+  const serverValue = (saved: string | undefined, usual: string) => t(!saved || saved === usual ? 'Default' : 'Custom');
+  const toggleServers = () => setShowServers(v => !v);
   const servers = (
-    <View style={styles.fields}>
-      <Text style={styles.fieldLabel}>{t('Indexer (Esplora)')}</Text>
-      <TextInput accessibilityLabel="RGB indexer URL" style={styles.input} value={indexer} editable={!busy}
-        onChangeText={(v) => { setIndexer(v); setServersEdited(true); }}
-        autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholderTextColor={theme.colors.text.tertiary} />
-      <Text style={styles.description}>{t('Supplies Bitcoin transactions and confirmations for RGB anchors.')}</Text>
-      <Text style={styles.fieldLabel}>{t('RGB proxy')}</Text>
-      <TextInput accessibilityLabel="RGB proxy endpoint" style={styles.input} value={proxy} editable={!busy}
-        onChangeText={(v) => { setProxy(v); setServersEdited(true); }}
-        autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholderTextColor={theme.colors.text.tertiary} />
-      <Text style={styles.description}>{t('Your RGB invoices include this endpoint so senders can deliver consignments.')}</Text>
-      {!!endpointError && <Callout tone="error" message={endpointError} />}
-      {connected ? (
-        <View style={styles.inlineActions}>
-          <TouchableOpacity accessibilityRole="button" style={styles.textButton} disabled={busy} onPress={() => { const d = rgbL1Host(network); setIndexer(d.indexerUrl); setProxy(d.transportEndpoint); void saveEndpoints(null); }}>
-            <Text style={styles.secondaryAction}>{t('Use defaults')}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" style={styles.textButton} disabled={busy} onPress={() => void saveEndpoints({ indexerUrl: indexer, transportEndpoint: proxy })}>
-            <Text style={styles.action}>{t('Save and reconnect')}</Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <View style={styles.inlineActions}>
-          <TouchableOpacity accessibilityRole="button" style={styles.textButton} disabled={busy} onPress={() => { const d = rgbL1Host(network); setIndexer(d.indexerUrl); setProxy(d.transportEndpoint); setServersEdited(true); }}>
-            <Text style={styles.secondaryAction}>{t('Use defaults')}</Text>
-          </TouchableOpacity>
+    <>
+      <RgbSettingsRow label={t('Indexer')} detail={t('Reads Bitcoin transactions and confirmations')} expanded={showServers}
+        value={serverValue(savedHost?.indexerUrl, defaults.indexerUrl)} onPress={toggleServers} />
+      <RgbSettingsRow label={t('RGB proxy')} detail={t('Delivers transfer data between wallets')} expanded={showServers}
+        value={serverValue(savedHost?.transportEndpoint, defaults.transportEndpoint)} onPress={toggleServers} />
+      {showServers && (
+        <View style={styles.fields}>
+          <Text style={styles.fieldLabel}>{t('Indexer (Esplora)')}</Text>
+          <TextInput accessibilityLabel="RGB indexer URL" style={styles.input} value={indexer} editable={!busy}
+            onChangeText={(v) => { setIndexer(v); setServersEdited(true); }}
+            autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholderTextColor={theme.colors.text.tertiary} />
+          <Text style={styles.fieldLabel}>{t('RGB proxy')}</Text>
+          <TextInput accessibilityLabel="RGB proxy endpoint" style={styles.input} value={proxy} editable={!busy}
+            onChangeText={(v) => { setProxy(v); setServersEdited(true); }}
+            autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholderTextColor={theme.colors.text.tertiary} />
+          <Text style={styles.description}>{t('Your RGB invoices include this endpoint so senders can deliver consignments.')}</Text>
+          {!!endpointError && <Callout tone="error" message={endpointError} />}
+          <View style={styles.inlineActions}>
+            <TouchableOpacity accessibilityRole="button" style={styles.textButton} disabled={busy} onPress={() => {
+              setIndexer(defaults.indexerUrl);
+              setProxy(defaults.transportEndpoint);
+              if (connected) void saveEndpoints(null);
+              else setServersEdited(true);
+            }}>
+              <Text style={styles.secondaryAction}>{t('Use defaults')}</Text>
+            </TouchableOpacity>
+            {connected && <TouchableOpacity accessibilityRole="button" style={styles.textButton} disabled={busy}
+              onPress={() => void saveEndpoints({ indexerUrl: indexer, transportEndpoint: proxy })}>
+              <Text style={styles.action}>{t('Save and reconnect')}</Text>
+            </TouchableOpacity>}
+          </View>
         </View>
       )}
-    </View>
-  );
-
-  const contractId = utexoUsdtContract(network);
-  const contractDetails = contractId && (
-    <View style={styles.section}>
-      <Text style={styles.label}>Utexo USDT · {label}</Text>
-      <Text selectable style={styles.description}>{contractId}</Text>
-    </View>
-  );
-  const serverSettings = (
-    <>
-      <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: showServers }} onPress={() => setShowServers((v) => !v)}
-        activeOpacity={0.7} style={styles.row}>
-        {rowIcon('server-outline')}
-        <View style={styles.text}>
-          <Text style={styles.label}>{t('Indexer and RGB proxy')}</Text>
-          <Text style={styles.description} numberOfLines={1}>{label}</Text>
-        </View>
-        <Ionicons name={showServers ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.text.tertiary} />
-      </TouchableOpacity>
-      {showServers && servers}
     </>
   );
-
-  const diagnostics = (
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('Share RGB diagnostics')} onPress={shareDiagnostics}
-      activeOpacity={0.7} style={[styles.row, styles.divider]}>
-      {rowIcon('document-text-outline')}
-      <View style={styles.text}>
-        <Text style={styles.label}>{t('Diagnostics')}</Text>
-        <Text style={styles.description}>{t('Connection steps and errors, to share with support')}</Text>
-      </View>
-      <Ionicons name="share-outline" size={18} color={theme.colors.text.tertiary} />
-    </TouchableOpacity>
-  );
+  const turnOffRow = (connected || enabled) ? (
+    <RgbSettingsRow icon="power-outline" danger label={t('Turn off RGB on this phone')} detail={t('Your RGB data stays on this phone')}
+      disabled={busy} busy={phase === 'stopping'} onPress={turnOff} />
+  ) : undefined;
+  const common: RgbDeviceSections = { ...shared, servers, turnOff: turnOffRow, shareLogs: shareDiagnostics };
 
   if (connected) {
-    const cloudWarn = cloud.state === 'failed' || (backupNeeded && cloud.state !== 'backing-up');
-    const cloudColor = cloudWarn ? theme.colors.warning[500] : accent;
+    const failed = cloud.state === 'failed' || cloud.state === 'conflict';
+    const backingUp = cloud.state === 'backing-up';
     const checked = manifest?.network === enabled ? manifest : undefined;
-    const cloudLine = cloud.state === 'backing-up' ? t('Backing up…')
-      : cloud.state === 'failed' ? t('Last backup failed · {reason}').replace('{reason}', cloud.error ?? t('Retries after the next change'))
+    const lastAt = cloud.lastBackupAt ?? checked?.at ?? null;
+    const lastBackup = lastAt != null ? formatDayTime(lastAt, t) : undefined;
+    const noBackup = !backingUp && !failed && lastAt == null && !!checked && !checked.unavailable;
+    const line = backingUp ? t('Backing up…')
+      : failed ? t('Last backup failed · {reason}').replace('{reason}', cloud.error ?? t('Retries after the next change'))
       : backupNeeded ? t('Changed since the last backup · backs up automatically')
-      : cloud.lastBackupAt != null ? t(backupNeeded === false ? 'Up to date · {date}' : 'Last cloud backup · {date}').replace('{date}', new Date(cloud.lastBackupAt).toLocaleString())
-      : !enabled ? t('Backup status unavailable')
+      : cloud.lastBackupAt != null ? t(backupNeeded === false ? 'Up to date · {date}' : 'Last cloud backup · {date}').replace('{date}', lastBackup!)
+      : !enabled || checked?.unavailable ? t('Backup status unavailable')
       : !checked ? t('Checking cloud backup…')
-      : checked.unavailable ? t('Backup status unavailable')
-      : checked.at == null ? t('No cloud backup yet')
-      : t('Last cloud backup · {date}').replace('{date}', new Date(checked.at).toLocaleString());
-    const connection = (
-      <View>
-        <View style={styles.row}>
-          {rowIcon('checkmark-circle', theme.colors.success[500])}
-          <View style={styles.text}>
-            <Text style={styles.label}>{t('Connected')} · {label}</Text>
-            <Text style={styles.description} numberOfLines={1}>
-              {t(canSwitch ? 'Separate balances and backups for each network' : RGB_L1_UPDATE_TO_SWITCH)}
-            </Text>
-          </View>
-          {busy ? <ActivityIndicator color={accent} /> : canSwitch && (
-            <TouchableOpacity accessibilityRole="button" style={styles.textButton} accessibilityLabel={t('Choose RGB network')} accessibilityState={{ expanded: showNetworks }} onPress={() => setShowNetworks(v => !v)}>
-              <Text style={styles.action}>{t('Switch')}</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-        {showNetworks && canSwitch && <View style={styles.section}>
-          {RGB_L1_NETWORKS.map(n => <TouchableOpacity key={n} accessibilityRole="button"
-            accessibilityLabel={`Use ${RGB_L1_NETWORK_LABEL[n]}`} accessibilityState={{ selected: n === network, disabled: busy || n === network }}
-            disabled={busy || n === network} onPress={() => { setShowNetworks(false); switchNetwork(n); }} style={styles.row}>
-            <View style={styles.text}>
-              <Text style={styles.label}>{RGB_L1_NETWORK_LABEL[n]}</Text>
-              <Text style={styles.description}>{n === 'mainnet' ? 'Real funds' : 'Test funds'} · {n === network ? 'Connected' : ready.includes(n) ? 'Wallet on this phone' : 'Set up or restore wallet'}</Text>
-            </View>
-            <Ionicons name={n === network ? 'checkmark-circle' : 'chevron-forward'} size={20} color={n === network ? accent : theme.colors.text.tertiary} />
-          </TouchableOpacity>)}
-        </View>}
-        {contractDetails}
-        {!backupOnly && serverSettings}
-        {!backupOnly && diagnostics}
-        {!backupOnly && <TouchableOpacity accessibilityRole="button" onPress={turnOff} disabled={busy} activeOpacity={0.7} style={[styles.row, styles.divider]}>
-          {rowIcon('power-outline')}
-          <View style={styles.text}>
-            <Text style={[styles.label, styles.danger]}>{t('Disconnect')}</Text>
-            <Text style={styles.description}>{t('Your RGB data stays on this phone')}</Text>
-          </View>
-        </TouchableOpacity>}
-      </View>
-    );
+      : noBackup ? t('No cloud backup yet')
+      : t('Last cloud backup · {date}').replace('{date}', lastBackup!);
+    const value = backingUp ? t('Backing up…')
+      : failed ? t('Failed')
+      : backupNeeded ? t('Waiting')
+      : lastBackup ?? (noBackup ? t('None yet') : !checked && enabled ? t('Checking…') : t('Unavailable'));
+    const backupSummary: RgbBackupSummary = { value, line, failed, lastBackup, warning: failed || noBackup || (!!backupNeeded && !backingUp) };
+    const uploadBusy = busy || exporting || backingUp;
     const backup = (
-      <View>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('Back up RGB data now')} accessibilityHint={cloudLine} onPress={backupNow}
-          disabled={busy || exporting || cloud.state === 'backing-up'} activeOpacity={0.7} style={styles.row}>
-          {rowIcon(cloud.state === 'failed' ? 'cloud-offline-outline' : 'cloud-done-outline', cloudColor)}
-          <View style={styles.text}>
-            <Text style={styles.label}>{t('Cloud backup')}</Text>
-            <Text style={styles.description}>{children ? t('Backs up after every send and receive') : cloudLine}</Text>
-            {cloud.lastBackupAt != null && (cloudWarn || cloud.state === 'backing-up') && (
-              <Text style={styles.description}>{t('Last cloud backup · {date}').replace('{date}', new Date(cloud.lastBackupAt).toLocaleString())}</Text>
-            )}
-          </View>
-          {cloud.state === 'backing-up' ? <ActivityIndicator color={accent} /> : <Text style={[styles.action, { maxWidth: '32%' }]}>{t('Back up now')}</Text>}
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" onPress={exportFile} disabled={busy || exporting || cloud.state === 'backing-up'} activeOpacity={0.7} style={[styles.row, styles.divider]}>
-          {rowIcon('share-outline')}
-          <View style={styles.text}>
-            <Text style={styles.label}>{t('Export backup file')}</Text>
-            <Text style={styles.description} numberOfLines={1}>{t('Encrypted with your recovery phrase')}</Text>
-          </View>
-          {exporting ? <ActivityIndicator color={accent} /> : chevron}
-        </TouchableOpacity>
-        <View style={[styles.row, styles.divider]}>
-          {rowIcon('cloud-download-outline')}
-          <View style={styles.text}>
-            <Text style={styles.label}>{t('Restore')}</Text>
-            <Text style={styles.description}>{t('Restore on a phone without RGB data for this wallet and network.')}</Text>
-          </View>
-        </View>
-      </View>
+      <>
+        <RgbSettingsRow icon={failed ? 'cloud-offline-outline' : 'cloud-done-outline'} warning={backupSummary.warning}
+          label={t('Cloud backup')} detail={failed && lastBackup ? `${line}\n${t('Last cloud backup · {date}').replace('{date}', lastBackup)}` : line}
+          accessibilityLabel={t('Back up RGB data now')} accessibilityHint={line}
+          action={t('Back up now')} busy={backingUp} disabled={uploadBusy} onPress={() => void backupNow()} />
+        <RgbSettingsRow icon="share-outline" label={t('Export backup file')} detail={t('Encrypted with your recovery phrase')}
+          busy={exporting} disabled={uploadBusy} onPress={() => void exportFile()} />
+        <RgbSettingsRow icon="cloud-download-outline" label={t('Restore')}
+          detail={t('Restore on a phone without RGB data for this wallet and network.')} />
+      </>
     );
-    return renderSections({ connection, backup, backupStatus: cloudLine, notice: errorText });
+    const networks = canSwitch ? RGB_L1_NETWORKS.map(n => (
+      <RgbSettingsRow key={n} label={RGB_L1_NETWORK_LABEL[n]} selected={n === network} disabled={busy || n === network}
+        accessibilityLabel={`Use ${RGB_L1_NETWORK_LABEL[n]}`}
+        detail={`${t(n === 'mainnet' ? 'Real funds' : 'Test funds')} · ${t(n === network ? 'Connected' : ready.includes(n) ? 'Wallet on this phone' : 'Not set up yet')}`}
+        onPress={() => switchNetwork(n)} />
+    )) : <RgbSettingsRow icon="lock-closed-outline" label={label} detail={RGB_L1_UPDATE_TO_SWITCH} />;
+    return children({ ...common, backupSummary, backUpNow: () => void backupNow(), backup, networks });
   }
 
   // Not connected: choose the network, then connect; or restore what you had.
@@ -583,93 +517,53 @@ export function RgbOnDeviceSettings({ walletId, nodeActive = false, backupOnly =
     : phase === 'connecting' ? (slowConnection ? 'Synchronizing RGB wallet…' : 'Connecting…')
     : phase === 'restoring' ? 'Restoring…'
     : enabled ? 'Try again' : 'Connect';
-  const connection = (
-    <View>
-      <View style={styles.section}>
-        <Text style={styles.label}>Network</Text>
-        {locked ? (
-          <View style={styles.locked}>
-            <Ionicons name="lock-closed-outline" size={14} color={theme.colors.text.secondary} />
-            <Text style={[styles.description, styles.text]}>{RGB_L1_NETWORK_LABEL[locked]} · {RGB_L1_UPDATE_TO_SWITCH}</Text>
-          </View>
-        ) : (
-          <>
-            <SegmentedTabs scrollable
-              options={RGB_L1_NETWORKS.map((n) => ({ key: n, label: RGB_L1_NETWORK_LABEL[n], disabled: busy }))}
-              value={network} onChange={setNetwork} />
-            <Text style={styles.description}>
-              {network === 'mainnet' ? 'Real bitcoin and RGB assets. ' : 'Test bitcoin, no value. '}
-              Each network is a separate RGB wallet. RGB assets need more than your recovery
-              phrase: they are backed up to the cloud after every send and receive, and you can
-              export a backup file.
-            </Text>
-            {CHANNEL === 'beta' && <Text style={styles.description}>Choose Signet for Utexo Mint or Mutinynet for faucet assets.</Text>}
-          </>
-        )}
-        {contractDetails}
-        {enabled && !busy && (
-          <Text style={styles.description}>On for {RGB_L1_NETWORK_LABEL[enabled]} but not connected.</Text>
-        )}
-        {!error && !busy && enabled && lastFailure && (
-          <Callout tone="error" message={`Last connection${lastFailure.network ? ` (${RGB_L1_NETWORK_LABEL[lastFailure.network as RgbL1Network] ?? lastFailure.network})` : ''} failed. ${rgbWalletErrorMessage(lastFailure.message, 'connect')} The full error is in diagnostics below.`} />
-        )}
-        {(!backupOnly || locked || ready.includes(network) || enabled) && <Button title={connectTitle} size="sm" onPress={connect} disabled={busy} loading={phase === 'connecting' || phase === 'checking'} fullWidth style={styles.primary} />}
-      </View>
-      {!backupOnly && serverSettings}
-      {!backupOnly && diagnostics}
-      {!backupOnly && enabled && (
-        <TouchableOpacity accessibilityRole="button" onPress={turnOff} disabled={busy} activeOpacity={0.7} style={[styles.row, styles.divider]}>
-          {rowIcon('power-outline')}
-          <View style={styles.text}>
-            <Text style={[styles.label, styles.danger]}>Turn off</Text>
-            <Text style={styles.description} numberOfLines={1}>Stop trying to connect RGB on this phone</Text>
-          </View>
-        </TouchableOpacity>
-      )}
-    </View>
-  );
-  const backup = !locked && !ready.includes(network) ? (
-    <View>
-      <TouchableOpacity accessibilityRole="button" onPress={restoreCloud} disabled={busy} activeOpacity={0.7} style={styles.row}>
-        {rowIcon('cloud-download-outline')}
-        <View style={styles.text}>
-          <Text style={styles.label}>{t('Restore from cloud')}</Text>
-          <Text style={styles.description} numberOfLines={1}>{t('This wallet’s automatic backup on {network}').replace('{network}', label)}</Text>
-        </View>
-        {phase === 'restoring' ? <ActivityIndicator color={accent} /> : chevron}
-      </TouchableOpacity>
-      <TouchableOpacity accessibilityRole="button" onPress={restoreFile} disabled={busy} activeOpacity={0.7} style={[styles.row, styles.divider]}>
-        {rowIcon('document-attach-outline')}
-        <View style={styles.text}>
-          <Text style={styles.label}>{t('Restore from a backup file')}</Text>
-          <Text style={styles.description} numberOfLines={1}>{t('A file you exported before')}</Text>
-        </View>
-        {chevron}
-      </TouchableOpacity>
-    </View>
-  ) : (
+  const setup = (
     <View style={styles.section}>
-      <Text style={styles.description}>{t('Connect the wallet on this phone to back up its data on {network}.').replace('{network}', label)}</Text>
+      <Text style={styles.label}>{t('Network')}</Text>
+      {locked ? (
+        <View style={styles.locked}>
+          <Ionicons name="lock-closed-outline" size={14} color={theme.colors.text.secondary} />
+          <Text style={[styles.description, styles.text]}>{RGB_L1_NETWORK_LABEL[locked]} · {RGB_L1_UPDATE_TO_SWITCH}</Text>
+        </View>
+      ) : (
+        <>
+          <SegmentedTabs scrollable
+            options={RGB_L1_NETWORKS.map((n) => ({ key: n, label: RGB_L1_NETWORK_LABEL[n], disabled: busy }))}
+            value={network} onChange={setNetwork} />
+          <Text style={styles.description}>
+            {network === 'mainnet' ? 'Real bitcoin and RGB assets. ' : 'Test bitcoin, no value. '}
+            Each network is a separate RGB wallet. RGB assets need more than your recovery
+            phrase: they are backed up to the cloud after every send and receive, and you can
+            export a backup file.
+          </Text>
+          {CHANNEL === 'beta' && <Text style={styles.description}>Choose Signet for Utexo Mint or Mutinynet for faucet assets.</Text>}
+        </>
+      )}
+      {enabled && !busy && (
+        <Text style={styles.description}>On for {RGB_L1_NETWORK_LABEL[enabled]} but not connected.</Text>
+      )}
+      {!error && !busy && enabled && lastFailure && (
+        <Callout tone="error" message={`Last connection${lastFailure.network ? ` (${RGB_L1_NETWORK_LABEL[lastFailure.network as RgbL1Network] ?? lastFailure.network})` : ''} failed. ${rgbWalletErrorMessage(lastFailure.message, 'connect')} The logs you can share below have the full error.`} />
+      )}
+      <Button title={connectTitle} size="sm" onPress={connect} disabled={busy} loading={phase === 'connecting' || phase === 'checking'} fullWidth style={styles.primary} />
     </View>
   );
-  return renderSections({ connection, backup, notice: errorText });
+  const restore = !locked && !ready.includes(network) ? (
+    <>
+      <RgbSettingsRow icon="cloud-download-outline" label={t('Restore from cloud')} busy={phase === 'restoring'} disabled={busy} onPress={restoreCloud}
+        detail={t('This wallet’s automatic backup on {network}').replace('{network}', label)} />
+      <RgbSettingsRow icon="document-attach-outline" label={t('Restore from a backup file')} detail={t('A file you exported before')}
+        disabled={busy} onPress={() => void restoreFile()} />
+    </>
+  ) : undefined;
+  return children({ ...common, setup, restore });
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2], paddingHorizontal: theme.spacing[2.5], minHeight: 44, paddingVertical: theme.spacing[1] },
   section: { paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2], gap: theme.spacing[2] },
-  sectionLabel: {
-    fontSize: theme.typography.fontSize.xs, fontWeight: '700', color: theme.colors.text.tertiary, textTransform: 'uppercase', letterSpacing: 0.6,
-    paddingHorizontal: theme.spacing[4], paddingTop: theme.spacing[4], paddingBottom: theme.spacing[1],
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border.light,
-  },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border.light },
-  icon: { width: 24, height: 24, borderRadius: theme.borderRadius.full, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, minWidth: 0 },
   label: { fontSize: theme.typography.fontSize.sm, fontWeight: '600', color: theme.colors.text.primary },
   description: { fontSize: theme.typography.fontSize.xs, color: theme.colors.text.secondary, marginTop: 2 },
-  danger: { color: theme.colors.error[500] },
-  callout: { marginHorizontal: theme.spacing[4], marginBottom: theme.spacing[3] },
   primary: { marginTop: theme.spacing[2] },
   locked: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[1.5] },
   action: { fontSize: theme.typography.fontSize.sm, fontWeight: '600', color: theme.colors.primary[500] },

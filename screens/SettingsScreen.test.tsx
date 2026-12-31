@@ -118,8 +118,7 @@ describe('RGB recovery when new device-wallet setup is held', () => {
     fireEvent.press(screen.getByLabelText('Accounts & networks'));
     fireEvent.press(screen.getByLabelText('RGB account settings'));
     await act(async () => {});
-    fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
-    expect(screen.getByLabelText('This phone')).toBeTruthy();
+    expect(screen.getByLabelText('Where RGB runs: This phone')).toBeTruthy();
   });
 });
 
@@ -174,13 +173,17 @@ test('account pages expose supported controls and back returns to the account li
   expect(screen.queryByLabelText('Use this account')).toBeNull();
   expect(screen.queryByText('Change network')).toBeNull();
   expect(screen.getByLabelText('RGB status: Not connected')).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Connection & validation' }));
-  expect(screen.getByLabelText('This phone')).toBeTruthy();
   // The node's how-to and connect live on their own screen.
   expect(screen.queryByText('How to connect')).toBeNull();
-  fireEvent.press(screen.getByLabelText('RGB node'));
+  fireEvent.press(screen.getByLabelText('Where RGB runs: This phone'));
+  expect(screen.getByText('Where RGB runs')).toBeTruthy();
   fireEvent.press(screen.getByLabelText('Connect an RGB node'));
   expect(navigation.navigate).toHaveBeenCalledWith('RgbNode');
+  // Back closes the page, then the account.
+  fireEvent.press(screen.getByLabelText('Back'));
+  expect(screen.getByLabelText('RGB status: Not connected')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Back'));
+  expect(screen.getByLabelText('RGB account settings')).toBeTruthy();
 });
 
 const openSecurity = async () => {
@@ -263,6 +266,11 @@ test('security explains both recovery requirements and opens RGB backup manageme
   await act(async () => {});
   fireEvent.press(screen.getByLabelText('Security & backup'));
   expect(screen.getByText(/Keep both your recovery phrase/)).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('RGB data backup'));
+  await act(async () => {});
+  expect(screen.queryByTestId('rgb-account-summary')).toBeNull();
+  // Back returns to Security & backup, not to the RGB account.
+  fireEvent.press(screen.getByLabelText('Back'));
   expect(screen.getByLabelText('RGB data backup')).toBeTruthy();
 });
 

@@ -38,6 +38,10 @@ Includes what 0.21.0 shipped without its own entry here.
   has labeled copy and share actions.
 
 ### Changed
+- **RGB settings are organized by question.** The overview shows assets, free
+  receive slots, the last backup and the network, and each row opens one page.
+  A backup that failed is shown at the top with its action. Servers,
+  maintenance and turning RGB off are under Advanced.
 - **Clearer payments.** The app says when a payment never left, shows one fee
   estimate for RGB transfers, names what a request is waiting for, and reminds
   wallets without a backup.

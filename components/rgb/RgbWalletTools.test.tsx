@@ -19,19 +19,9 @@ const device = { protocolName: 'RGB_L1', isConnected: () => true, listUnspents: 
 
 beforeEach(() => { mockAdapter = device; });
 
-test('shows UTXO & Slot management for RGB on this phone without offering asset issuance', () => {
-  const screen = render(<RgbWalletTools />);
-  fireEvent.press(screen.getByLabelText('Manage UTXOs & Slots'));
-  expect(screen.getByText('UTXO sheet open')).toBeTruthy();
-  expect(screen.queryByLabelText('Issue an asset')).toBeNull();
-});
-
-test('the node over NWC shows only what its connection allows, and never issuing', () => {
-  mockAdapter = { protocolName: 'RGB_LN', isConnected: () => true, walletType: () => 'rln', hasRlnMethod: (m: string) => m === 'rln_list_unspents' };
-  const screen = render(<RgbWalletTools />);
-  expect(screen.getByLabelText('Manage UTXOs & Slots')).toBeTruthy();
-  expect(screen.queryByLabelText('Issue an asset')).toBeNull();
-  mockAdapter = { ...mockAdapter, hasRlnMethod: () => false };
+test('a wallet without maintenance shows nothing', () => {
+  expect(render(<RgbWalletTools />).toJSON()).toBeNull();
+  mockAdapter = { protocolName: 'RGB_LN', isConnected: () => true, walletType: () => 'rln', hasRlnMethod: () => true };
   expect(render(<RgbWalletTools />).toJSON()).toBeNull();
 });
 
