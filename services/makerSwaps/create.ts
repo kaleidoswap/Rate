@@ -178,7 +178,7 @@ export async function fundSubmarine(ctx: SwapContext, id: string): Promise<Maker
   } catch (error) {
     // Only a refusal that can't have sent anything reopens the swap; otherwise the chain decides.
     const message = swapErrorText(error)
-    if (/insufficient/i.test(`${(error as { code?: string })?.code ?? ''} ${message}`)) {
+    if (/insufficient|not enough bitcoin/i.test(`${(error as { code?: string })?.code ?? ''} ${message}`)) {
       await updateSwap(ctx.walletId, id, { fundingStartedAt: undefined })
     }
     throw error

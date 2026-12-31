@@ -356,8 +356,8 @@ describe('on-chain → on-chain', () => {
   })
   test('without funds nothing is marked paid, and it can be tried again', async () => {
     const w = world(); await pair(w, 'BTC', 'USDT-RGB')
-    w.rgb.sendTransaction.mockRejectedValueOnce(new Error('Insufficient funds'))
-    await expect(payPair(w.ctx, 'sub1')).rejects.toThrow('Insufficient')
+    w.rgb.sendTransaction.mockRejectedValueOnce(new Error('InsufficientBitcoins: needed: 52214, available: 51620'))
+    await expect(payPair(w.ctx, 'sub1')).rejects.toThrow('this needs 52,214 sats with the network fee, and you have 51,620. Nothing was paid.')
     expect(swapPhase(await getSwap(1, 'rev1'))).toBe('unpaid')
     expect(await payPair(w.ctx, 'sub1')).toBe('sent')
   })

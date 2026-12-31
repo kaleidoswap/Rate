@@ -8,8 +8,11 @@ let loading: Promise<typeof SwapSdk> | null = null
 export function swapErrorText(error: unknown): string {
   const { inner } = (error ?? {}) as { inner?: unknown }
   const detail = Array.isArray(inner) ? inner[0] : (inner as { message?: unknown } | undefined)?.message
-  if (typeof detail === 'string' && detail) return detail
-  return error instanceof Error ? error.message : String(error)
+  const text = typeof detail === 'string' && detail ? detail : error instanceof Error ? error.message : String(error)
+  const short = /InsufficientBitcoins: needed: (\d+), available: (\d+)/.exec(text)
+  if (!short) return text
+  const [needed, held] = short.slice(1).map((n) => Number(n).toLocaleString('en-US'))
+  return `Not enough bitcoin: this needs ${needed} sats with the network fee, and you have ${held}. Nothing was paid.`
 }
 
 /** The native swap SDK, loaded on first use: builds without it keep working, without swaps. */

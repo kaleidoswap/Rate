@@ -167,7 +167,7 @@ export async function payMakerSwap(id: string, network: Network): Promise<MakerP
   } catch (error) {
     if (definitelyNotSent(error)) {
       await patchMakerV2Swap(id, { startedAt: undefined });
-      throw error;
+      throw new Error(swapErrorText(error), { cause: error });
     }
     // Anything else may have gone out: paying again could pay twice.
     return { state: 'unconfirmed' };
