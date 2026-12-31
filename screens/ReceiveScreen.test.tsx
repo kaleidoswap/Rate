@@ -200,6 +200,9 @@ test('applies the exact RGB amount and inline settings together, clearing stale 
     amount: 1_250_001, witness: false, duration_seconds: 86_400, min_confirmations: 3 });
   expect(ui.getByText(updated)).toBeTruthy();
   expect(ui.getByText('Private · 1 day · 3 confirmations')).toBeTruthy();
+  expect(ui.getByText('RGB invoice · 1,250001 USD')).toBeTruthy();
+  expect(ui.getByText('Waiting for 1,250001 USD')).toBeTruthy();
+  expect(ui.getByText(/^Keep Rate open: your phone has to accept this transfer/)).toBeTruthy();
 });
 
 test('a late RGB invoice never replaces a different asset request', async () => {

@@ -1,4 +1,5 @@
 import { runReceiveOperation as boundedBalanceRead } from '../utils/receive-session';
+import { BackupReminder } from '../components/BackupReminder';
 import { WalletSetupPrompt } from '../components/WalletSetupPrompt';
 import { useAppSelector } from '../store/hooks';
 import { bitcoinByNetwork, btcBalanceFromProtocols, headlineBitcoin, mainnetBitcoinByNetwork, summarizeBitcoinBalances, withProtocolBalance, type BtcBalanceState } from '../utils/wallet-balance-summary';
@@ -731,7 +732,10 @@ export default function DashboardScreen({ navigation }: Props) {
   ), [protocolBalances, summaryChannels, rgbBalanceIsLightning, testProtocols]);
   const headline = headlineBitcoin(bitcoinSummary);
   const availableBtc = headline.available;
-  const pendingBtc = headline.testOnly ? 0 : bitcoinSummary.unavailable;
+  const pendingBtc = headline.testOnly ? Math.max(0, bitcoinSummary.test - bitcoinSummary.testAvailable) : bitcoinSummary.unavailable;
+  // Also true for an empty wallet whose accounts are all on test networks.
+  const heldAccounts = Object.keys(protocolBalances ?? {});
+  const testOnly = headline.testOnly || (heldAccounts.length > 0 && heldAccounts.every(account => testProtocols.has(account)));
 
   // The shared asset inventory, fed with this screen's own bitcoin figures (live
   // per account, or the last known ones) and, until the accounts answer, the
@@ -1062,6 +1066,8 @@ export default function DashboardScreen({ navigation }: Props) {
             <Text style={styles.retryText}>Retry</Text>
           </TouchableOpacity>
         )}
+        {activeWallet?.id != null && displayingCurrentWallet && (totalBalance > 0 || tokens.some(token => Number(token.balance) > 0)) &&
+          <BackupReminder key={activeWallet.id} walletId={activeWallet.id} />}
         <View style={styles.walletCard}>
           {balanceUnavailable ? (
             <View style={styles.unavailableCard}>
@@ -1092,6 +1098,7 @@ export default function DashboardScreen({ navigation }: Props) {
             stale={!!connectionError || !!balanceWarning || offlineAccounts.length > 0 || showingSnapshot}
             lastUpdatedAt={balanceUpdatedAt}
             testBtc={bitcoinSummary.test}
+            testOnly={testOnly}
             testNetworks={testNetworks}
             assetRows={breakdownAssetRows(tokens, { foldedUsdAssetIds: isLite ? liteUsdAssetIds : undefined, testProtocols })}
             rgbBalanceIsLightning={rgbBalanceIsLightning}
@@ -1107,7 +1114,7 @@ export default function DashboardScreen({ navigation }: Props) {
             }}
             primaryText={denominatedTotal.primary}
             primaryUnitLabel={denominatedTotal.unitLabel}
-            secondaryText={headline.testOnly ? 'Test funds' : denominatedTotal.secondary}
+            secondaryText={testOnly ? undefined : denominatedTotal.secondary}
             onCycleDenomination={cycleDenomination}
             onChainBalance={getTotalBtcBalance()}
             lightningBalance={offChainBalance}

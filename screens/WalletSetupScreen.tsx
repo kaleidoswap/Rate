@@ -17,6 +17,7 @@ import {
   KeyboardAvoidingView,
 } from 'react-native';
 import { useAppDispatch } from '../store/hooks';
+import { markSeedBackedUp } from '../utils/seedBackup';
 import { BackupWordCheck, backupWordsMatch } from '../components/BackupWordCheck';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -212,7 +213,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
         if (wallet) {
           setCreatedWalletId(wallet.id || null);
           if (wallet.id != null && backupConfirmed) {
-            void AsyncStorage.setItem(`rate:seed-backed-up:${wallet.id}`, '1').catch(() => {});
+            void markSeedBackedUp(wallet.id).catch(() => {});
           }
           dispatch(setInitialized(true));
           dispatch(setUnlocked(true));

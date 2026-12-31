@@ -129,6 +129,7 @@ test('Send pays RGB on this phone at the chosen speed: Normal by default, the qu
     const rgb = previewTarget({ kind: 'rgb', raw: 'rgb:invoice', rgbInvoice: 'rgb:invoice' }, undefined, 'req-speed-asset', { asset, networks: ['mutinynet'] });
     const slow = (await quotePaymentOffers(rgb)).find(o => o.route.sourceId === 'rgb-asset')!;
     expect(slow.quote?.feeSat).toBe(900);
+    expect(rgbL1FeeOptions('asset')!.find(o => o.speed === 'slow')!.feeSat).toBe(900);
     setRgbL1FeeSpeed('fast'); // a change after the quote doesn't alter what was reviewed
     await executePaymentOffer(rgb, slow, 'speed-2');
     expect(wallet.sendAsset).toHaveBeenLastCalledWith({ token: USDT.id, recipient: 'rgb:invoice', amount: 2_500_000, feeRate: 3 });

@@ -9,6 +9,7 @@ import { ReceiveOutcomeCard } from '../components/receive/ReceiveOutcomeCard';
 import { receivePresentation } from '../utils/receive-presentation';
 import { useForegroundClock } from '../hooks/useForegroundClock';
 import { InvoiceExpiry, invoiceExpiry } from '../components/payments/InvoiceExpiry';
+import { deadlineLabel } from '../utils/deadline-label';
 import { PaymentNetworkLabel } from '../components/payments/PaymentNetworkLabel';
 // screens/ReceiveScreen.tsx
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -1625,9 +1626,17 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   if (mintReceipt) receivedTicker = mintMatched ? 'Utexo USDT' : 'RGB asset';
   else if (depositMonitor.assetId === 'MULTIPLE') receivedTicker = 'Multiple assets';
   else if (depositMonitor.assetId === 'BTC') receivedTicker = 'BTC';
+  const rgbDeadline = receiveMethods.find(m => m.layer === 'rgb')?.expiresAt;
+  // RGB on this phone has to accept the transfer before the sender can broadcast it.
+  const acceptsOnDevice = assetFamily === 'RGB' && !!receiveMethods.some(m => m.layer === 'rgb') && rgbAccountIsOnDevice();
+  const waitingHint = acceptsOnDevice && monitorStatus !== 'pending'
+    ? `Keep Rate open: your phone has to accept this transfer. If you close it, reopen it before ${deadlineLabel(rgbDeadline)}.`
+    : claimsOnDevice ? 'Keep this screen open until it arrives' : undefined;
+  const requestedLabel = assetFamily !== 'RGB' ? undefined
+    : requestedRgbAmount ?? (selectedAsset.asset_id === NEW_RGB_ASSET_ID ? undefined : selectedAsset.ticker);
   const renderStatus = () => (
     <ReceiveStatus visible={monitorVisible} status={monitorStatus} message={separateFailed ? undefined : depositMonitor.message} amountLabel={detectedAmount} requestOnly={assetFamily === 'RGB'}
-      hint={claimsOnDevice ? 'Keep this screen open until it arrives' : undefined} />
+      requestedLabel={requestedLabel} hint={waitingHint} />
   );
 
   const outcomeAccountLabel = depositMonitor.protocol === 'RGB'
@@ -1917,7 +1926,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     return (
       <View style={styles.qrSection}>
         <View style={styles.qrTopBar}>
-          <Text style={[styles.universalRequestTitle, { flex: 1 }]}>{title}</Text>
+          <Text style={[styles.universalRequestTitle, { flex: 1 }]} numberOfLines={1}>{isRgbRequest && requestedRgbAmount ? `${title} · ${requestedRgbAmount}` : title}</Text>
           <TouchableOpacity
             onPress={generateAddress}
             style={styles.qrRefreshBtn}
