@@ -9,6 +9,7 @@ export function swapErrorText(error: unknown): string {
   const { inner } = (error ?? {}) as { inner?: unknown }
   const detail = Array.isArray(inner) ? inner[0] : (inner as { message?: unknown } | undefined)?.message
   const text = typeof detail === 'string' && detail ? detail : error instanceof Error ? error.message : String(error)
+  if (/\brgb_(wallet_)?busy\b/.test(text)) return 'KaleidoSwap is busy with another swap. Try again in a minute.'
   const short = /InsufficientBitcoins: needed: (\d+), available: (\d+)/.exec(text)
   if (!short) return text
   const [needed, held] = short.slice(1).map((n) => Number(n).toLocaleString('en-US'))

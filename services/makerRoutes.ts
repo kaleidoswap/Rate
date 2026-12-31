@@ -154,6 +154,30 @@ export function makerRouteOtherSide(route: MakerRoute, sats: number): { amount: 
   };
 }
 
+/** What the side opposite the asked one is in, like `makerRouteUnit`. */
+export function makerRouteOtherUnit(route: MakerRoute): { unit: string; decimals: number } {
+  const meta = END_TICKER[route.kind === 'submarine' ? route.rawFrom : route.rawTo];
+  return meta?.precision ? { unit: meta.ticker, decimals: meta.precision } : { unit: 'sats', decimals: 0 };
+}
+
+/**
+ * The amount to ask for so that the other side comes to `other` (smallest units): the least that
+ * delivers it, or the most it can pay for. At least 1, which is under every route's minimum; null when no amount is enough.
+ */
+export function makerRouteAskedFor(route: MakerRoute, other: number): number | null {
+  const { decimals } = makerRouteOtherUnit(route);
+  const gives = (asked: number) => Math.round(makerRouteOtherSide(route, asked).amount * 10 ** decimals);
+  let high = Math.max(1, makerRouteAmount(route).max);
+  while (gives(high) < other) { high *= 2; if (!Number.isSafeInteger(high)) return null; }
+  let low = 0; // gives(low) < other <= gives(high)
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (gives(middle) < other) low = middle; else high = middle;
+  }
+  if (makerRouteAmount(route).side === 'from' || gives(high) === other) return high;
+  return Math.max(1, low);
+}
+
 export async function loadMakerCatalog(url: string, network: Network, fetcher: typeof fetch = fetch): Promise<MakerCatalog> {
   const root = makerRoot(url);
   const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 12000);

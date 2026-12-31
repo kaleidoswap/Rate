@@ -36,7 +36,7 @@ interface SdkPair {
 }
 
 export function pairTerms(pair: SdkPair | undefined): PairTerms {
-  if (!pair) throw new Error('The maker does not offer this swap right now.')
+  if (!pair) throw new Error('KaleidoSwap cannot take this swap right now. Try again in a minute.')
   const { minerFees, percentage, partnerPercentage } = pair.fees
   const terms: PairTerms = {
     hash: pair.hash,

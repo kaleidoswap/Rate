@@ -46,7 +46,7 @@ export function SwapFlow({ pay, receive, part }: { pay: SwapSide; receive: SwapS
 }
 
 /** What was paid and what arrived, one above the other. */
-export function SwapSides({ pay, receive, done }: { pay: SwapSide; receive: SwapSide; done?: boolean }) {
+export function SwapSides({ pay, receive, done, returned }: { pay: SwapSide; receive: SwapSide; done?: boolean; returned?: boolean }) {
   const t = useAppTheme();
   const side = (label: string, { ticker, network, text }: SwapSide) => (
     <View style={[styles.side, { gap: t.spacing[4] }]}>
@@ -60,9 +60,9 @@ export function SwapSides({ pay, receive, done }: { pay: SwapSide; receive: Swap
   );
   return (
     <View style={{ gap: t.spacing[3], padding: t.spacing[4], borderRadius: t.borderRadius['2xl'], backgroundColor: t.colors.surface.elevated }}>
-      {side(done ? 'You paid' : 'You pay', pay)}
+      {side(returned ? 'You paid, now returned' : done ? 'You paid' : 'You pay', pay)}
       <View style={{ height: 1, backgroundColor: t.colors.border.light }} />
-      {side(done ? 'You received' : 'You receive', receive)}
+      {side(returned ? 'Not received' : done ? 'You received' : 'You receive', receive)}
     </View>
   );
 }
@@ -156,7 +156,7 @@ export function SwapStatus({ swap, onDone, onLeave }: { swap: MakerSwapRow; onDo
               state={i < swap.step! ? 'done' : i === swap.step ? 'now' : 'next'} />
           ))}
         </View>
-      ) : <Animated.View entering={FadeInDown}><SwapSides pay={swap.pay} receive={swap.receive} done={completed} /></Animated.View>}
+      ) : <Animated.View entering={FadeInDown}><SwapSides pay={swap.pay} receive={swap.receive} returned={swap.tone === 'done'} /></Animated.View>}
       {!!swap.error && swap.tone !== 'done' && <Text accessibilityRole="alert" style={{ ...small, color: t.colors.warning[500] }}>{swap.error}</Text>}
       {((completed && (!!swap.costSat || !!swap.tookMs)) || !!swap.txid) && (
         <View style={card}>

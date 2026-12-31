@@ -43,7 +43,7 @@ import { createArkadeLightningReceive } from '../services/kaleidoPay/arkadeInten
 import { getPayOptions } from '../services/kaleidoPay/payOptions';
 import { setRgbSlotApproval } from '../services/kaleidoPay/rgbL1Pay';
 import {
-  findMakerRoute, loadMakerCatalog, makerCostSat, makerRouteAmount, makerRouteEnd, makerRouteOtherSide, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets, makerRouteUnit,
+  findMakerRoute, loadMakerCatalog, makerCostSat, makerRouteAmount, makerRouteAskedFor, makerRouteEnd, makerRouteOtherSide, makerRouteOtherUnit, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets, makerRouteUnit,
   type MakerCatalog, type MakerRoute,
 } from '../services/makerRoutes';
 import { resolveDefaultMakerV2Url, type MakerV2SwapRecord } from '../services/makerV2';
@@ -193,7 +193,9 @@ export default function SwapScreen({ navigation, route }: Props) {
   // A KaleidoSwap maker route, chosen in the same two selectors as any other pair.
   // Its sides are assets on a network ("Bitcoin · on-chain"), which a ticker cannot tell apart.
   const [makerPick, setMakerPick] = useState<{ from: string; to?: string } | null>(null);
-  const [makerAmount, setMakerAmount] = useState('');
+  // The typed amount and its side: `other` is the one the route is not asked for, converted below.
+  const [makerTyped, setMakerTyped] = useState<{ text: string; other: boolean }>({ text: '', other: false });
+  const setMakerAmount = (text: string, other = false) => setMakerTyped({ text, other });
   // The number running up to the amount a preset chose; null when the field shows the amount itself.
   const [countingAmount, setCountingAmount] = useState<string | null>(null);
   const counting = useRef<number | null>(null);
@@ -204,11 +206,10 @@ export default function SwapScreen({ navigation, route }: Props) {
     setCountingAmount(null);
   };
   useEffect(() => () => { if (counting.current !== null) cancelAnimationFrame(counting.current); }, []);
-  const countTo = (text: string, decimals: number) => {
+  const countTo = (text: string, decimals: number, from: number, other: boolean) => {
     stopCounting();
-    const from = Number(makerAmount) || 0;
     const to = Number(text);
-    setMakerAmount(text);
+    setMakerAmount(text, other);
     if (reduceMotion) return;
     const start = Date.now();
     const tick = () => {
@@ -471,6 +472,8 @@ export default function SwapScreen({ navigation, route }: Props) {
     setTradingPairs([]);
     setMakerCatalog(null);
     setMakerPick(null);
+    // An amount never moves to a swap the user did not choose.
+    if (!keep) setMakerAmount('');
     const loadingStarted = Date.now();
     let failed = false;
     let loadedCatalog: MakerCatalog | null = null;
@@ -1200,11 +1203,18 @@ export default function SwapScreen({ navigation, route }: Props) {
     [executableMakerRoutes],
   );
   const pickedRoute = makerPick ? findMakerRoute(executableMakerRoutes, makerPick.from, makerPick.to) : undefined;
+  /** What the route is asked for, whichever side was typed. */
+  const makerAmount = useMemo(() => {
+    if (!makerTyped.other || !pickedRoute) return makerTyped.text;
+    const other = makerRouteSats(makerTyped.text, makerRouteOtherUnit(pickedRoute).decimals);
+    const asked = other === null ? null : makerRouteAskedFor(pickedRoute, other);
+    return asked === null ? '' : plainAmount(asked, makerRouteUnit(pickedRoute).decimals);
+  }, [makerTyped, pickedRoute]);
   // The maker's routes change with the network and the maker: drop a choice that is no longer offered.
   useEffect(() => {
     if (!makerPick) return;
     if (!makerEnds.has(makerPick.from)) { setMakerPick(null); setMakerAmount(''); }
-    else if (makerPick.to && !findMakerRoute(executableMakerRoutes, makerPick.from, makerPick.to)) setMakerPick({ from: makerPick.from });
+    else if (makerPick.to && !findMakerRoute(executableMakerRoutes, makerPick.from, makerPick.to)) { setMakerPick({ from: makerPick.from }); setMakerAmount(''); }
   }, [makerPick, makerEnds, executableMakerRoutes]);
   /** The maker source that is the asset and network the pair form currently pays with, if any. */
   const makerSourceOfPairAsset = (): string | undefined => {
@@ -1520,27 +1530,41 @@ export default function SwapScreen({ navigation, route }: Props) {
     const sendFee = from?.ticker === 'BTC' && from.network === 'On-chain' ? walletFees.send : 0;
     const spendable = held === undefined ? undefined : Math.max(0, held - sendFee);
     const short = spendable !== undefined && inRange && paying !== null && paying > spendable;
-    const most = asked?.side === 'from' && spendable !== undefined ? Math.min(spendable, asked.max) : 0;
-    const typedMost = most > 0 && sats === most;
-    const plain = (n: number) => String(decimals ? Number((n / 10 ** decimals).toFixed(decimals)) : n);
+    // The limits of what is paid, whichever side the route is asked for.
+    const paid = (n: number) => (!route || asked?.side === 'from' ? n : makerRouteOtherSide(route, n).amount);
+    const payLimits = asked ? { min: paid(asked.min), max: paid(asked.max) } : { min: 0, max: 0 };
+    const most = spendable !== undefined ? Math.min(spendable, payLimits.max) : 0;
+    // The paid amount as typed: the route's own can come to a sat less.
+    const payTyped = route && makerTyped.other === (asked?.side === 'to') ? makerRouteSats(makerTyped.text, makerTyped.other ? makerRouteOtherUnit(route).decimals : decimals) : paying;
+    const typedMost = most > 0 && payTyped === most;
     const cost = route && sats !== null && inRange ? makerCostSat(route, sats) : null;
     const wait = route ? makerRouteMinutes(route) : null;
     const amountText = (n: number) => `${(n / 10 ** decimals).toLocaleString('en-US', { maximumFractionDigits: decimals ? 2 : 0 })} ${unit}`;
+    // A limit in the amount that was typed.
+    const limitText = (n: number) => {
+      if (!route || !makerTyped.other) return amountText(n);
+      const { amount, unit: otherUnit, decimals: places } = makerRouteOtherSide(route, n);
+      return `${amount.toLocaleString('en-US', { maximumFractionDigits: places })} ${otherUnit}`;
+    };
     const card = (side: 'from' | 'to') => {
-      const typed = (asked?.side ?? 'from') === side;
+      const isAsked = (asked?.side ?? 'from') === side;
+      const typed = isAsked !== makerTyped.other;
+      const { unit: sideUnit, decimals: sideDecimals } = route && !isAsked ? makerRouteOtherUnit(route) : { unit, decimals };
+      const estimate = isAsked ? sats !== null ? (sats / 10 ** decimals).toLocaleString('en-US', { maximumFractionDigits: decimals ? 2 : 0, useGrouping: false }) : ''
+        : other ? other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals, useGrouping: false }) : '';
       return (
         <View style={styles.swapInputContainer}>
           <View style={styles.swapInputHeader}>
-            <Text style={styles.swapLabel}>{side === 'from' ? 'You pay' : other && !typed ? 'You receive about' : 'You receive'}</Text>
-            {side === 'from' && most > 0 && most >= asked!.min && (
+            <Text style={styles.swapLabel}>{side === 'from' ? 'You pay' : other && !typed ? 'You receive about' : 'You receive'}{sideUnit === 'sats' ? ', in sats' : ''}</Text>
+            {side === 'from' && most > 0 && most >= payLimits.min && (
               <View style={styles.presetRow}>
                 {([['25%', 0.25], ['50%', 0.5], ['MAX', 1]] as const).map(([label, part]) => {
                   const amount = part === 1 ? most : Math.floor(most * part);
-                  const on = sats === amount;
+                  const on = payTyped === amount;
                   return (
                     <PressableScale key={label} scaleTo={0.92} hitSlop={8} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Set swap amount to ${label}`}
                       style={[styles.presetPill, on && { backgroundColor: theme.colors.primary[500], borderColor: theme.colors.primary[500] }]}
-                      onPress={() => { feedback.select?.(); countTo(plain(amount), decimals); }}>
+                      onPress={() => { feedback.select?.(); countTo(plainAmount(amount, sideDecimals), sideDecimals, (paying ?? 0) / 10 ** sideDecimals, !isAsked); }}>
                       <Text style={[styles.presetPillText, on && { color: theme.colors.text.inverse }]}>{label}</Text>
                     </PressableScale>
                   );
@@ -1549,24 +1573,23 @@ export default function SwapScreen({ navigation, route }: Props) {
             )}
           </View>
           <View style={styles.swapInputRow}>
-            {typed ? (
+            <View style={styles.amountField}>
+              {!typed && !!estimate && <Text style={styles.amountUnit}>≈</Text>}
               <TextInput
-                value={countingAmount ?? makerAmount}
-                onChangeText={text => { stopCounting(); const typed = decimals ? text.replace(',', '.') : text; if ((decimals ? /^\d*\.?\d{0,6}$/ : /^\d*$/).test(typed)) setMakerAmount(typed); }}
+                value={typed ? (side === 'from' ? countingAmount : null) ?? makerTyped.text : estimate}
+                onChangeText={text => {
+                  stopCounting();
+                  const next = sideDecimals ? text.replace(',', '.') : text;
+                  if ((sideDecimals ? /^\d*\.?\d{0,6}$/ : /^\d*$/).test(next)) setMakerAmount(next, !isAsked);
+                }}
+                editable={!!route || side === 'from'}
                 placeholder="0"
                 placeholderTextColor={theme.colors.text.tertiary}
-                keyboardType={decimals ? 'decimal-pad' : 'number-pad'}
-                accessibilityLabel={`Amount to ${side === 'from' ? 'pay' : 'receive'} in ${unit}`}
-                style={styles.amountInput}
+                keyboardType={sideDecimals ? 'decimal-pad' : 'number-pad'}
+                accessibilityLabel={`Amount to ${side === 'from' ? 'pay' : 'receive'} in ${sideUnit}`}
+                style={[styles.amountInput, { minWidth: 0 }]}
               />
-            ) : (
-              <View style={{ flex: 1, minWidth: 110 }}>
-                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.amountText, !other && styles.amountTextPlaceholder]}>
-                  {other ? `≈ ${other.amount.toLocaleString('en-US', { maximumFractionDigits: other.decimals })}` : '—'}
-                  {!!other && <Text style={styles.amountUnit}> {other.unit}</Text>}
-                </Text>
-              </View>
-            )}
+            </View>
             {renderTokenButton(side)}
           </View>
           {side === 'from' && held !== undefined && (
@@ -1604,16 +1627,16 @@ export default function SwapScreen({ navigation, route }: Props) {
           </Animated.View>
         ) : !!asked && sats === null && !blocked && (
           <Text style={styles.makerRange}>
-            {asked.side === 'from' && spendable !== undefined && most < asked.min
-              ? `You need at least ${amountText(asked.min + sendFee)} for this swap`
-              : `You can swap from ${amountText(asked.min)} to ${amountText(most || asked.max)}`}
+            {spendable !== undefined && most < payLimits.min
+              ? `You need at least ${heldText(from!, payLimits.min + sendFee)} for this swap`
+              : `You can pay from ${heldText(from!, payLimits.min)} to ${heldText(from!, most || payLimits.max)}`}
           </Text>
         )}
         {!!blocked && <Callout tone="info" message={blocked} style={{ marginTop: theme.spacing[3] }} />}
 
         <Button
           title={connecting ? 'Connecting your wallet…' : blocked ? 'Open Settings' : !makerPick?.to ? 'Choose what you receive' : sats === null ? 'Enter amount'
-            : sats < asked!.min ? `The smallest swap is ${amountText(asked!.min)}` : sats > asked!.max ? `The largest swap is ${amountText(asked!.max)}`
+            : sats < asked!.min ? `The smallest swap is ${limitText(asked!.min)}` : sats > asked!.max ? `The largest swap is ${limitText(asked!.max)}`
             : short ? `Not enough ${from!.ticker === 'BTC' ? 'bitcoin' : from!.ticker}` : 'Review swap'}
           onPress={() => {
             if (blocked) { navigation.navigate('Settings'); return; }
@@ -1730,10 +1753,12 @@ export default function SwapScreen({ navigation, route }: Props) {
             const key = id.slice('maker:'.length);
             if (side === 'to') {
               if (!makerFromKey) return;
-              // The amount stays only where it still means the same thing.
-              const was = pickedRoute && makerRouteAmount(pickedRoute).side;
+              // What is paid stays; what was to be received is another asset now.
               const next = findMakerRoute(executableMakerRoutes, makerFromKey, key);
-              if (was && next && makerRouteAmount(next).side !== was) setMakerAmount('');
+              const askedSide = pickedRoute && makerRouteAmount(pickedRoute).side;
+              const paidTyped = !askedSide || (askedSide === 'from') !== makerTyped.other;
+              if (next && paidTyped) setMakerAmount(makerTyped.text, makerRouteAmount(next).side !== 'from');
+              else if (key !== makerPick?.to) setMakerAmount('');
               setMakerPick({ from: makerFromKey, to: key });
               return;
             }
@@ -2315,6 +2340,9 @@ export default function SwapScreen({ navigation, route }: Props) {
   );
 }
 
+/** A whole amount of smallest units as it would be typed. */
+const plainAmount = (n: number, decimals: number) => String(decimals ? Number((n / 10 ** decimals).toFixed(decimals)) : n);
+
 const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.create({
   quoteChangeNotice: { color: theme.colors.warning[500], fontSize: theme.typography.fontSize.sm, lineHeight: 20, marginBottom: theme.spacing[3] },
   container: {
@@ -2581,6 +2609,13 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
     marginBottom: 0,
   },
 
+  amountField: {
+    flex: 1,
+    minWidth: 110,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing[1],
+  },
   amountInput: {
     flex: 1,
     minWidth: 110,

@@ -53,7 +53,7 @@ export function makerPairProgress(into: MakerSwap, out: MakerSwap): MakerSwapPro
   if (receiving === 'received') return { label: 'Completed', tone: 'done' };
   if (receiving === 'claiming') return { label: 'Arriving, waiting for the network', tone: 'active' };
   switch (swapPhase(into)) {
-    case 'refunded': return { label: 'Refunded', detail: `The swap did not complete. Your ${paid} is back in this wallet.`, tone: 'done' };
+    case 'refunded': return { label: 'Refunded', detail: `The swap did not complete. Your ${paid} is back in this wallet${paid === 'bitcoin' ? ', less network fees' : ''}.`, tone: 'done' };
     case 'refunding': return { label: 'Refund on its way', tone: 'attention' };
     case 'refund-wait': return { label: 'Not completed', detail: fromBlock(paid, into.timeoutHeight), tone: 'attention' };
     case 'closed': return { label: 'Not completed', detail: 'Nothing left your wallet.', tone: 'attention' };

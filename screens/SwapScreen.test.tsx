@@ -87,12 +87,13 @@ describe('the KaleidoSwap maker\'s routes', () => {
   test('fill the same two cards, with the amounts the swap takes instead of a list of routes', async () => {
     const navigate = jest.fn();
     const view = render(<SwapScreen navigation={{ navigate }} />);
-    await waitFor(() => expect(view.getByText('You can swap from 10,000 sats to 1,900,000 sats')).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(view.getByText('You can pay from 10,000 sats to 1,900,000 sats')).toBeTruthy(), { timeout: 3000 });
     expect(view.queryByText('KaleidoSwap Routes')).toBeNull();
     expect(view.getByText('Enter amount')).toBeTruthy();
 
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '20000');
-    expect(view.getByText(/≈ 17,640/)).toBeTruthy(); // 20,000 − 0.4% − 2,280
+    expect(view.getByLabelText('Amount to receive in sats').props.value).toBe('17640'); // 20,000 − 0.4% − 2,280
+    expect(view.getByText('You receive about, in sats')).toBeTruthy();
     expect(view.getByText('2,360 sats ($1.18)')).toBeTruthy(); // the maker's 80 and the network's 2,280
     expect(view.getByText('about 20 min')).toBeTruthy();
     fireEvent.press(view.getByText('Review swap'));
@@ -152,6 +153,36 @@ describe('the KaleidoSwap maker\'s routes', () => {
       fireEvent.press(view.getByText('Checking your payment'));
       expect(view.getByText('Do not start it again: it may have been sent.')).toBeTruthy();
     } finally { spies.forEach(spy => spy.mockRestore()); }
+  });
+
+  test('the amount to receive can be typed instead, and the review asks for what pays for it', async () => {
+    const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
+    await waitFor(() => expect(view.getByLabelText('Amount to receive in sats')).toBeTruthy(), { timeout: 3000 });
+    fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '50000');
+    expect(view.getByLabelText('Amount to receive in sats').props.value).toBe('50000');
+    expect(view.getByLabelText('Amount to pay in sats').props.value).toBe('52490'); // 52,490 − 0.4% − 2,280
+    fireEvent.press(view.getByText('Review swap'));
+    expect(view.getByText('Swap ≈ 50,000 sats')).toBeTruthy();
+    // Typing the other side again takes over.
+    fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '20000');
+    expect(view.getByLabelText('Amount to receive in sats').props.value).toBe('17640');
+    fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '1000');
+    expect(view.getByText('The smallest swap is 7,680 sats')).toBeTruthy(); // in what was typed
+  });
+
+  test('an amount is not carried to another swap when the maker withdraws the chosen one', async () => {
+    const { ScrollView } = require('react-native');
+    const catalog = { url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0 };
+    const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
+    await waitFor(() => expect(view.getByLabelText('Amount to pay in sats')).toBeTruthy(), { timeout: 3000 });
+    fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '20000');
+    const refresh = () => act(async () => { await view.UNSAFE_getAllByType(ScrollView)[0].props.refreshControl.props.onRefresh(); });
+    await refresh();
+    await waitFor(() => expect(view.getByLabelText('Amount to pay in sats').props.value).toBe('20000'), { timeout: 3000 });
+    mockLoadMakerCatalog.mockResolvedValue({ ...catalog, routes: [{ ...route, id: 'submarine:BTC:BTC', kind: 'submarine', from: 'Bitcoin · Lightning', to: 'Bitcoin · Arkade', action: 'submarine-v2' }] });
+    await refresh();
+    await waitFor(() => expect(view.getByText('Choose what you receive')).toBeTruthy(), { timeout: 3000 });
+    expect(view.getByLabelText('Amount to pay in sats').props.value).toBe('');
   });
 
   test('bitcoin and USDT are swapped inside the on-chain wallet, with worse terms confirmed first', async () => {

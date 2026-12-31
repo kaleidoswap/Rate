@@ -441,3 +441,10 @@ describe('sending through the indexer', () => {
     }
   })
 })
+
+test('a busy maker is said in words, not as an HTTP answer', () => {
+  const { swapErrorText } = jest.requireActual('./sdk')
+  const error = { inner: { message: 'HTTP Status Not Success: 503 Service Unavailable, {"error":"rgb_wallet_busy"}' } }
+  expect(swapErrorText(error)).toBe('KaleidoSwap is busy with another swap. Try again in a minute.')
+  expect(swapErrorText(new Error('No route'))).toBe('No route')
+})
