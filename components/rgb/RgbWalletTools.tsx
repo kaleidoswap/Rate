@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert } from '../../utils/appAlert';
 import { useAppLanguage } from '../../localization/useAppLanguage';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { refreshRgbAssets } from '../../store/slices/assetsSlice';

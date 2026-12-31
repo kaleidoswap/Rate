@@ -10,7 +10,19 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-31
+
+Includes what 0.21.0 shipped without its own entry here.
+
 ### Added
+- **Move funds.** Bitcoin moves between the wallet's own accounts (On-chain,
+  Arkade, Spark) with the cost shown before confirming.
+- **Asset values in the chosen currency**, on Home and on each asset's page.
+- **Swap USDT and bitcoin in Arkade**, on networks where the maker offers it.
+- **Swap bitcoin and USDT on RGB inside the wallet.** On-chain bitcoin and USDT
+  are swapped both ways with the KaleidoSwap maker without leaving the RGB
+  wallet on this phone. The app collects what arrives, and takes back what was
+  paid if the swap fails. Mutinynet only for now, and it needs a new build.
 - **OTA updates and iOS Quick builds.** JS/asset fixes can ship over EAS
   Update (`preview` for testers, `production` for store). An ad hoc Quick
   build workflow installs on a registered iPhone through Firebase App
@@ -20,7 +32,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   Lightning node and Lightning channels. Beta and store builds start them
   off; development builds start them on.
 - **Build channels.** A build is `dev`, `beta` or `store`. Beta and store
-  builds leave out maker swaps, Bark and merchant offers. On beta, users can
+  builds leave out Bark and merchant offers. On beta, users can
   enable RGB on this phone in Settings after wallet setup.
 - **Profile sharing.** The Nostr QR card explains how to add the profile and
   has labeled copy and share actions.
@@ -30,6 +42,18 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   receive slots, the last backup and the network, and each row opens one page.
   A backup that failed is shown at the top with its action. Servers,
   maintenance and turning RGB off are under Advanced.
+- **Clearer payments.** The app says when a payment never left, shows one fee
+  estimate for RGB transfers, names what a request is waiting for, and reminds
+  wallets without a backup.
+- **Hold to confirm** replaces the slider in the whole app, and the button stays
+  on screen on small phones.
+- **Send checks Ark and Spark addresses when pasted**, refuses a cut or mistyped
+  one, and no longer reads the clipboard by itself.
+- **Home and the bitcoin page.** Receive, Swap and Send stay in place when the
+  details open; empty accounts are hidden, each account has its network's icon,
+  and test funds have no dollar value.
+- **Alerts in the app's own style**, never over the app lock.
+- **A slow RGB check says so** instead of reporting a failed refresh.
 - **Activity names Lightning swaps through Arkade.** A payment through a
   swap reads "Lightning payment" and a receipt "Received over Lightning",
   instead of plain "Payment" and "Received". A refunded payment is one row,
@@ -48,8 +72,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   Lightning side (what a swap into Lightning delivers, what a swap out of
   Lightning costs). Continue opens the swap with the route and amount set.
 - **Maker swaps without Spark on the network.** A swap into Lightning lands
-  in Arkade when Spark is on another network, and a swap out of Lightning can
-  be paid from the wallet's own accounts.
+  in Arkade when Spark is on another network.
+- **Swaps use only the wallet's own accounts.** Routes that no account in the
+  app can pay are left out, and a missing account is named before the review.
 - **Arkade on the latest SDK.** `@arkade-os/sdk` 0.5.26 and `@arkade-os/swap`
   0.1.28. Arkade connects and keeps its addresses. Lightning through Arkade
   still needs the swap venue moved to the new swap client: the calls it used
@@ -118,6 +143,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   ESM and CJS builds, and only the lucide icons in use ship.
 
 ### Fixed
+- **RGB transfers with other wallets.** Sending to and receiving from current
+  RGB wallets works again, USDT included, and Android can send RGB.
+- **Bold text on iOS.** Every weight was drawn as Regular.
+- **A first USDT request names USDT**, so the sender cannot pick another asset.
 - **Swapping with the maker from the Swap screen's review.** The review
   funded a swap into Lightning through a method the wallet does not have, so
   it always fell back to "Fund swap address"; it now sends the bitcoin
@@ -137,8 +166,6 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   - A swap is refused before anything is paid when the maker's lockup address
     or invoice is not the one this swap's own keys and hash produce, and a
     swap can no longer start without the wallet's seed.
-  - Swaps of an RGB asset (USDT) are listed as unavailable: finishing them
-    needs wallet functions this build does not have.
 - **One refused invoice no longer turns a swap provider off.** A provider
   refusing a single invoice (a payment window too long, no route) was taken
   for a provider that does not support swaps at all and hidden for a day,

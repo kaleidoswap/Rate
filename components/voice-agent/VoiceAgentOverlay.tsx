@@ -5,7 +5,6 @@ import { useAppLanguage } from '../../localization/useAppLanguage';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
-  Alert,
   Clipboard,
   Share,
   Linking,
@@ -16,6 +15,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Alert } from '../../utils/appAlert';
 import { Ionicons } from '@expo/vector-icons';
 import { voiceDiagnosticReport, type VoiceStage } from '../../services/voiceDiagnostics';
 import * as Haptics from 'expo-haptics';

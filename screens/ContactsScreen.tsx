@@ -5,11 +5,11 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Alert,
   SectionList,
   Image,
   ActivityIndicator,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { RootState } from '../store';

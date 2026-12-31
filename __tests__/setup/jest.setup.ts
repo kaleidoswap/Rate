@@ -113,7 +113,8 @@ jest.mock('react-native-reanimated', () => {
       Text: 'Animated.Text',
       Image: 'Animated.Image',
     },
-    useSharedValue: <T,>(initial: T) => ({ value: initial }),
+    // The same object on every render, as the real one.
+    useSharedValue: <T,>(initial: T) => jest.requireActual<typeof import('react')>('react').useRef({ value: initial }).current,
     useAnimatedStyle: <T,>(styleFactory: () => T): T => styleFactory(),
     withSpring: withHelper,
     withTiming: withHelper,
@@ -125,6 +126,9 @@ jest.mock('react-native-reanimated', () => {
     cancelAnimation: () => {},
     runOnJS: <T,>(fn: T): T => fn,
     useReducedMotion: () => false,
+    ReduceMotion: { System: 'system', Always: 'always', Never: 'never' },
+    FadeInLeft: layoutAnimation,
+    FadeInRight: layoutAnimation,
     FadeIn: layoutAnimation,
     FadeOut: layoutAnimation,
     FadeInDown: layoutAnimation,
@@ -161,7 +165,7 @@ jest.mock('react-native-gesture-handler', () => {
   const chain = new Proxy({}, { get: () => () => chain });
   return {
     __esModule: true,
-    Gesture: { Pan: () => chain, Tap: () => chain },
+    Gesture: { Pan: () => chain, Tap: () => chain, LongPress: () => chain },
     GestureDetector: ({ children }: { children?: React.ReactNode }) => children,
     GestureHandlerRootView: 'GestureHandlerRootView',
   };

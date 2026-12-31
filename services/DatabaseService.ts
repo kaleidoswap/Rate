@@ -314,19 +314,35 @@ export class DatabaseService {
     return { ...wallet, encrypted_mnemonic: mnemonic ?? undefined };
   }
 
+  /** Android's SQLite connection can stop answering while the app is open. Without the wallet no payment is followed, so a failed read gets a new connection once. */
   async getActiveWallet(): Promise<WalletRecord | null> {
-    if (!this.db) throw new Error('Database not initialized');
+    const db = this.db;
+    if (!db) throw new Error('Database not initialized');
+    const wallet = await this.readActiveWallet().catch(async (error) => {
+      console.warn('Reopening the wallet database:', error);
+      this.reopening ??= this.reopen(db).finally(() => { this.reopening = null; });
+      await this.reopening;
+      return this.readActiveWallet();
+    });
+    return wallet ? this.hydrateMnemonic(wallet) : null;
+  }
 
+  private reopening: Promise<void> | null = null;
+
+  private async reopen(broken: SQLite.SQLiteDatabase): Promise<void> {
+    if (this.db !== broken) return;
+    const db = await SQLite.openDatabaseAsync('rate_wallet.db', { useNewConnection: true });
+    await db.execAsync('PRAGMA foreign_keys = ON');
+    this.db = db;
+  }
+
+  private async readActiveWallet(): Promise<WalletRecord | null> {
+    if (!this.db) throw new Error('Database not initialized');
     const wallet = await this.db.getFirstAsync<WalletRecord>(
       'SELECT * FROM wallets WHERE is_active = TRUE'
     );
-
-    if (wallet) {
-      wallet.networks = await this.getWalletNetworks(wallet.id!);
-      return this.hydrateMnemonic(wallet);
-    }
-
-    return null;
+    if (wallet) wallet.networks = await this.getWalletNetworks(wallet.id!);
+    return wallet;
   }
 
   async getWallet(id: number): Promise<WalletRecord | null> {

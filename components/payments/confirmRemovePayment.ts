@@ -2,7 +2,7 @@
 //
 // The one confirmation shown before a payment still pending or needing a check
 // is removed from Activity (Send's receipt, a long-press on its Activity row).
-import { Alert } from 'react-native';
+import { Alert } from '../../utils/appAlert';
 
 export const REMOVE_PAYMENT_TITLE = 'Remove this payment?';
 export const REMOVE_PAYMENT_MESSAGE =

@@ -9,7 +9,8 @@ import { currentBarkHost, isBarkOff, loadBarkHost, saveBarkNetwork, setBarkOff }
 import { toEngineProtocol } from '../utils/protocol-bridge'
 // screens/SettingsScreen.tsx
 import React, { useCallback, useState, useEffect, useMemo, useRef } from 'react';
-import { View, ScrollView, StyleSheet, Switch, Alert, Text, TouchableOpacity, BackHandler, Keyboard, Platform, Clipboard } from 'react-native';
+import { View, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, BackHandler, Keyboard, Platform, Clipboard } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { useAppDispatch, useAppSelector } from '../store/hooks';

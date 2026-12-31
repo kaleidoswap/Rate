@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert } from '../../utils/appAlert';
 import { feedback } from '../../utils/feedback';
 import { listRgbUtxos, summarizeUtxos, type RgbUtxo } from '../../utils/rgb-receive';
 import { rgbWalletErrorMessage, rgbWalletSupport, type RgbTransfer } from '../../utils/rgb-wallet';

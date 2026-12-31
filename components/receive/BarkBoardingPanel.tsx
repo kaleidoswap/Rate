@@ -5,7 +5,8 @@
 // confirmed they are boarded into Bark (Ark) here, after an explicit review.
 // (Arkade settles its boarding address automatically; Bark needs this step.)
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert } from '../../utils/appAlert';
 import { theme } from '../../theme';
 import { Button } from '../Button';
 import {

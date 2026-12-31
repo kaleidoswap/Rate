@@ -42,10 +42,11 @@ import QVACService from './services/QVACService';
 import { setCrashReporting } from './services/crashReporting';
 import { theme, createNavigationTheme } from './theme';
 import { AppThemeProvider, useAppTheme } from './theme/ThemeProvider';
+import { AppAlertHost } from './components/AppAlertHost';
 import { KaleidoThemeProvider } from '@kaleidorg/kaleido-ui/native';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
-import { kaleidoFonts } from '@kaleidorg/kaleido-ui/native/fonts';
+import { appFonts } from './theme/fonts';
 // Side effect: apply Satoshi to every <Text>/<TextInput> app-wide.
 import './theme/satoshiText';
 
@@ -75,7 +76,7 @@ import MapScreen from './screens/MapScreen';
 import ContactsScreen from './screens/ContactsScreen';
 import ChatScreen from './screens/ChatScreen';
 import SwapScreen from './screens/SwapScreen';
-import MakerRoutesScreen from './screens/MakerRoutesScreen';
+import MoveFundsScreen from './screens/MoveFundsScreen';
 import NostrSettingsScreen from './screens/NostrSettingsScreen';
 import OnboardingProfileScreen from './screens/OnboardingProfileScreen';
 import ProfileEditScreen from './screens/ProfileEditScreen';
@@ -110,7 +111,7 @@ export type RootStackParamList = {
   WalletReview: undefined;
   PrismoReview: { state?: string } | undefined;
   WalletFlowsReview: { page?: string; state?: string; query?: string; period?: string } | undefined;
-  MakerRoutes: undefined;
+  MoveFunds: { from?: import('./services/moveFunds').MoveAccount } | undefined;
   Swap: { fromAsset?: string; toAsset?: string; fromAmountSat?: number; fromAmountUnits?: number } | undefined;
   NostrSettings: undefined;
   Profile: undefined;
@@ -322,7 +323,7 @@ function AppNavigator() {
         <Stack.Screen name="Bridge" component={asModalScreen(BridgeScreen)} options={FLOW_OPTIONS} />
         <Stack.Screen name="QRScanner" component={asModalScreen(QRScannerScreen)} options={FLOW_OPTIONS} />
         <Stack.Screen name="Assets" component={asModalScreen(AssetsScreen)} options={FLOW_OPTIONS} />
-        {features.makerSwaps && <Stack.Screen name="MakerRoutes" component={asModalScreen(MakerRoutesScreen)} options={FLOW_OPTIONS} />}
+        <Stack.Screen name="MoveFunds" component={asModalScreen(MoveFundsScreen)} options={FLOW_OPTIONS} />
         <Stack.Screen name="Swap" component={asModalScreen(SwapScreen)} options={FLOW_OPTIONS} />
         <Stack.Screen name="AssetDetail" component={asModalScreen(AssetDetailScreen)} options={FLOW_OPTIONS} />
         {features.social && <Stack.Screen name="Chat" component={ChatScreen} options={{ presentation: 'card', headerShown: false }} />}
@@ -366,7 +367,7 @@ export default function App() {
   const navigationTheme = createNavigationTheme();
   // Load the Satoshi brand typeface (shipped by kaleido-ui) before first paint
   // so the app-wide Text patch resolves real faces rather than the system fallback.
-  const [fontsLoaded, fontError] = useFonts(kaleidoFonts);
+  const [fontsLoaded, fontError] = useFonts(appFonts);
 
   React.useEffect(() => {
     // The background balance check and its task definition live outside Redux
@@ -422,6 +423,7 @@ export default function App() {
                     <NwcPaymentApprover />
                     <WebRgbApprover />
                     <PhoneWalletApprover />
+                    <AppAlertHost />
                     <AppLockGate />
                   </ThemeProvider>
                 </KaleidoThemeProvider>

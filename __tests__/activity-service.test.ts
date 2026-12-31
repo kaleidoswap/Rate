@@ -309,6 +309,22 @@ describe('on-chain BTC of the RGB account', () => {
     ]);
   });
 
+  it('shows a swap with the maker once, on the wallet and network that made it', async () => {
+    const into = { id: 'into', kind: 'submarine', asset: 'BTC', network: 'mutinynet', amount: 59_722, invoiceSat: 58_462, pairedWith: 'out', fundingStartedAt: 5, lockTxid: 'lock', status: 'invoice.failedToPay', settleTxid: 'refund', settledAt: 9 };
+    const out = { id: 'out', kind: 'reverse', asset: 'USDT-RGB', network: 'mutinynet', amount: 27_000_000, pairedWith: 'into', paidAt: 5, status: 'transaction.failed' };
+    await AsyncStorage.setItem('rate-maker-swaps:v1:71', JSON.stringify([into, out]));
+    const phone = (network: string) => ({
+      isConnected: () => true, getConnectionInfo: async () => ({ network }), listPayments: async () => [],
+      listTransactions: async () => [tx('lock', { type: 'send' }), tx('refund'), tx('deposit')],
+    });
+    adapters.RGB_L1 = phone('signet');
+    expect((await loadActivity({ walletId: 71 })).items.map(i => i.id).sort()).toEqual(['maker-swap-into', 'onchain-deposit']);
+    expect((await loadActivity({ walletId: 72 })).items).toHaveLength(3);
+    adapters.RGB_L1 = phone('mainnet');
+    expect((await loadActivity({ walletId: 71 })).items).toHaveLength(3);
+    await AsyncStorage.clear();
+  });
+
   it('does not ask an NWC wallet for an on-chain list', async () => {
     const listTransactions = jest.fn(async () => [tx('ln-invoice')]);
     adapters.RGB_LN = { isConnected: () => true, walletType: () => 'rln', listPayments: async () => [], listTransactions };

@@ -6,11 +6,11 @@ import {
   View,
   Text,
   StyleSheet,
-  Alert,
   TouchableOpacity,
   Clipboard,
   Share,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { useDispatch, useSelector } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';

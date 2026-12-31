@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { theme, protocolColor } from '../theme';
 import { NetworkIcon } from './NetworkIcon';
 import { AmountText } from './AmountText';
+import { PressableScale } from './PressableScale';
 import { Skeleton } from './Skeleton';
 import { formatUsd, type BreakdownAssetRow } from '../utils/portfolio';
 import { useForegroundClock } from '../hooks/useForegroundClock';
@@ -72,6 +73,8 @@ interface BalanceCardProps {
      * the whole wallet header reads as one unified card (extension parity).
      */
     footer?: React.ReactNode;
+    /** Under the bitcoin accounts, when there are at least two to move between. */
+    onMoveFunds?: () => void;
 }
 
 
@@ -119,6 +122,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     secondaryText,
     onCycleDenomination,
     footer,
+    onMoveFunds,
 }) => {
     const theme = useAppTheme();
     const { t } = useSafeAppLanguage();
@@ -326,33 +330,43 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                         />
                     </TouchableOpacity>
                 )}
-                {/* Slow accounts are named in the details only. */}
-                {showBreakdown && syncing && slow && <Text accessibilityLiveRegion="polite" style={styles.subLine}>
-                    Still syncing{pendingAccounts.length ? ` · ${pendingAccounts.join(', ')}` : ''}
-                </Text>}
-                {!loading && showBreakdown && (availableBtc !== undefined || pendingBtc > 0) && (
-                    <View style={{ gap: theme.spacing[2], marginTop: theme.spacing[3] }}>
-                        {availableBtc !== undefined && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing[3] }}>
-                            <Text style={styles.subLine}>{stale || updating ? 'Last known available BTC' : 'Available bitcoin'}</Text>
-                            <AmountText style={[styles.subLine, { color: theme.colors.text.primary, fontWeight: '600' }]}>{hideAmounts ? '••••' : `${formatSatoshis(availableBtc)} ${bitcoinUnit}`}</AmountText>
-                        </View>}
-                        {pendingBtc > 0 && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing[3] }}>
-                            <Text style={styles.subLine}>Not yet available</Text>
-                            <AmountText style={[styles.subLine, { color: theme.colors.text.primary, fontWeight: '600' }]}>{hideAmounts ? '••••' : `${formatSatoshis(pendingBtc)} ${bitcoinUnit}`}</AmountText>
-                        </View>}
-                        {pendingBtc > 0 && <Text style={styles.subLine}>Some funds are still confirming.</Text>}
-                    </View>
-                )}
-                {showBreakdown && !loading && !syncing && !!lastUpdatedAt && <Text style={styles.subLine}>
-                    {`Updated · ${new Date(lastUpdatedAt).toLocaleString()}`}
-                </Text>}
             </Animated.View>
+
+            {/* The actions stay under the balance: opening the details never pushes them off a small screen. */}
+            {footer !== undefined && footer !== null && (
+                <>
+                    <View style={styles.footerDivider} />
+                    {footer}
+                </>
+            )}
 
             {/* Per-network breakdown — vertical row list, collapsed behind the
                 chevron above. Mirrors the extension's BITCOIN section. */}
             {hasBreakdown && showBreakdown && (
                 <View style={styles.breakdownSection}>
                     <View style={styles.breakdownHairline} />
+                    <View style={styles.detailLines}>
+                        {/* Slow accounts are named in the details only. */}
+                        {syncing && slow && <Text accessibilityLiveRegion="polite" style={styles.subLine}>
+                            Still syncing{pendingAccounts.length ? ` · ${pendingAccounts.join(', ')}` : ''}
+                        </Text>}
+                        {!loading && (availableBtc !== undefined || pendingBtc > 0) && (
+                            <View style={{ gap: theme.spacing[2], marginTop: theme.spacing[3] }}>
+                                {availableBtc !== undefined && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing[3] }}>
+                                    <Text style={styles.subLine}>{stale || updating ? 'Last known available BTC' : 'Available bitcoin'}</Text>
+                                    <AmountText style={[styles.subLine, { color: theme.colors.text.primary, fontWeight: '600' }]}>{hideAmounts ? '••••' : `${formatSatoshis(availableBtc)} ${bitcoinUnit}`}</AmountText>
+                                </View>}
+                                {pendingBtc > 0 && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing[3] }}>
+                                    <Text style={styles.subLine}>Not yet available</Text>
+                                    <AmountText style={[styles.subLine, { color: theme.colors.text.primary, fontWeight: '600' }]}>{hideAmounts ? '••••' : `${formatSatoshis(pendingBtc)} ${bitcoinUnit}`}</AmountText>
+                                </View>}
+                                {pendingBtc > 0 && <Text style={styles.subLine}>Some funds are still confirming.</Text>}
+                            </View>
+                        )}
+                        {!loading && !syncing && !!lastUpdatedAt && <Text style={styles.subLine}>
+                            {`Updated · ${new Date(lastUpdatedAt).toLocaleString()}`}
+                        </Text>}
+                    </View>
                     {breakdownRows.length > 0 && <Text style={styles.breakdownEyebrow}>Bitcoin</Text>}
                     <AllocationBar hideAmounts={hideAmounts} items={breakdownRows.filter(row => !testOf(row.key)).map(row => ({ label: row.name, value: row.value, color: row.accent }))} />
                     <View style={styles.breakdownList}>
@@ -368,7 +382,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                                 <View style={styles.networkTextBlock}>
                                     <Text style={styles.networkName}>{row.name}</Text>
                                     <Text style={styles.networkSubtitle}>
-                                        {testOf(row.key) ? `${testOf(row.key)} · Test network` : row.subtitle}
+                                        {testOf(row.key) && !testOnly ? `${testOf(row.key)} · Test network` : row.subtitle}
                                     </Text>
                                 </View>
                                 <View style={styles.networkValueBlock}>
@@ -376,12 +390,18 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                                         {hideAmounts ? '••••' : `${formatSatoshis(row.value)} ${bitcoinUnit}`}
                                     </AmountText>
                                     <AmountText style={styles.networkValueSats}>
-                                        {hideAmounts ? '••••' : testOf(row.key) ? 'Test' : `$${formatUSD(row.value)}`}
+                                        {hideAmounts ? '••••' : testOnly ? '' : testOf(row.key) ? 'Test' : `$${formatUSD(row.value)}`}
                                     </AmountText>
                                 </View>
                             </View>
                         ))}
                     </View>
+                    {!!onMoveFunds && breakdownRows.length > 1 && (
+                        <PressableScale scaleTo={0.98} style={styles.moveFunds} onPress={onMoveFunds} accessibilityRole="button" accessibilityLabel="Move funds between your accounts">
+                            <Ionicons name="swap-vertical" size={18} color={theme.colors.primary[500]} />
+                            <Text style={styles.moveFundsText}>Move funds</Text>
+                        </PressableScale>
+                    )}
                     {/* Other assets (extension parity): priced ones count in the
                         total at their dollar value; unpriced ones show no fiat. */}
                     {assetRows.length > 0 && (
@@ -425,20 +445,12 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                 </View>
             )}
 
-            {/* Inset divider + footer (action buttons) — turns the balance + actions
-                into a single unified card, matching the extension. The divider sits
-                within the card's padding so it stops short of the card edges. */}
-            {footer !== undefined && footer !== null && (
-                <>
-                    <View style={styles.footerDivider} />
-                    {footer}
-                </>
-            )}
         </View>
     );
 };
 
 const makeStyles = (theme: typeof import('../theme').theme) => StyleSheet.create({
+    detailLines: { alignItems: 'stretch', marginBottom: theme.spacing[2] },
     container: {
         // Borderless hero balance breathing directly on the dark canvas.
         backgroundColor: 'transparent',
@@ -542,6 +554,11 @@ const makeStyles = (theme: typeof import('../theme').theme) => StyleSheet.create
     breakdownSection: {
         marginTop: theme.spacing[3],
     },
+    moveFunds: {
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing[2], minHeight: 44, marginTop: theme.spacing[2],
+        borderRadius: theme.borderRadius.lg, borderWidth: 1, borderColor: theme.colors.border.medium,
+    },
+    moveFundsText: { color: theme.colors.text.primary, fontSize: theme.typography.fontSize.sm, fontWeight: '600' },
     breakdownHairline: {
         height: StyleSheet.hairlineWidth,
         backgroundColor: theme.colors.border.medium,

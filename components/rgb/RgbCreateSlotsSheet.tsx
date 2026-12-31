@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../../utils/appAlert';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { Sheet } from '../Sheet';
@@ -101,7 +102,7 @@ export function RgbCreateSlotsSheet({ visible, onClose, adapter, bitcoinSats, on
                 paddingHorizontal: t.spacing[2.5], paddingVertical: 5, borderRadius: t.borderRadius.sm,
                 backgroundColor: t.colors.primary[500] + '1F',
               }}>
-                <Text style={{ color: t.colors.primary[500], fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+                <Text style={{ color: t.colors.primary[500], fontSize: t.typography.fontSize.xs, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
                   {`Slot ${i + 1} · ${size >= 1000 ? `${size / 1000}k` : size}`}
                 </Text>
               </View>
@@ -111,7 +112,7 @@ export function RgbCreateSlotsSheet({ visible, onClose, adapter, bitcoinSats, on
                 paddingHorizontal: t.spacing[2.5], paddingVertical: 5, borderRadius: t.borderRadius.sm,
                 backgroundColor: t.colors.surface.secondary,
               }}>
-                <Text style={{ color: t.colors.text.secondary, fontSize: 11, fontWeight: '700' }}>
+                <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontWeight: '700' }}>
                   {`+${num - 5} more`}
                 </Text>
               </View>

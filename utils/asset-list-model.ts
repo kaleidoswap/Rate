@@ -207,7 +207,7 @@ export function assetDetailForItem(item: AssetListItem, bitcoinUnit: 'BTC' | 'sa
       balance: { spendable: item.amount }, fiatValue: item.usdValue,
       btcNetwork: item.btcNetwork,
       btcUnitUsd: item.unitUsd,
-      locations: item.holdings.map(h => ({ label: btcNetworkLabel(h.network, h.chain), amount: h.amount, unit: 'sats' })),
+      locations: item.holdings.map(h => ({ label: btcNetworkLabel(h.network, h.chain), amount: h.amount, unit: 'sats', network: h.network, chain: h.chain })),
     };
   }
   if (item.key === LITE_USD_KEY || item.holdings.length !== 1) return undefined;
@@ -295,7 +295,7 @@ export function networkLabel(network: AssetNetwork): string {
 }
 
 export function btcNetworkLabel(network: AssetNetwork, testChain?: string): string {
-  const label = network === 'onchain' ? 'Bitcoin on-chain' : networkLabel(network);
+  const label = network === 'onchain' ? 'On-chain' : networkLabel(network);
   return testChain ? `${label} · ${testChain} (test)` : label;
 }
 

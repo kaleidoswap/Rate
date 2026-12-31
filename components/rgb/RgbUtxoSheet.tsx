@@ -158,18 +158,18 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                   <View style={{ flex: 1, padding: t.spacing[2.5], borderRadius: t.borderRadius.md, backgroundColor: t.colors.background.primary, gap: 3 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: assetAccent }} />
-                      <Text style={{ color: t.colors.text.secondary, fontSize: 11, fontWeight: '600' }}>Assets</Text>
+                      <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>Assets</Text>
                     </View>
                     <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
                       {`${summary.colored.length} slot${summary.colored.length === 1 ? '' : 's'}`}
                     </Text>
-                    <Text style={{ color: t.colors.text.tertiary, fontSize: 10 }}>Protected</Text>
+                    <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs }}>Protected</Text>
                   </View>
 
                   <View style={{ flex: 1, padding: t.spacing[2.5], borderRadius: t.borderRadius.md, backgroundColor: t.colors.background.primary, gap: 3 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: t.colors.primary[500] }} />
-                      <Text style={{ color: t.colors.text.secondary, fontSize: 11, fontWeight: '600' }}>Free</Text>
+                      <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>Free</Text>
                     </View>
                     <Text style={{
                       color: summary.free.length ? t.colors.primary[500] : t.colors.warning[500],
@@ -177,19 +177,19 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                     }}>
                       {`${summary.free.length} ready`}
                     </Text>
-                    <Text style={{ color: t.colors.text.tertiary, fontSize: 10 }}>Receive slots</Text>
+                    <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs }}>Receive slots</Text>
                   </View>
 
                   <View style={{ flex: 1, padding: t.spacing[2.5], borderRadius: t.borderRadius.md, backgroundColor: t.colors.background.primary, gap: 3 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: t.colors.warning[500] }} />
-                      <Text style={{ color: t.colors.text.secondary, fontSize: 11, fontWeight: '600' }}>Bitcoin</Text>
+                      <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontWeight: '600' }}>Bitcoin</Text>
                     </View>
                     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
                       style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
                       {sats(feeBtcSats)}
                     </Text>
-                    <Text style={{ color: t.colors.text.tertiary, fontSize: 10 }}>Spendable BTC</Text>
+                    <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs }}>Spendable BTC</Text>
                   </View>
                 </View>
               </View>
@@ -339,7 +339,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                               paddingHorizontal: 7, paddingVertical: 2, borderRadius: t.borderRadius.full,
                               backgroundColor: badgeColor + '1F',
                             }}>
-                              <Text style={{ fontSize: 10, fontWeight: '700', color: badgeColor }}>
+                              <Text style={{ fontSize: t.typography.fontSize.xs, fontWeight: '700', color: badgeColor }}>
                                 {statusBadge}
                               </Text>
                             </View>
@@ -352,7 +352,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                           <Text style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
                             {sats(utxo.sats)}
                           </Text>
-                          <Text style={{ color: t.colors.text.tertiary, fontSize: 11 }}>{satsSub}</Text>
+                          <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs }}>{satsSub}</Text>
                         </View>
                       </TouchableOpacity>
 
@@ -364,7 +364,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                         }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[2] }}>
                             <View style={{ flex: 1, minWidth: 0 }}>
-                              <Text style={{ color: t.colors.text.tertiary, fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                              <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                                 Outpoint
                               </Text>
                               <Text selectable numberOfLines={1} ellipsizeMode="middle"

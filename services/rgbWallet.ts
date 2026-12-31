@@ -46,6 +46,29 @@ export async function refreshRgbTransfers(adapter: any): Promise<void> {
   await adapter.refreshBalances?.();
 }
 
+/** Resolves when the running check of RGB transfers ends; null when none runs. Accepting one can take minutes. */
+export function rgbTransferCheck(adapter: any): Promise<void> | null {
+  const running = (deviceAccount(adapter) as { transferCheck?: () => Promise<unknown> | null } | null)?.transferCheck?.();
+  return running ? running.then(() => undefined, () => undefined) : null;
+}
+
+/**
+ * An open invoice that names its asset. rgb-lib only names assets it already holds, so
+ * a first USDT invoice would let the payer pick any asset. The named code is used only
+ * if the wallet reads back the same request with that asset; otherwise the original.
+ */
+export async function nameInvoiceAsset(adapter: any, invoice: string, assetId: string): Promise<string> {
+  const named = invoice.replace(/^rgb:~\//, `rgb:${assetId.replace(/^rgb:/, '')}/`);
+  const device = deviceAccount(adapter) as { decodeRgbInvoice?: (invoice: string) => Promise<any> } | null;
+  const decode = (code: string): Promise<any> => device?.decodeRgbInvoice ? device.decodeRgbInvoice(code) : adapter.decodeRgbInvoice({ invoice: code });
+  if (named === invoice) return invoice;
+  try {
+    const [before, after] = [await decode(invoice), await decode(named)];
+    const rest = (d: any) => JSON.stringify([d.recipient_id, d.assignment, d.expiration_timestamp, d.transport_endpoints, d.public_key]);
+    return before.recipient_id && after.asset_id === assetId && rest(before) === rest(after) ? named : invoice;
+  } catch { return invoice; }
+}
+
 /** One asset's transfers; null (RGB on this phone only) lists receives of an asset not known yet. */
 export async function listRgbTransfers(adapter: any, assetId: string | null): Promise<RgbTransfer[]> {
   if (!rgbWalletSupport(adapter).listTransfers) return [];

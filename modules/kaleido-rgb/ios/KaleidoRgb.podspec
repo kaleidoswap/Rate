@@ -1,8 +1,8 @@
 Pod::Spec.new do |s|
   s.name           = 'KaleidoRgb'
   s.version        = '0.1.0'
-  s.summary        = 'UTEXO rgb-lib BFA for the KaleidoSwap app'
-  s.description    = 'Expo module over the official rgb-lib Swift bindings (rgb-lib-swift).'
+  s.summary        = 'rgb-lib for the KaleidoSwap app'
+  s.description    = 'Expo module over the Swift bindings of the rgb-lib fork at kaleidoswap/rgb-lib.'
   s.license        = 'MIT'
   s.author         = 'KaleidoSwap'
   s.homepage       = 'https://github.com/kaleidoswap/Rate'
@@ -20,7 +20,7 @@ Pod::Spec.new do |s|
     'SWIFT_COMPILATION_MODE' => 'wholemodule'
   }
 
-  # RgbLib.swift is the generated binding from rgb-lib-swift at the pinned tag;
+  # RgbLib.swift is the generated binding of the fork's pinned mobile release;
   # rgb_libFFI.xcframework is that release's binary, fetched and checksum-verified
   # by ../scripts/download-rgb-lib-ios.js (run on install).
   s.source_files = '*.swift'

@@ -88,7 +88,7 @@ import { rgbOnlineOptions } from '../services/protocols/rgbOnlineOptions';
 import { UTEXO_USDT, isKnownRgbUsdtAsset, preinstalledRgbAssets } from '../services/protocols/utexoUsdt';
 import { formatBitcoinAmount } from '../utils/bitcoinUnits';
 import { formatAssetAmount } from '../utils/assetAmount';
-import { getRgbAssetMetadata } from '../services/rgbWallet';
+import { getRgbAssetMetadata, nameInvoiceAsset } from '../services/rgbWallet';
 import { MempoolClient, isMempoolNetwork } from '../services/mempool/MempoolClient';
 import { claimArkadeLightningReceive, createArkadeLightningReceive, type ArkadeLightningReceive } from '../services/kaleidoPay/arkadeIntents';
 import { BarkBoardingPanel } from '../components/receive/BarkBoardingPanel';
@@ -934,6 +934,9 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
           const rgbInvoice = await runReceiveOperation('Create RGB asset invoice', (signal) =>
             callAbortableAdapterMethod<any>(rgbAssetAdapter, 'createRgbInvoice', [params], signal));
           result = rgbInvoice?.invoice ?? rgbInvoice?.recipient_id;
+          if (unheldPreinstalledUsdt && !mintInvoice && typeof rgbInvoice?.invoice === 'string') {
+            result = await nameInvoiceAsset(rgbAssetAdapter, rgbInvoice.invoice, selectedAsset.asset_id);
+          }
           const expiration = Number(rgbInvoice?.expiration_timestamp ?? rgbInvoice?.expirationTimestamp);
           // Watch the invoice's own transfer where the account lists transfers; else its balance.
           const watchAssetId = unheldPreinstalledUsdt ? NEW_RGB_ASSET_ID : selectedAsset.asset_id;

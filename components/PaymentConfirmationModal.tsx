@@ -18,7 +18,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { CopyButton } from './CopyButton';
-import { SlideToConfirm } from './HoldToConfirm';
+import { HoldToConfirm } from './HoldToConfirm';
 import { PaymentSummary, isPaymentCostRow } from './payments/PaymentSummary';
 import { haptic } from '../utils/haptics';
 import SecurityService from '../services/SecurityService';
@@ -297,7 +297,7 @@ function SheetBody({
       {!!authError && <Text style={styles.authError}>{prismoText(authError)}</Text>}
 
       <View style={styles.actions}>
-        <SlideToConfirm
+        <HoldToConfirm
           testID={busy ? undefined : 'hold-to-confirm'}
           label={prismoText(readback.cta)}
           loading={busy}

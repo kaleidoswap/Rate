@@ -1,8 +1,7 @@
 import ExpoModulesCore
 import Foundation
 
-/// `-bfa` marks builds that carry the proxy v1 and EVM bridge options over the bridge.
-let rgbLibVersion = "0.3.0-beta.9-bfa"
+let rgbLibVersion = "0.3.0-beta.9-kaleidoswap.1"
 
 struct NotOnline: Error {}
 
@@ -84,7 +83,7 @@ func settle(_ promise: Promise, _ body: () throws -> Any?) {
   }
 }
 
-/// rgb-lib (RGB-Tools' official Swift bindings) for the app. Every call takes a
+/// rgb-lib (kaleidoswap/rgb-lib's Swift bindings) for the app. Every call takes a
 /// plain object of arguments; wallet calls take the handle `openWallet` returned
 /// first and run on that wallet's own queue (see Session).
 public class KaleidoRgbModule: Module {
@@ -320,6 +319,70 @@ public class KaleidoRgbModule: Module {
       return nil
     }
     walletOp("backupInfo") { s, _ in try s.wallet.backupInfo() }
+    // A swap HTLC belongs to no wallet key: the swap SDK builds and signs its spend,
+    // these calls color it and move it into the wallet's state.
+    walletOp("htlcAcceptLock") { s, a in
+      let online = try s.requireOnline()
+      let assetId = try a.string("assetId")
+      let txid = try a.string("txid")
+      let accepted = try s.wallet.acceptHtlcConsignment(
+        online: online,
+        consignment: try a.string("consignment"),
+        txid: txid,
+        vout: try a.u32("vout"),
+        witnessRecipientId: try a.string("recipientId"),
+        blinding: try a.u64String("blinding"),
+        minConfirmations: try a.u8("minConfirmations"),
+        expected: ExpectedTransfer(assetId: assetId, assetSchema: try Mappers.schema(try a.string("assetSchema")), assignment: .fungible(amount: try a.u64("amount")))
+      )
+      // Accepting does not register the asset, and a spend of an unknown asset cannot be colored.
+      do {
+        _ = try s.wallet.getAssetBalance(assetId: assetId)
+      } catch RgbLibError.AssetNotFound {
+        try s.wallet.saveNewAsset(online: online, consignment: accepted.consignment, txid: txid)
+      }
+      return accepted.assignments.map { Mappers.js($0) }
+    }
+    walletOp("htlcPrepareSpend") { s, a in
+      Mappers.js(try s.wallet.psbtOpPrepareWithExpiry(
+        psbt: try a.string("psbt"),
+        coloringInfo: ColoringInfo(
+          assets: [AssetColoringInfo(assetId: try a.string("assetId"), outputMap: [try a.u32("outputIndex"): try a.u64("amount")], staticBlinding: nil)],
+          staticBlinding: nil,
+          nonce: nil
+        ),
+        inputOutpoints: [try Mappers.outpoint(a)],
+        minConfirmations: 1,
+        expiry: .never
+      ))
+    }
+    walletOp("htlcOperationsSpending") { s, a in try s.wallet.psbtOpsSpending(outpoint: try Mappers.outpoint(a)).map { Mappers.js($0) } }
+    walletOp("htlcOperation") { s, a in
+      do {
+        return Mappers.js(try s.wallet.psbtOpByTxid(txid: try a.string("txid")))
+      } catch RgbLibError.PsbtOperationNotFound {
+        return nil
+      }
+    }
+    walletOp("htlcMarkBroadcast") { s, a in
+      try s.wallet.psbtOpMarkBroadcast(operationId: try a.string("operationId"))
+      return nil
+    }
+    walletOp("htlcApply") { s, a in
+      try s.wallet.psbtOpApply(online: try s.requireOnline(), operationId: try a.string("operationId"))
+      return nil
+    }
+    walletOp("htlcAbort") { s, a in
+      try s.wallet.psbtOpAbort(online: try s.requireOnline(), operationId: try a.string("operationId"))
+      return nil
+    }
+    walletOp("htlcProvideReceive") { s, a in
+      _ = try s.wallet.psbtOpProvideReceiveConsignment(online: try s.requireOnline(), operationId: try a.string("operationId"), assetId: try a.string("assetId"))
+      return nil
+    }
+    walletOp("sentConsignment") { s, a in
+      Data(try s.wallet.getSendConsignment(assetId: try a.string("assetId"), txid: try a.string("txid"))).base64EncodedString()
+    }
     walletOp("getFeeEstimation") { s, a in try s.wallet.getFeeEstimation(online: try s.requireOnline(), blocks: try a.u16("blocks")) }
   }
 }

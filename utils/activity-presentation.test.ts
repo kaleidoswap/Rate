@@ -18,13 +18,13 @@ test('one type name serves rows, widgets and sheets', () => {
 });
 
 test('money in carries + and reads green; swaps stay neutral and unsigned', () => {
-  expect(activityAmountPrefix('receive')).toBe('+');
-  expect(activityAmountPrefix('issuance')).toBe('+');
-  expect(activityAmountPrefix('send')).toBe('−');
-  expect(activityAmountPrefix('swap')).toBe('');
-  expect(activityAmountPrefix('channel_open')).toBe('');
-  expect(activityAmountIsIncoming('receive')).toBe(true);
-  expect(activityAmountIsIncoming('swap')).toBe(false);
+  expect(activityAmountPrefix({ type: 'receive', status: 'confirmed' })).toBe('+');
+  expect(activityAmountPrefix({ type: 'issuance', status: 'confirmed' })).toBe('+');
+  expect(activityAmountPrefix({ type: 'send', status: 'confirmed' })).toBe('−');
+  expect(activityAmountPrefix({ type: 'swap', status: 'confirmed' })).toBe('');
+  expect(activityAmountPrefix({ type: 'channel_open', status: 'confirmed' })).toBe('');
+  expect(activityAmountIsIncoming({ type: 'receive', status: 'confirmed' })).toBe(true);
+  expect(activityAmountIsIncoming({ type: 'swap', status: 'confirmed' })).toBe(false);
 });
 
 test('the icon set is the same everywhere', () => {

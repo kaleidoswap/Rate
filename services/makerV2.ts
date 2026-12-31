@@ -12,16 +12,11 @@ import { bytesToHex, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import { decode as decodeBolt11Raw } from 'light-bolt11-decoder';
+import { normalizeMakerV2Url, partnerApiKey } from './makerUrl';
 import { btcNetworkOf, makerSwapTree } from './makerV2Settle';
 import type { Network } from './kaleidoPay';
 
-const NEXT_ORIGIN_ALIAS = 'https://maker-next.mutinynet.kaleidoswap.com';
-const LEGACY_NEXT_ORIGIN = 'https://maker.signet.kaleidoswap.com';
-
-export const DEFAULT_MAKER_ORIGIN =
-  process.env.EXPO_PUBLIC_MUTINYNET_MAKER_ALIASES === '1' ? NEXT_ORIGIN_ALIAS : LEGACY_NEXT_ORIGIN;
-
-export const DEFAULT_MAKER_V2_URL = `${DEFAULT_MAKER_ORIGIN}/v2`;
+export { DEFAULT_MAKER_V2_URL, normalizeMakerV2Url, resolveDefaultMakerV2Url } from './makerUrl';
 
 const SWAPS_STORAGE_KEY = 'rate-maker-v2-swaps:v1';
 const KEY_INDEX_STORAGE_KEY = 'rate-maker-v2-key-index:v1';
@@ -85,6 +80,8 @@ export interface MakerV2SubmarineQuote {
   keyIndex: number;
   status: string;
   createdAt: number;
+  /** When its payment was started or handed to the user. Unset: the swap was only agreed, and never paid. */
+  startedAt?: number;
   txid?: string;
   swapTree?: unknown;
   redeemScript?: string;
@@ -117,6 +114,8 @@ export interface MakerV2ReverseQuote {
   keyIndex: number;
   status: string;
   createdAt: number;
+  /** When its payment was started or handed to the user. Unset: the swap was only agreed, and never paid. */
+  startedAt?: number;
   txid?: string;
   swapTree?: unknown;
   redeemScript?: string;
@@ -129,6 +128,8 @@ export interface MakerV2ReverseQuote {
   /** The claim this wallet signed, kept before it is broadcast so it can be sent again. */
   claimTxid?: string;
   claimHex?: string;
+  /** Set once the network has the claim, and so its preimage. Unset: not known to be public. */
+  claimBroadcastAt?: number;
   settleError?: string;
   /** When the claim was seen confirmed: nothing is left to do for this swap. */
   settledAt?: number;
@@ -136,31 +137,9 @@ export interface MakerV2ReverseQuote {
 
 export type MakerV2SwapRecord = MakerV2SubmarineQuote | MakerV2ReverseQuote;
 
-export function normalizeMakerV2Url(raw: string): string {
-  const url = new URL(raw.trim());
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
-    throw new Error('Use an HTTPS maker URL without credentials.');
-  }
-  const clean = url.href.replace(/\/+$/, '');
-  return clean.endsWith('/v2') ? clean : `${clean}/v2`;
-}
-
-export function resolveDefaultMakerV2Url(network: Network, overrideUrl?: string | null): string | null {
-  if (overrideUrl?.trim()) return normalizeMakerV2Url(overrideUrl);
-  const envUrl = process.env.EXPO_PUBLIC_MAKER_URL?.trim();
-  if (envUrl) return normalizeMakerV2Url(envUrl);
-  if (network === 'mutinynet' || network === 'signet') return DEFAULT_MAKER_V2_URL;
-  return null;
-}
-
 function partnerHeaders(makerV2Url: string): Record<string, string> {
-  const key = process.env.EXPO_PUBLIC_SIGNET_PARTNER_API_KEY?.trim();
-  if (!key) return {};
-  const normalized = makerV2Url.replace(/\/+$/, '');
-  if (normalized === `${LEGACY_NEXT_ORIGIN}/v2` || normalized === `${NEXT_ORIGIN_ALIAS}/v2`) {
-    return { 'X-Api-Key': key };
-  }
-  return {};
+  const key = partnerApiKey(makerV2Url.replace(/\/+$/, ''));
+  return key ? { 'X-Api-Key': key } : {};
 }
 
 /** Deterministic secp256k1 compressed pubkey for a swap key index, derived from the wallet seed. */
@@ -217,6 +196,22 @@ function assertLockupAddress(tree: Parameters<typeof makerSwapTree>[0], address:
   }
 }
 
+/** The whole-satoshi amount of a BOLT11 invoice, or null. */
+export const lightningInvoiceSats = (invoice: string): number | null => lightningInvoice(invoice).sats;
+
+/** A Lightning invoice's amount in whole sats and its payment hash, as far as they can be read. */
+export function lightningInvoice(invoice: string): { sats: number | null; hash?: string } {
+  try {
+    const sections: any[] = (decodeBolt11Raw(invoice) as any).sections ?? [];
+    const msat = Number(sections.find(x => x.name === 'amount')?.value);
+    const hash = sections.find(x => x.name === 'payment_hash')?.value;
+    return { sats: Number.isSafeInteger(msat) && msat > 0 && msat % 1000 === 0 ? msat / 1000 : null, hash: typeof hash === 'string' ? hash : undefined };
+  } catch { return { sats: null }; }
+}
+
+/** How far the maker's figure may be from its own published price: 1% plus 100 units. */
+const priceSlack = (expected: number) => Math.ceil(expected / 100) + 100;
+
 async function nextKeyIndex(): Promise<number> {
   const raw = await AsyncStorage.getItem(KEY_INDEX_STORAGE_KEY).catch(() => null);
   const next = raw && /^\d+$/.test(raw) ? Number(raw) + 1 : 1;
@@ -259,6 +254,8 @@ export async function createMakerV2SubmarineSwap(
     from: string;
     to: string;
     invoice: string;
+    /** What the published price asks for this invoice. A maker asking for more is refused. */
+    expected: number;
     pairHash?: string;
     mnemonic?: string | null;
     network?: Network;
@@ -288,6 +285,10 @@ export async function createMakerV2SubmarineSwap(
   if (!id || !address) {
     throw new Error('The maker response did not include a swap id or lockup address.');
   }
+  const asked = Number(created.expectedAmount);
+  if (!Number.isSafeInteger(asked) || asked <= 0 || asked > params.expected + priceSlack(params.expected)) {
+    throw new Error('The maker asked for more than its published price. Nothing was paid.');
+  }
   const network = params.network ?? networkOfAddress(address);
   const makerPublicKey = typeof created.claimPublicKey === 'string' ? created.claimPublicKey : undefined;
   // A bitcoin lockup is checked against the swap's own script. (An RGB lockup carries more than this script.)
@@ -305,7 +306,7 @@ export async function createMakerV2SubmarineSwap(
     to: params.to,
     invoice: params.invoice.trim(),
     address,
-    expectedAmount: Number(created.expectedAmount ?? 0),
+    expectedAmount: asked,
     timeoutBlockHeight: Number(created.timeoutBlockHeight ?? 0),
     refundPublicKey,
     keyIndex,
@@ -327,6 +328,8 @@ export async function createMakerV2ReverseSwap(
     from?: string;
     to: string;
     invoiceAmount: number;
+    /** What the published price pays for this amount. A maker paying less is refused. */
+    expected: number;
     pairHash?: string;
     mnemonic?: string | null;
     network?: Network;
@@ -368,6 +371,11 @@ export async function createMakerV2ReverseSwap(
   // The invoice must be locked to this wallet's preimage, and a bitcoin lockup to this swap's own script.
   const invoiceHash = String((decodeBolt11Raw(invoice) as any).sections?.find((x: any) => x.name === 'payment_hash')?.value ?? '');
   if (invoiceHash.toLowerCase() !== preimage.hashHex) throw new Error('The maker returned an invoice for another payment hash. Nothing was paid.');
+  if (lightningInvoiceSats(invoice) !== params.invoiceAmount) throw new Error('The maker returned an invoice for another amount. Nothing was paid.');
+  const paidOut = Number(created.onchainAmount);
+  if (!Number.isSafeInteger(paidOut) || paidOut <= 0 || paidOut < params.expected - priceSlack(params.expected)) {
+    throw new Error('The maker offered less than its published price. Nothing was paid.');
+  }
   if (params.to === 'BTC') {
     if (!makerPublicKey || !network) throw new Error('The maker response is missing what is needed to check the lockup address. Nothing was paid.');
     assertLockupAddress({ kind: 'reverse', makerPublicKey, ourPublicKey: claimPublicKey, paymentHash: preimage.hashHex, timeoutBlockHeight: Number(created.timeoutBlockHeight ?? 0), network: btcNetworkOf(network) }, lockupAddress);
@@ -382,7 +390,7 @@ export async function createMakerV2ReverseSwap(
     invoice,
     invoiceAmount: params.invoiceAmount,
     lockupAddress,
-    onchainAmount: Number(created.onchainAmount ?? 0),
+    onchainAmount: paidOut,
     timeoutBlockHeight: Number(created.timeoutBlockHeight ?? 0),
     claimPublicKey,
     preimageHash: preimage.hashHex,
@@ -434,19 +442,38 @@ export async function loadMakerV2Swaps(): Promise<MakerV2SwapRecord[]> {
   }
 }
 
-export async function saveMakerV2Swap(record: MakerV2SwapRecord): Promise<void> {
-  const existing = await loadMakerV2Swaps();
-  const next = [record, ...existing.filter((item) => item.id !== record.id)].slice(0, 50);
-  await AsyncStorage.setItem(SWAPS_STORAGE_KEY, JSON.stringify(next));
+let writing: Promise<unknown> = Promise.resolve();
+/** One change to the saved swaps at a time: two overlapping ones would lose the first. */
+function changeSwaps(change: (swaps: MakerV2SwapRecord[]) => MakerV2SwapRecord[]): Promise<void> {
+  const run = writing.then(async () => AsyncStorage.setItem(SWAPS_STORAGE_KEY, JSON.stringify(change(await loadMakerV2Swaps()))));
+  writing = run.catch(() => undefined);
+  return run;
 }
 
-export async function updateMakerV2SwapStatus(id: string, status: string, txid?: string): Promise<void> {
-  const existing = await loadMakerV2Swaps();
-  const next = existing.map((item) =>
-    item.id === id ? { ...item, status, ...(txid ? { txid } : {}) } : item,
-  );
-  await AsyncStorage.setItem(SWAPS_STORAGE_KEY, JSON.stringify(next));
+const MAX_FINISHED_SWAPS = 50;
+/** Paid and still open: forgetting it would lose the way to its claim or refund. */
+export const isMakerSwapOpen = (swap: MakerV2SwapRecord): boolean => {
+  if (swap.settledAt || (!swap.startedAt && !swap.txid)) return false;
+  if (swap.kind === 'submarine' || swap.claimTxid) return true; // until the chain says it is over
+  return classifyMakerV2Status(swap.kind, swap.status) !== 'failed'; // "settled" is only the maker's word
+};
+
+export function saveMakerV2Swap(record: MakerV2SwapRecord): Promise<void> {
+  return changeSwaps(existing => {
+    // Counted apart: reviews that were closed without paying must not push paid swaps out.
+    const seen = { paid: 0, unpaid: 0 };
+    return [record, ...existing.filter(item => item.id !== record.id)]
+      .filter(item => seen[item.startedAt || item.txid ? 'paid' : 'unpaid']++ < MAX_FINISHED_SWAPS || isMakerSwapOpen(item));
+  });
 }
+
+/** Saves the maker's answer. The payment this wallet sent keeps its own txid, whatever the maker reports. */
+export function updateMakerV2SwapStatus(id: string, status: string, txid?: string): Promise<void> {
+  return changeSwaps(current => current.map(item => (item.id === id ? withMakerStatus(item, status, txid) : item)));
+}
+
+const withMakerStatus = (swap: MakerV2SwapRecord, status: string, txid?: string): MakerV2SwapRecord =>
+  ({ ...swap, status, ...(txid && !(swap.kind === 'submarine' && swap.txid) ? { txid } : {}) });
 
 /**
  * Fetch the maker's lockup transaction hex for a reverse swap (needed to verify
@@ -548,10 +575,8 @@ export async function requestCooperativeSubmarineRefund(
 }
 
 /** Change a saved swap. Fields set to undefined are removed. */
-export async function patchMakerV2Swap(id: string, patch: Partial<MakerV2SubmarineQuote> & Partial<MakerV2ReverseQuote>): Promise<void> {
-  const current = await loadMakerV2Swaps();
-  const next = current.map(item => (item.id === id ? ({ ...item, ...patch } as MakerV2SwapRecord) : item));
-  await AsyncStorage.setItem(SWAPS_STORAGE_KEY, JSON.stringify(next));
+export function patchMakerV2Swap(id: string, patch: Partial<MakerV2SubmarineQuote> & Partial<MakerV2ReverseQuote>): Promise<void> {
+  return changeSwaps(current => current.map(item => (item.id === id ? ({ ...item, ...patch } as MakerV2SwapRecord) : item)));
 }
 
 export const ESPLORA_BY_NETWORK: Record<Network, string> = {
@@ -561,6 +586,14 @@ export const ESPLORA_BY_NETWORK: Record<Network, string> = {
   testnet: 'https://mempool.space/testnet/api',
   regtest: 'http://localhost:3000',
 };
+
+/** The current block height, from the wallet's own block explorer. */
+export async function blockHeight(network: Network, fetcher: typeof fetch = fetch): Promise<number> {
+  const res = await fetcher(`${ESPLORA_BY_NETWORK[network]}/blocks/tip/height`);
+  const height = res.ok ? Number(await res.text()) : NaN;
+  if (!Number.isSafeInteger(height) || height <= 0) throw new Error('The block explorer returned no block height.');
+  return height;
+}
 
 /** Broadcast a signed raw Bitcoin transaction hex via Esplora (for claim/refund settlement). */
 export async function broadcastBitcoinTx(
@@ -627,7 +660,7 @@ export async function resumePendingMakerV2Swaps(fetcher: typeof fetch = fetch): 
     }
     try {
       const res = await fetchMakerV2SwapStatus(sw.makerUrl, sw.id, fetcher);
-      const next: MakerV2SwapRecord = { ...sw, status: res.status, ...(res.txid ? { txid: res.txid } : {}) };
+      const next = withMakerStatus(sw, res.status, res.txid);
       await updateMakerV2SwapStatus(sw.id, res.status, res.txid);
       updated.push(next);
     } catch {
@@ -635,14 +668,4 @@ export async function resumePendingMakerV2Swaps(fetcher: typeof fetch = fetch): 
     }
   }
   return updated;
-}
-
-/** Estimate output amount after maker percentage fee (mirrors rate-extension's maker-routes math). */
-export function estimateMakerRouteOutput(amount: number, rate: number, feePercent: number): { fee: number; receive: number } {
-  if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(rate) || rate <= 0) {
-    return { fee: 0, receive: 0 };
-  }
-  const gross = amount * rate;
-  const fee = gross * (feePercent / 100);
-  return { fee, receive: Math.max(0, gross - fee) };
 }

@@ -17,11 +17,11 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
-  Alert,
   Modal,
   Image,
   Clipboard,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import { useFocusEffect } from '@react-navigation/native';
@@ -416,6 +416,7 @@ export default function ChatScreen({ navigation, route }: Props) {
         ) : (
           <TouchableOpacity
             style={styles.payBtn}
+              accessibilityRole="button"
             onPress={() => payInvoiceFromBubble(p.invoice, amountSats, p.requestId)}
             activeOpacity={0.85}
           >
@@ -423,7 +424,7 @@ export default function ChatScreen({ navigation, route }: Props) {
             <Text style={styles.payBtnText}>Pay {amountLabel}</Text>
           </TouchableOpacity>
         )}
-        <TouchableOpacity style={styles.reqCopy} onPress={() => copyToClipboard(p.invoice, 'Invoice')} hitSlop={8}>
+        <TouchableOpacity accessibilityRole="button" style={styles.reqCopy} onPress={() => copyToClipboard(p.invoice, 'Invoice')} hitSlop={8}>
           <Ionicons name="copy-outline" size={13} color={theme.colors.text.tertiary} />
           <Text style={styles.reqCopyText}>Copy invoice</Text>
         </TouchableOpacity>
@@ -489,6 +490,7 @@ export default function ChatScreen({ navigation, route }: Props) {
                 ) : legacyPayableInChat ? (
                   <TouchableOpacity
                     style={styles.payBtn}
+              accessibilityRole="button"
                     onPress={() => payInvoiceFromBubble(legacyPayable.raw, legacyPayable.amountSats)}
                     activeOpacity={0.85}
                   >
@@ -500,6 +502,7 @@ export default function ChatScreen({ navigation, route }: Props) {
                 ) : (
                   <TouchableOpacity
                     style={[styles.payBtn, styles.payBtnAlt]}
+              accessibilityRole="button"
                     onPress={() => navigation.navigate('Send', { address: legacyPayable.raw })}
                     activeOpacity={0.85}
                   >
@@ -551,6 +554,7 @@ export default function ChatScreen({ navigation, route }: Props) {
         </View>
         <TouchableOpacity
           style={styles.schemeBtn}
+              accessibilityRole="button"
           onPress={() => setShowScheme(true)}
           activeOpacity={0.8}
           accessibilityLabel={`Encryption: ${scheme.name}. Tap to change.`}
@@ -568,7 +572,7 @@ export default function ChatScreen({ navigation, route }: Props) {
           <Text style={styles.centerDesc}>
             Connect Nostr to send and receive encrypted messages.
           </Text>
-          <TouchableOpacity style={styles.connectBtn} onPress={() => navigation.navigate('NostrSettings')}>
+          <TouchableOpacity accessibilityRole="button" style={styles.connectBtn} onPress={() => navigation.navigate('NostrSettings')}>
             <Text style={styles.connectBtnText}>Connect Nostr</Text>
           </TouchableOpacity>
         </View>
@@ -605,6 +609,7 @@ export default function ChatScreen({ navigation, route }: Props) {
           <View style={styles.inputBar}>
             <TouchableOpacity
               style={styles.attachBtn}
+              accessibilityRole="button"
               onPress={() => setShowActions(true)}
               activeOpacity={0.85}
               accessibilityLabel="Payment actions"
@@ -624,6 +629,9 @@ export default function ChatScreen({ navigation, route }: Props) {
             />
             <TouchableOpacity
               style={[styles.sendBtn, (!draft.trim() || isSending) && styles.sendBtnDisabled]}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !draft.trim() || isSending, busy: isSending }}
+              accessibilityLabel="Send message"
               onPress={handleSend}
               disabled={!draft.trim() || isSending}
               activeOpacity={0.85}
@@ -641,7 +649,7 @@ export default function ChatScreen({ navigation, route }: Props) {
       {/* Encryption scheme picker */}
       <Modal visible={showScheme} transparent animationType="slide" onRequestClose={() => setShowScheme(false)}>
         <View style={styles.sheetBackdrop}>
-          <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setShowScheme(false)} />
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setShowScheme(false)} />
           <View style={styles.formSheet}>
             <View style={styles.sheetHandle} />
             <Text style={styles.formTitle}>Message encryption</Text>
@@ -652,6 +660,8 @@ export default function ChatScreen({ navigation, route }: Props) {
                 <TouchableOpacity
                   key={s.key}
                   style={[styles.schemeRow, active && styles.schemeRowActive]}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: active }}
                   onPress={() => pickScheme(s.key)}
                   activeOpacity={0.85}
                 >
@@ -683,7 +693,7 @@ export default function ChatScreen({ navigation, route }: Props) {
         <TouchableOpacity style={styles.sheetBackdrop} activeOpacity={1} onPress={() => setShowActions(false)}>
           <View style={styles.sheet}>
             <View style={styles.sheetHandle} />
-            <TouchableOpacity style={styles.sheetItem} onPress={openRequest} activeOpacity={0.8}>
+            <TouchableOpacity accessibilityRole="button" style={styles.sheetItem} onPress={openRequest} activeOpacity={0.8}>
               <View style={styles.sheetIcon}>
                 <Ionicons name="download-outline" size={22} color={theme.colors.primary[500]} />
               </View>
@@ -692,7 +702,7 @@ export default function ChatScreen({ navigation, route }: Props) {
                 <Text style={styles.sheetDesc}>Create an invoice and send it in chat</Text>
               </View>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.sheetItem} onPress={openSend} activeOpacity={0.8}>
+            <TouchableOpacity accessibilityRole="button" style={styles.sheetItem} onPress={openSend} activeOpacity={0.8}>
               <View style={styles.sheetIcon}>
                 <Ionicons name="paper-plane-outline" size={20} color={theme.colors.primary[500]} />
               </View>
@@ -710,7 +720,7 @@ export default function ChatScreen({ navigation, route }: Props) {
       {/* Request payment sheet */}
       <Modal visible={showRequest} transparent animationType="slide" onRequestClose={() => !reqBusy && setShowRequest(false)}>
         <View style={styles.sheetBackdrop}>
-          <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => !reqBusy && setShowRequest(false)} />
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => !reqBusy && setShowRequest(false)} />
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <View style={styles.formSheet}>
               <View style={styles.sheetHandle} />
@@ -724,6 +734,8 @@ export default function ChatScreen({ navigation, route }: Props) {
                     <TouchableOpacity
                       key={opt.id ?? 'btc'}
                       style={[styles.chip, active && styles.chipActive]}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: active }}
                       onPress={() => setReqAssetId(opt.id)}
                       activeOpacity={0.8}
                     >
@@ -753,10 +765,10 @@ export default function ChatScreen({ navigation, route }: Props) {
               />
 
               <View style={styles.formActions}>
-                <TouchableOpacity style={styles.secondaryBtn} onPress={() => setShowRequest(false)} disabled={reqBusy}>
+                <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => setShowRequest(false)} disabled={reqBusy}>
                   <Text style={styles.secondaryBtnText}>Cancel</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.primaryBtn} onPress={handleCreateRequest} disabled={reqBusy} activeOpacity={0.85}>
+                <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={handleCreateRequest} disabled={reqBusy} activeOpacity={0.85}>
                   {reqBusy ? (
                     <ActivityIndicator size="small" color={theme.colors.text.inverse} />
                   ) : (
@@ -772,7 +784,7 @@ export default function ChatScreen({ navigation, route }: Props) {
       {/* Direct send amount sheet */}
       <Modal visible={showSend} transparent animationType="slide" onRequestClose={() => setShowSend(false)}>
         <View style={styles.sheetBackdrop}>
-          <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setShowSend(false)} />
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setShowSend(false)} />
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <View style={styles.formSheet}>
               <View style={styles.sheetHandle} />
@@ -799,10 +811,10 @@ export default function ChatScreen({ navigation, route }: Props) {
               />
 
               <View style={styles.formActions}>
-                <TouchableOpacity style={styles.secondaryBtn} onPress={() => setShowSend(false)}>
+                <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => setShowSend(false)}>
                   <Text style={styles.secondaryBtnText}>Cancel</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.primaryBtn} onPress={handleConfirmSendAmount} activeOpacity={0.85}>
+                <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={handleConfirmSendAmount} activeOpacity={0.85}>
                   <Text style={styles.primaryBtnText}>Review</Text>
                 </TouchableOpacity>
               </View>
@@ -916,7 +928,7 @@ const styles = StyleSheet.create({
   msgText: { fontSize: theme.typography.fontSize.base, lineHeight: leading(theme.typography.fontSize.base, theme.typography.lineHeight.snug), color: theme.colors.text.primary },
   msgTextMine: { color: theme.colors.text.inverse },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-end', marginTop: theme.spacing[1] },
-  time: { fontSize: 10, color: theme.colors.text.tertiary },
+  time: { fontSize: theme.typography.fontSize.xs, color: theme.colors.text.tertiary },
   timeMine: { color: 'rgba(255,255,255,0.85)' },
   // Receipts
   receiptRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginVertical: theme.spacing[1] },

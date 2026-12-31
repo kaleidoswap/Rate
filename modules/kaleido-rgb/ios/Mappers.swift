@@ -38,6 +38,11 @@ struct Args {
 
   func u64(_ key: String) throws -> UInt64 { UInt64(try whole(key, try number(key), max: 9_007_199_254_740_991)) }
   func u64OrNil(_ key: String) throws -> UInt64? { has(key) ? try u64(key) : nil }
+  /// A u64 as a decimal string: a JS number would round it above 2^53.
+  func u64String(_ key: String) throws -> UInt64 {
+    guard let n = UInt64(try string(key)) else { throw InvalidArgument(description: "\(key) must be a u64 decimal string") }
+    return n
+  }
   func u32(_ key: String) throws -> UInt32 { UInt32(try whole(key, try number(key), max: Double(UInt32.max))) }
   func u32OrNil(_ key: String) throws -> UInt32? { has(key) ? try u32(key) : nil }
   func u16(_ key: String) throws -> UInt16 { UInt16(try whole(key, try number(key), max: Double(UInt16.max))) }
@@ -157,8 +162,10 @@ enum Mappers {
     }
   }
 
+  static func outpoint(_ a: Args) throws -> Outpoint { Outpoint(txid: try a.string("txid"), vout: try a.u32("vout")) }
+
   static func recipient(_ r: Args) throws -> Recipient {
-    let witness = try r.objOrNil("witnessData").map { WitnessData(amountSat: try $0.u64("amountSat"), blinding: try $0.u64OrNil("blinding")) }
+    let witness = try r.objOrNil("witnessData").map { WitnessData(amountSat: try $0.u64("amountSat"), blinding: $0.has("blinding") ? try $0.u64String("blinding") : nil) }
     return Recipient(
       recipientId: try r.string("recipientId"),
       witnessData: witness,
@@ -353,7 +360,7 @@ enum Mappers {
   }
 
   static func js(_ r: ReceiveData) -> [String: Any?] {
-    return ["invoice": r.invoice, "recipientId": r.recipientId, "expirationTimestamp": Double(r.expirationTimestamp), "batchTransferIdx": Int(r.batchTransferIdx)]
+    return ["invoice": r.invoice, "recipientId": r.recipientId, "expirationTimestamp": Double(r.expirationTimestamp), "batchTransferIdx": Int(r.batchTransferIdx), "publicKey": r.publicKey, "address": r.address]
   }
 
   static func js(_ r: OperationResult) -> [String: Any?] {
@@ -447,6 +454,37 @@ enum Mappers {
       out[String(idx)] = ["updatedStatus": t.updatedStatus.map { name($0) }, "failure": failure] as [String: Any?]
     }
     return out
+  }
+}
+
+extension Mappers {
+  static func js(_ allocations: [PsbtOpAllocation]) -> [[String: Any?]] {
+    allocations.map { ["assetId": $0.assetId, "vout": $0.vout.map { Double($0) }, "assignment": js($0.assignment)] }
+  }
+
+  static func js(_ r: PsbtOpPrepareResult) -> [String: Any?] {
+    return ["operationId": r.operationId, "coloredPsbt": r.coloredPsbt, "allocations": js(r.allocations)]
+  }
+
+  static func js(_ o: PsbtOperation) -> [String: Any?] {
+    let status: String
+    switch o.status {
+    case .prepared: status = "PREPARED"
+    case .applied: status = "APPLIED"
+    case .failed: status = "FAILED"
+    case .settled: status = "SETTLED"
+    }
+    let broadcast: String
+    switch o.broadcast {
+    case .notAttempted: broadcast = "NOT_ATTEMPTED"
+    case .attempted: broadcast = "ATTEMPTED"
+    case .observed: broadcast = "OBSERVED"
+    case .ambiguous: broadcast = "AMBIGUOUS"
+    }
+    return [
+      "operationId": o.operationId, "coloredPsbt": o.coloredPsbt, "allocations": js(o.allocations),
+      "status": status, "broadcast": broadcast, "txid": o.txid,
+    ]
   }
 }
 

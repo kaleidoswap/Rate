@@ -2,7 +2,7 @@ import React from 'react';
 import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import DashboardScreen from './DashboardScreen';
 import { initializeProtocolServices } from '../services/initializeServices';
-import { protocolManager } from '../services/protocols';
+import { protocolManager, rgbAccountAdapter } from '../services/protocols';
 import { loadBalanceSnapshot, saveBalanceSnapshot } from '../services/balanceSnapshot';
 import { requestBalanceRefresh } from '../services/balanceRefresh';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -292,4 +292,29 @@ test('an offline legacy snapshot excludes configured Signet and unidentified bal
       networkChains: expect.objectContaining({ arkade: 'Mutinynet' }),
     }),
   }) }));
+});
+
+test('a slow RGB check is named, not reported as a failure, and home reloads when it ends', async () => {
+  const wallet = { id: 41, created_at: 1, encrypted_mnemonic: 'test-only-seed' };
+  mockState.wallet.activeWallet = wallet;
+  let finish = () => {};
+  let running: Promise<void> | null = new Promise<void>(resolve => { finish = () => { running = null; resolve(); }; });
+  const rgb = {
+    protocolName: 'RGB_L1', isConnected: () => true, account: { transferCheck: () => running }, listChannels: async () => [],
+    getBtcBalance: jest.fn().mockRejectedValue(new Error('timeout')),
+    listAssets: jest.fn().mockRejectedValue(new Error('timeout')),
+  };
+  (protocolManager.getAdapterIfAvailable as jest.Mock).mockReturnValue(undefined);
+  (rgbAccountAdapter as jest.Mock).mockReturnValue(rgb);
+  (initializeProtocolServices as jest.Mock).mockResolvedValue({ results: new Map([['RGB_L1', { success: true }]]) });
+  const screen = render(<DashboardScreen navigation={{ navigate: jest.fn() }} />);
+  await waitFor(() => expect(screen.getByText(/^Checking your RGB transfers/)).toBeTruthy());
+  expect(screen.queryByText(/Could not refresh/)).toBeNull();
+  expect(screen.queryByText('Retry')).toBeNull();
+  const reads = rgb.listAssets.mock.calls.length;
+  rgb.listAssets.mockResolvedValue([]);
+  await act(async () => { finish(); });
+  await waitFor(() => expect(rgb.listAssets.mock.calls.length).toBeGreaterThan(reads));
+  screen.unmount();
+  (rgbAccountAdapter as jest.Mock).mockReset();
 });

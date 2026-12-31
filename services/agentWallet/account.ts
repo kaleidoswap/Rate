@@ -42,26 +42,30 @@ export class AgentSparkAdapter extends MobileSparkAdapter {
   async connect(config: any): Promise<void> {
     const mnemonic = String(config?.mnemonic ?? '');
     const network = String(config?.network ?? 'mainnet');
-    await this.releasePreviousConnection();
     const expected = sparkIdentityPubkey(mnemonic, network, AGENT_SPARK_ACCOUNT_INDEX);
-    const mod = this.loaders.walletModule();
-    const WalletManagerSpark = mod?.default ?? mod;
-    this.manager = new WalletManagerSpark(walletSeed(mnemonic), { network: SPARK_NETWORKS[network] ?? 'MAINNET' });
-    this.mnemonic = mnemonic;
-    this.network = network;
-    try {
-      this.account = await this.manager.getAccount(AGENT_SPARK_ACCOUNT_INDEX);
-      const actual = String((await this.account.getIdentityKey()) ?? '').toLowerCase();
+    // openConnection drops this attempt if a disconnect() or a newer connect() overtakes it.
+    await this.openConnection(async (attempt) => {
+      const mod = this.loaders.walletModule();
+      const WalletManagerSpark = mod?.default ?? mod;
+      const manager = new WalletManagerSpark(walletSeed(mnemonic), { network: SPARK_NETWORKS[network] ?? 'MAINNET' });
+      attempt.onAbandon(() => manager.dispose?.());
+      const account = await manager.getAccount(AGENT_SPARK_ACCOUNT_INDEX);
+      attempt.onAbandon(() => account?.dispose?.());
+      attempt.onAbandon(() => account?.cleanupConnections?.());
+      const actual = String((await account.getIdentityKey()) ?? '').toLowerCase();
       if (actual !== expected || actual === sparkIdentityPubkey(mnemonic, network, MAIN_SPARK_ACCOUNT_INDEX)) {
         throw new Error('The Agent wallet did not open on its own account. Nothing was changed.');
       }
+      const sdk = this.loaders.sparkSdk();
+      attempt.assertCurrent();
+      this.manager = manager;
+      this.account = account;
+      this.mnemonic = mnemonic;
+      this.network = network;
       (this as any).identityPubKeyHex = actual;
-      (this as any).sdk = this.loaders.sparkSdk();
+      (this as any).sdk = sdk;
       this.connected = true;
-    } catch (e) {
-      await this.disconnect().catch(() => {});
-      throw e;
-    }
+    });
   }
 
   get sparkNetwork(): string {

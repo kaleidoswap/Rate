@@ -14,8 +14,8 @@ import {
     RefreshControl,
     StatusBar,
     ActivityIndicator,
-    Alert,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { paymentRecordRemovable } from '../utils/payment-presentation';
 import { PressableScale } from '../components/PressableScale';
 import { feedback } from '../utils/feedback';
@@ -51,7 +51,8 @@ import {
 import { dismissPendingPayment, loadPendingPaymentActivity, loadSwapAttemptActivity, PAYMENT_ATTEMPT_KIND, paymentAttemptIdOf } from '../services/kaleidoPay/activity';
 import { confirmRemovePayment } from '../components/payments/confirmRemovePayment';
 import { ACTIVITY_STATUS_VISUAL } from '../utils/paymentStatus';
-import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityShortTime, activityTypeLabel, activityToneColor } from '../utils/activity-presentation';
+import { hasMarketValue } from '../utils/test-money';
+import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityShortTime, activityTypeLabel, activityToneColor, activitySwapNote } from '../utils/activity-presentation';
 import { rgbTransferProgressLabel } from '../utils/rgb-wallet';
 import { SearchField } from '../components/SearchField';
 import { useFiatRates } from '../hooks/useFiatRates';
@@ -275,12 +276,13 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
         const vColor = activityToneColor(v.tone, theme);
         const st = statusVisual[item.status];
         const pendingRgb = item.status === 'pending' ? item.rgbTransfer : undefined;
-        const progressLabel = item.rgbTransfer && item.status !== 'confirmed' ? rgbTransferProgressLabel(item.rgbTransfer) : st.label;
+        const progressLabel = item.status !== 'confirmed' && item.rgbTransfer
+            ? rgbTransferProgressLabel(item.rgbTransfer) : item.swap?.label ?? st.label;
         const chip = layerChipColors(item.layer, theme);
         const hasAmount = item.amount !== '';
-        const fiat = hasAmount && item.rawSats != null && usdRate ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
+        const fiat = hasAmount && item.rawSats != null && usdRate && hasMarketValue(item.network) ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
         return (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${typeLabel(item)}${item.contactName ? ` · ${item.contactName}` : ''}, ${item.amount} ${item.assetTicker}${fiat ? `, ${fiat}` : ''}, ${progressLabel}. ${pendingRgb ? 'View status' : 'Open details'}`} activeOpacity={0.7} style={styles.row} onPress={() => item.kind === PAYMENT_ATTEMPT_KIND ? navigation.navigate('Send', { resumePayment: true, paymentAttemptId: item.id.replace('payment-attempt-', '') }) : setSelectedItem(item)}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${typeLabel(item)}${item.contactName ? ` · ${item.contactName}` : ''}, ${item.swap ? item.assetName : `${item.amount} ${item.assetTicker}`}${fiat ? `, ${fiat}` : ''}, ${progressLabel}. ${pendingRgb ? 'View status' : 'Open details'}`} activeOpacity={0.7} style={styles.row} onPress={() => item.kind === PAYMENT_ATTEMPT_KIND ? navigation.navigate('Send', { resumePayment: true, paymentAttemptId: item.id.replace('payment-attempt-', '') }) : setSelectedItem(item)}
                 onLongPress={paymentAttemptIdOf(item) ? () => removePayment(item) : undefined}
                 accessibilityActions={paymentAttemptIdOf(item) ? [{ name: 'longpress', label: 'Remove from Activity' }] : undefined}
                 onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'longpress') removePayment(item); }}>
@@ -296,13 +298,14 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                                 <Text
                                     style={[
                                         styles.rowAmount,
-                                        { color: activityAmountIsIncoming(item.type) ? theme.colors.tx.receive : theme.colors.text.primary },
+                                        { color: activityAmountIsIncoming(item) ? theme.colors.tx.receive : theme.colors.text.primary },
                                     ]}
                                     numberOfLines={1}
                                 >
-                                    {item.status === 'failed' ? '' : activityAmountPrefix(item.type)}{item.amount} {item.assetTicker}
+                                    {item.status === 'failed' ? '' : activityAmountPrefix(item)}{item.amount} {item.assetTicker}
                                 </Text>
                                 {!!fiat && <Text style={styles.fiatText} numberOfLines={1}>{fiat}</Text>}
+                                {!!item.swap && item.status !== 'failed' && <Text style={styles.fiatText} numberOfLines={1}>{activitySwapNote(item)}</Text>}
                             </View>
                         )}
                     </View>

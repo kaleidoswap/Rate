@@ -81,7 +81,7 @@ test('one flow: decode, compare ways to pay, and pay only the reviewed total', a
   const screen = await reviewed();
   expect(previewInput).toHaveBeenCalledWith('lnbc1', 1000, 'test-uuid', { asset: undefined });
   expect(executePaymentOffer).not.toHaveBeenCalled();
-  expect(screen.getByText('Slide to pay 1010 sats')).toBeTruthy();
+  expect(screen.getByText('Hold to pay 1010 sats')).toBeTruthy();
   // Pay from: all accounts visible inline, the cheapest picked.
   expect(screen.getByLabelText(/^Pay from Spark\. Total 1010 sats/).props.accessibilityState.checked).toBe(true);
   expect(screen.getByLabelText(/^Pay from Bark/).props.accessibilityState.checked).toBe(false);
@@ -96,7 +96,7 @@ test('one flow: decode, compare ways to pay, and pay only the reviewed total', a
 test('the review states the total once and counts down only when the price is about to change', async () => {
   (quotePaymentOffers as jest.Mock).mockResolvedValue([offer('Spark', 1010)]);
   const calm = await reviewed();
-  expect(calm.getByText('Slide to pay 1010 sats')).toBeTruthy();
+  expect(calm.getByText('Hold to pay 1010 sats')).toBeTruthy();
   expect(calm.queryByText(/valid/)).toBeNull();
   calm.unmount();
 
@@ -422,7 +422,7 @@ test('Lite leaves Bark out unless it holds funds', async () => {
   mockState = { ...baseState(), settings: { bitcoinUnit: 'sats', disclosureLevel: 'lite' } };
   let screen = await reviewed();
   expect(screen.queryByLabelText(/^Pay from Bark/)).toBeNull();
-  expect(screen.getByText('Slide to pay 1010 sats')).toBeTruthy();
+  expect(screen.getByText('Hold to pay 1010 sats')).toBeTruthy();
   screen.unmount();
   mockState = { ...mockState, wallet: { activeWallet: { id: 1 }, btcBalance: { byProtocol: { BARK: { confirmed: 5000, unconfirmed: 2000, total: 7000 } } } } };
   screen = await reviewed();
