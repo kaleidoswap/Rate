@@ -1,6 +1,7 @@
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 const mockFeeRates = jest.fn(async () => ({ slow: 1, normal: 2, fast: 5, live: false }));
-jest.mock('../rgbWallet', () => ({ rgbFeeRates: () => mockFeeRates(), DEFAULT_RGB_FEE_RATES: { slow: 1, normal: 2, fast: 5, live: false } }));
+jest.mock('../rgbWallet', () => ({
+  createRgbUtxos: (...args: any[]) => jest.requireActual('../rgbWallet').createRgbUtxos(...args), rgbFeeRates: () => mockFeeRates(), DEFAULT_RGB_FEE_RATES: { slow: 1, normal: 2, fast: 5, live: false } }));
 import { connectRgbL1PayAccounts, networkFeeRates, rgbL1FeeOptions, rgbL1PayAdapter, rgbL1TransferStatus, setRgbL1FeeSpeed } from './rgbL1Pay';
 import { connectRgbPayAccounts, currentRgbPayAdapter, registerRgbAssetPayment, rgbRequestAsset } from './rgbPay';
 import { checkPaymentStatus, executePaymentOffer, previewInput, previewTarget, quotePaymentOffers } from './index';
@@ -239,6 +240,7 @@ test.each([
 test.each([
   ['ERR_RGB_INSUFFICIENT_ALLOCATION_SLOTS', /free receive slot/],
   ['ERR_RGB_INSUFFICIENT_BITCOINS', /Not enough bitcoin/],
+  ['ERR_RGB_INVALID_PUBKEY', /could not be validated/],
   ['RGB_INVOICE_INVALID', /expired/],
 ])('definite refusal is not an uncertain payment: %s', async (code, message) => {
   const { PaymentNotSentError } = require('./errors');
@@ -272,4 +274,70 @@ test.each([
     expect(offer.unavailable).toMatch(error);
     expect(wallet.sendAsset).not.toHaveBeenCalled();
   } finally { unregister(); disconnect(); }
+});
+
+describe('a send that lacks a slot for its change', () => {
+  const { setRgbSlotApproval } = require('./rgbL1Pay');
+  const { PaymentNotSentError } = require('./errors');
+  const params = { asset_id: USDT.id, recipientId: 'invoice', amount: 25, feeRate: 2 };
+  const noSlot = () => Object.assign(new Error('no slot'), { code: 'ERR_RGB_INSUFFICIENT_ALLOCATION_SLOTS' });
+  const wallet = (sats = 30_000) => Object.assign(l1(), {
+    createRgbUtxos: jest.fn(async () => ({ success: true })), getBtcBalance: jest.fn(async () => ({ total: sats })),
+  });
+  afterEach(() => setRgbSlotApproval(null));
+
+  test('asks, creates the slots and sends once more', async () => {
+    const w = wallet();
+    w.sendAsset.mockRejectedValueOnce(noSlot()).mockResolvedValueOnce({ txid: 'tx', batchTransferIdx: 2 });
+    const ask = jest.fn(async () => true);
+    setRgbSlotApproval(ask);
+    await expect(rgbL1PayAdapter(w).sendAsset!(params)).resolves.toMatchObject({ txid: 'tx' });
+    expect(ask).toHaveBeenCalledWith({ num: 3, size: 1000, feeSat: 478, feeRate: 2 });
+    expect(w.createRgbUtxos).toHaveBeenCalledWith({ num: 3, size: 1000, feeRate: 2, upTo: false });
+    expect(w.sendAsset).toHaveBeenCalledTimes(2);
+  });
+
+  test('declining creates and sends nothing', async () => {
+    const w = wallet();
+    w.sendAsset.mockRejectedValueOnce(noSlot());
+    setRgbSlotApproval(async () => false);
+    await expect(rgbL1PayAdapter(w).sendAsset!(params)).rejects.toBeInstanceOf(PaymentNotSentError);
+    expect(w.createRgbUtxos).not.toHaveBeenCalled();
+    expect(w.sendAsset).toHaveBeenCalledTimes(1);
+  });
+
+  test('takes one slot when bitcoin is short, and refuses when there is not enough', async () => {
+    const one = wallet(2000);
+    one.sendAsset.mockRejectedValueOnce(noSlot()).mockResolvedValueOnce({ txid: 'tx', batchTransferIdx: 2 });
+    const ask = jest.fn(async () => true);
+    setRgbSlotApproval(ask);
+    await rgbL1PayAdapter(one).sendAsset!(params);
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ num: 1 }));
+    const none = wallet(500);
+    none.sendAsset.mockRejectedValueOnce(noSlot());
+    await expect(rgbL1PayAdapter(none).sendAsset!(params)).rejects.toThrow(/more bitcoin/);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  test('never resends on a wallet switched meanwhile, nor after an uncertain result', async () => {
+    const { PaymentUncertainError } = require('./errors');
+    const switched = wallet();
+    switched.sendAsset.mockRejectedValueOnce(noSlot());
+    setRgbSlotApproval(async () => { switched.account = {} as any; return true; });
+    await expect(rgbL1PayAdapter(switched).sendAsset!(params)).rejects.toThrow(/wallet changed/);
+    expect(switched.createRgbUtxos).not.toHaveBeenCalled();
+    const unsure = wallet();
+    unsure.sendAsset.mockRejectedValueOnce(noSlot()).mockRejectedValueOnce(new Error('timeout'));
+    setRgbSlotApproval(async () => true);
+    await expect(rgbL1PayAdapter(unsure).sendAsset!(params)).rejects.toBeInstanceOf(PaymentUncertainError);
+    expect(unsure.sendAsset).toHaveBeenCalledTimes(2);
+  });
+
+  test('a failed preparation is reported as not sent', async () => {
+    const w = wallet();
+    w.sendAsset.mockRejectedValueOnce(noSlot());
+    w.createRgbUtxos.mockRejectedValueOnce(new Error('offline'));
+    setRgbSlotApproval(async () => true);
+    await expect(rgbL1PayAdapter(w).sendAsset!(params)).rejects.toBeInstanceOf(PaymentNotSentError);
+  });
 });

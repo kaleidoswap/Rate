@@ -56,7 +56,7 @@ import type { PayTarget, Preview, PaymentOffer, RequestAsset } from '../services
 import { usePayAccounts, inspectRgbRequest, prepareRgbRequest, prepareSparkTokenRequest, sendableSparkTokens, receiveAccountChain } from '../services/kaleidoPay/connect';
 import type { SparkToken } from '../services/kaleidoPay/sparkPay';
 import type { RgbRequestAsset } from '../services/kaleidoPay/connect';
-import { rgbL1FeeOptions, setRgbL1FeeSpeed, type RgbFeeSpeed } from '../services/kaleidoPay/rgbL1Pay';
+import { rgbL1FeeOptions, setRgbL1FeeSpeed, setRgbSlotApproval, type RgbFeeSpeed } from '../services/kaleidoPay/rgbL1Pay';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { loadPaymentAttempt, beginPaymentAttempt, savePaymentAttempt, updatePaymentAttempt, unresolvedAttempt, dismissPaymentAttempt } from '../services/kaleidoPay/attempts';
 import type { PaymentAttempt } from '../services/kaleidoPay/attempts';
@@ -596,6 +596,23 @@ export default function SendScreen({ navigation, route }: Props) {
     celebratedId.current = attempt.id;
     setCelebrateAttempt(attempt);
   }, [attempt]);
+
+  // An RGB send that lacks a slot for its change asks here, creates it and carries on.
+  useEffect(() => {
+    setRgbSlotApproval(({ num, size, feeSat }) => new Promise(resolve => {
+      if (!mounted.current) { resolve(false); return; }
+      Alert.alert(
+        'One quick step first',
+        `Your wallet sets aside ${formatSats(num * size)} to hold your remaining assets, plus about ${formatSats(feeSat)} in network fees. The sats set aside stay yours. Your transfer is sent right after.`,
+        [
+          { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Prepare and send', onPress: () => resolve(true) },
+        ],
+        { cancelable: false },
+      );
+    }));
+    return () => setRgbSlotApproval(null);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   checkStatusRef.current = checkStatus;
   attemptRef.current = attempt;

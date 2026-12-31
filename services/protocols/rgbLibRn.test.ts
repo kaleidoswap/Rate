@@ -155,6 +155,8 @@ test('public Signet and Mutinynet use separate bridge RPCs only with a BFA nativ
   expect(wallet.goOnline).toHaveBeenLastCalledWith(signetIndexer, false, undefined, { evmChains: signetChains });
   await signetManager.dispose();
   expect(rgbOnlineOptions('mutinynet')).toEqual({ evmChains });
+  delete process.env.EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS;
+  expect(rgbOnlineOptions('mutinynet')?.evmChains).toHaveProperty('11155111');
   expect(rgbOnlineOptions('mainnet')).toBeUndefined();
 });
 
@@ -278,6 +280,11 @@ test('transfers read like the node’s, and refreshes are throttled', async () =
   expect(wallet.refresh).toHaveBeenCalledTimes(1);
   await account.refreshWallet();
   expect(wallet.refresh).toHaveBeenCalledTimes(2);
+  // Each refresh also syncs, so a BTC deposit shows with no pending transfer; a failed sync is only reported.
+  expect(wallet.sync).toHaveBeenCalledTimes(2);
+  wallet.sync.mockRejectedValueOnce(new Error('indexer down'));
+  wallet.refresh.mockResolvedValueOnce({ 1: {} } as any);
+  expect(await account.refreshTransfers()).toBe(true);
 });
 
 test('the engine’s RGB_L1 adapter runs on it end to end', async () => {

@@ -1,5 +1,6 @@
 package com.kaleidoswap.rgb
 
+import com.sun.jna.NativeLibrary
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -20,7 +21,10 @@ import org.rgbtools.TransferScope
 import org.rgbtools.Wallet
 import org.rgbtools.WalletData
 
-const val RGB_LIB_VERSION = "0.3.0-beta.9"
+/** `-bfa` marks builds that carry the proxy v1 and EVM bridge options over the bridge. */
+const val RGB_LIB_VERSION = "0.3.0-beta.9-bfa"
+
+private const val TEMP_DIR_VARIABLE = "TMPDIR"
 
 /**
  * rgb-lib (RGB-Tools' official Kotlin bindings) for the app. Every call takes a
@@ -32,7 +36,17 @@ class KaleidoRgbModule : Module() {
   // Opening, restoring and moving wallet folders: one at a time, off the JS thread.
   private val files = Executors.newSingleThreadExecutor { Thread(it, "kaleido-rgb-files") }.asCoroutineDispatcher()
 
-  private fun base(): File = appContext.reactContext?.filesDir ?: throw IllegalStateException("No Android context")
+  // rgb-lib's temp files default to /data/local/tmp, which apps can't write: every encrypted send failed there.
+  // Set through JNA, as rgb-lib is called: under ARM translation android.system.Os reaches another environment.
+  private val tempDirSet by lazy {
+    val dir = appContext.reactContext?.cacheDir ?: throw IllegalStateException("No Android context")
+    NativeLibrary.getInstance("c").getFunction("setenv").invokeInt(arrayOf(TEMP_DIR_VARIABLE, dir.absolutePath, 1)) == 0
+  }
+
+  private fun base(): File {
+    check(tempDirSet) { "Could not set the temp folder" }
+    return appContext.reactContext?.filesDir ?: throw IllegalStateException("No Android context")
+  }
 
   override fun definition() = ModuleDefinition {
     Name("KaleidoRgb")
@@ -140,7 +154,7 @@ class KaleidoRgbModule : Module() {
         vanillaSyncLookback = a.uInt("vanillaSyncLookback"),
         failedWitnessReceiveGraceSecs = if (a.has("failedWitnessReceiveGraceSecs")) a.uInt("failedWitnessReceiveGraceSecs") else 0u,
         proxyAuthKeys = emptyMap(),
-        evmChains = emptyMap(),
+        evmChains = Mappers.evmChains(a),
       ))
       null
     }
@@ -164,7 +178,7 @@ class KaleidoRgbModule : Module() {
         expirationTimestamp = a.uLong("expirationTimestamp"),
         transportEndpoints = a.strings("transportEndpoints"),
         minConfirmations = a.uByte("minConfirmations"),
-        encryption = null,
+        encryption = Mappers.encryption(a.stringOrNull("encryption")),
         quota = null,
       ))
     }
@@ -177,7 +191,7 @@ class KaleidoRgbModule : Module() {
         expirationTimestamp = a.uLong("expirationTimestamp"),
         transportEndpoints = a.strings("transportEndpoints"),
         minConfirmations = a.uByte("minConfirmations"),
-        encryption = null,
+        encryption = Mappers.encryption(a.stringOrNull("encryption")),
         quota = null,
         address = a.stringOrNull("address"),
       ))
