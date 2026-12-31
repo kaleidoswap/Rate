@@ -8,8 +8,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function makerSwapProgress(swap: MakerV2SwapRecord): MakerSwapProgress {
   const phase = classifyMakerV2Status(swap.kind, swap.status);
   if (swap.kind === 'submarine') {
-    if (phase === 'settled') return { label: 'Completed', tone: 'done' };
     if (swap.refundTxid) return swap.settledAt ? { label: 'Refunded', tone: 'done' } : { label: 'Refund on its way', tone: 'attention' };
+    if (phase === 'settled') return { label: 'Completed', tone: 'done' };
     if (phase === 'refundable') {
       if (!swap.txid) return { label: 'Not completed', detail: 'The maker received no payment for this swap.', tone: 'attention' };
       return { label: 'Not completed', detail: `Your bitcoin comes back by itself from block ${swap.timeoutBlockHeight.toLocaleString('en-US')}. Open the app then.`, tone: 'attention' };

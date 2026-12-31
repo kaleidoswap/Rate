@@ -9,12 +9,17 @@ import { createArkadeLightningReceive } from './kaleidoPay/arkadeIntents';
 import { arkadeReceiveOptions, receiveAccountChain } from './kaleidoPay/connect';
 import { makerRouteOtherSide, type MakerRoute } from './makerRoutes';
 import {
-  createMakerV2ReverseSwap, createMakerV2SubmarineSwap, lightningInvoiceSats, loadMakerV2Swaps, patchMakerV2Swap, type MakerV2SwapRecord,
+  blockHeight, createMakerV2ReverseSwap, createMakerV2SubmarineSwap, lightningInvoiceSats, loadMakerV2Swaps, patchMakerV2Swap, type MakerV2SwapRecord,
 } from './makerV2';
+import { CLAIM_MARGIN_BLOCKS, LOCKUP_CONFIRMATIONS } from './makerV2Settlement';
 import { protocolManager, rgbAccountAdapter, rgbAccountIsOnDevice } from './protocols';
 
 /** How long to wait for Spark. A swap's payment stays open until this wallet claims the bitcoin. */
 const SPARK_WAIT_MS = 15_000;
+/** Two weeks of blocks: the longest a failed swap may keep bitcoin locked. */
+const maxLockBlocks = (network: Network) => (network === 'mutinynet' ? 40_320 : 2_016);
+/** A swap out of Lightning needs time to be locked, confirmed and claimed. */
+const MIN_CLAIM_BLOCKS = LOCKUP_CONFIRMATIONS + CLAIM_MARGIN_BLOCKS + 6;
 /** A difference this small from the amount shown needs no second look. */
 const ROUNDING_SATS = 10;
 
@@ -76,6 +81,8 @@ async function payoutInvoice(route: MakerRoute, sats: number, network: Network):
 
 export type MakerPayment =
   | { state: 'sent' }
+  /** The wallet gave no clear answer, so it may have been paid. */
+  | { state: 'unconfirmed' }
   /** No account here can pay: the user pays this from another wallet. */
   | { state: 'external'; pay: string };
 
@@ -87,6 +94,10 @@ export async function payMakerSwap(id: string, network: Network): Promise<MakerP
   const swap = (await loadMakerV2Swaps()).find(s => s.id === id);
   if (!swap) throw new Error('This swap is no longer saved on this phone.');
   if (swap.startedAt) throw new Error('This swap was already paid. Follow it below.');
+  const left = swap.timeoutBlockHeight - await blockHeight(network).catch(() => { throw new Error('Could not check this swap\'s time limit. Nothing was paid. Try again.'); });
+  if (swap.kind === 'submarine' ? !(left > 0 && left <= maxLockBlocks(network)) : !(left >= MIN_CLAIM_BLOCKS)) {
+    throw new Error('The maker set an unsafe time limit for this swap. Nothing was paid.');
+  }
   await patchMakerV2Swap(id, { startedAt: Date.now() });
   if (swap.kind === 'submarine' ? !hasOnchainWallet(network) : !sparkPays(network)) {
     return { state: 'external', pay: swap.kind === 'submarine' ? swap.address : swap.invoice };
@@ -110,7 +121,7 @@ export async function payMakerSwap(id: string, network: Network): Promise<MakerP
       throw error;
     }
     // Anything else may have gone out: paying again could pay twice.
-    throw new Error('The payment could not be confirmed and may have been sent. Follow this swap below before starting another.', { cause: error });
+    return { state: 'unconfirmed' };
   }
   return { state: 'sent' };
 }

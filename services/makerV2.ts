@@ -133,6 +133,8 @@ export interface MakerV2ReverseQuote {
   /** The claim this wallet signed, kept before it is broadcast so it can be sent again. */
   claimTxid?: string;
   claimHex?: string;
+  /** When the claim was accepted by the network, and its preimage became public. */
+  claimBroadcastAt?: number;
   settleError?: string;
   /** When the claim was seen confirmed: nothing is left to do for this swap. */
   settledAt?: number;
@@ -474,9 +476,9 @@ const MAX_FINISHED_SWAPS = 50;
 /** Paid and still open: forgetting it would lose the way to its claim or refund. */
 export const isMakerSwapOpen = (swap: MakerV2SwapRecord): boolean => {
   if (swap.settledAt || (!swap.startedAt && !swap.txid)) return false;
+  if (swap.kind === 'submarine' || swap.claimTxid) return true; // until the chain says it is over
   const phase = classifyMakerV2Status(swap.kind, swap.status);
-  if (swap.kind === 'reverse') return !!swap.claimTxid || (phase !== 'failed' && phase !== 'settled');
-  return phase !== 'settled' && phase !== 'failed';
+  return phase !== 'failed' && phase !== 'settled';
 };
 
 export function saveMakerV2Swap(record: MakerV2SwapRecord): Promise<void> {
@@ -599,6 +601,14 @@ export const ESPLORA_BY_NETWORK: Record<Network, string> = {
   testnet: 'https://mempool.space/testnet/api',
   regtest: 'http://localhost:3000',
 };
+
+/** The current block height, from the wallet's own block explorer. */
+export async function blockHeight(network: Network, fetcher: typeof fetch = fetch): Promise<number> {
+  const res = await fetcher(`${ESPLORA_BY_NETWORK[network]}/blocks/tip/height`);
+  const height = res.ok ? Number(await res.text()) : NaN;
+  if (!Number.isSafeInteger(height) || height <= 0) throw new Error('The block explorer returned no block height.');
+  return height;
+}
 
 /** Broadcast a signed raw Bitcoin transaction hex via Esplora (for claim/refund settlement). */
 export async function broadcastBitcoinTx(

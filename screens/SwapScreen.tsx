@@ -2045,7 +2045,9 @@ export default function SwapScreen({ navigation, route }: Props) {
                 const payment = await payMakerSwap(swap.id, swapNetwork).finally(() => { void makerSwaps.reload(); });
                 feedback.swap();
                 setMakerPrepared(null);
-                setMakerDone(payment.state === 'external'
+                setMakerDone(payment.state === 'unconfirmed'
+                  ? { title: 'Payment not confirmed', subtitle: 'It may have been sent. Follow this swap in Your swaps before starting another.' }
+                  : payment.state === 'external'
                   ? intoLightning
                     ? { title: 'Send the bitcoin', subtitle: `Send exactly ${makerSwapOtherSats(swap).toLocaleString('en-US')} sats to this address.`, invoice: payment.pay }
                     : { title: 'Pay the invoice', subtitle: 'Pay it from any Lightning wallet, then keep this app open: it collects your bitcoin.', invoice: payment.pay }
@@ -2076,8 +2078,8 @@ export default function SwapScreen({ navigation, route }: Props) {
               }
             } catch (e: any) {
               feedback.error();
-              // A swap that may have been paid is never offered for payment again.
-              setMakerPrepared(prepared => (prepared && /may have been sent|already paid/i.test(e?.message ?? '') ? null : prepared));
+              // Nothing was paid. Terms refused here are dropped, so a retry agrees new ones.
+              if (!/insufficient|not enough|Try again/i.test(e?.message ?? '')) setMakerPrepared(null);
               setMakerExecError(e instanceof Error ? e.message : 'Swap failed. Try again.');
             } finally {
               setMakerExecuting(false);

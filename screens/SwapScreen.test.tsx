@@ -32,7 +32,7 @@ jest.mock('../services/protocols', () => ({
 let mockOnchainWallet: any = null;
 const mockCreateSubmarine = jest.fn();
 const mockArkadeInvoice = jest.fn();
-jest.mock('../services/makerV2', () => ({ ...jest.requireActual('../services/makerV2'), createMakerV2SubmarineSwap: (...args: unknown[]) => mockCreateSubmarine(...args), lightningInvoiceSats: () => 80_000 }));
+jest.mock('../services/makerV2', () => ({ ...jest.requireActual('../services/makerV2'), createMakerV2SubmarineSwap: (...args: unknown[]) => mockCreateSubmarine(...args), lightningInvoiceSats: () => 80_000, blockHeight: async () => 1_000 }));
 jest.mock('../services/kaleidoPay/arkadeIntents', () => ({ ...jest.requireActual('../services/kaleidoPay/arkadeIntents'), createArkadeLightningReceive: (...args: unknown[]) => mockArkadeInvoice(...args) }));
 jest.mock('../services/DatabaseService', () => ({ __esModule: true, default: { getInstance: () => ({ getActiveWallet: async () => ({ id: 1, encrypted_mnemonic: 'seed words' }) }) } }));
 const mockLoadMakerCatalog = jest.fn();
@@ -100,7 +100,7 @@ describe('the KaleidoSwap maker\'s routes', () => {
     const connect = require('../services/kaleidoPay/connect');
     const arkade = jest.spyOn(connect, 'arkadeReceiveOptions').mockReturnValue({ network: 'mainnet', wallet: {}, arkServerUrl: 'https://ark' });
     mockArkadeInvoice.mockResolvedValue({ invoice: 'lnbc800u1arkade' });
-    const agreed = { id: 'sw1', kind: 'submarine', address: 'bc1plockup', invoice: 'lnbc800u1arkade', expectedAmount: 81_350, status: 'invoice.set', network: 'mainnet', createdAt: Date.now() };
+    const agreed = { id: 'sw1', kind: 'submarine', address: 'bc1plockup', invoice: 'lnbc800u1arkade', expectedAmount: 81_350, timeoutBlockHeight: 1_300, status: 'invoice.set', network: 'mainnet', createdAt: Date.now() };
     mockCreateSubmarine.mockImplementation(async () => { await jest.requireActual('../services/makerV2').saveMakerV2Swap(agreed); return agreed; });
     const sendBtcOnchain = jest.fn(async () => ({ ok: true, txid: 'fundtx' }));
     mockOnchainWallet = { isConnected: () => true, sendBtcOnchain };

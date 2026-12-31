@@ -16,20 +16,23 @@ jest.mock('./protocols', () => ({
 }));
 jest.mock('./DatabaseService', () => ({ __esModule: true, default: { getInstance: () => ({ getActiveWallet: async () => ({ encrypted_mnemonic: 'seed words' }) }) } }));
 const mockSubmarine = jest.fn();
+const mockTip = jest.fn();
 jest.mock('./makerV2', () => ({
   ...jest.requireActual('./makerV2'),
   createMakerV2SubmarineSwap: (...a: unknown[]) => mockSubmarine(...a),
+  blockHeight: async () => mockTip(),
   lightningInvoiceSats: (invoice: string) => Number(invoice.split(':')[1]) || null,
 }));
 
 const submarine = { action: 'submarine-v2', kind: 'submarine', from: 'Bitcoin · on-chain', to: 'Bitcoin · Lightning', rawFrom: 'BTC', rawTo: 'BTC', pairHash: 'h', rate: 1, min: 25_000, max: 1e6, feePercent: 0.3, minerFee: 930 } as MakerRoute;
 const reverse = { ...submarine, action: 'reverse-v2', kind: 'reverse' } as MakerRoute;
-const saved = async (over: object) => { await saveMakerV2Swap({ id: 's1', kind: 'submarine', address: 'tb1lock', invoice: 'lntbs1', expectedAmount: 26_005, status: 'invoice.set', network: 'mutinynet', ...over } as any); };
+const saved = async (over: object) => { await saveMakerV2Swap({ id: 's1', kind: 'submarine', address: 'tb1lock', invoice: 'lntbs1', expectedAmount: 26_005, status: 'invoice.set', network: 'mutinynet', timeoutBlockHeight: 1_300, ...over } as any); };
 
 beforeEach(async () => {
   await AsyncStorage.clear();
   // Not resetAllMocks: the storage mock would lose its implementation.
   [mockArkadeInvoice, mockSend, mockSubmarine, mockSpark.createInvoice, mockSpark.payInvoice].forEach(m => m.mockReset());
+  mockTip.mockReset().mockReturnValue(1_000);
   mockChains = { RGB: 'mutinynet', ARKADE: 'mutinynet' };
   mockArkade = { network: 'mutinynet' };
 });
@@ -67,12 +70,32 @@ test('pays a swap once, and keeps its transaction', async () => {
   expect(mockSend).toHaveBeenCalledTimes(1);
 });
 
+test.each([
+  ['into Lightning, already due', { timeoutBlockHeight: 1_000 }],
+  ['into Lightning, locked for months', { timeoutBlockHeight: 1_000 + 40_321 }],
+  ['into Lightning, without a limit', { timeoutBlockHeight: NaN }],
+  ['out of Lightning, too short to claim', { kind: 'reverse', timeoutBlockHeight: 1_011 }],
+])('pays nothing for a swap %s', async (_name, over) => {
+  mockChains.SPARK = 'mutinynet';
+  await saved(over);
+  await expect(payMakerSwap('s1', 'mutinynet')).rejects.toThrow('unsafe time limit');
+  expect([mockSend, mockSpark.payInvoice].flatMap(m => m.mock.calls)).toEqual([]);
+  expect((await loadMakerV2Swaps())[0].startedAt).toBeUndefined();
+});
+
+test('pays nothing while the block height is unknown', async () => {
+  await saved({});
+  mockTip.mockImplementation(() => { throw new Error('offline'); });
+  await expect(payMakerSwap('s1', 'mutinynet')).rejects.toThrow('Nothing was paid');
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
 test('a refusal for lack of funds can be retried; any other failure cannot', async () => {
   await saved({});
   mockSend.mockRejectedValueOnce(new Error('Insufficient bitcoins'));
   await expect(payMakerSwap('s1', 'mutinynet')).rejects.toThrow('Insufficient');
   mockSend.mockRejectedValueOnce(new Error('network dropped'));
-  await expect(payMakerSwap('s1', 'mutinynet')).rejects.toThrow('may have been sent');
+  expect(await payMakerSwap('s1', 'mutinynet')).toEqual({ state: 'unconfirmed' });
   await expect(payMakerSwap('s1', 'mutinynet')).rejects.toThrow('already paid');
   expect(mockSend).toHaveBeenCalledTimes(2);
 });
