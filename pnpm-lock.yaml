@@ -70,7 +70,7 @@ patchedDependencies:
     hash: 7243799201a7ce4c186d1d036c43e328911872bca6aff43fa7191bb268455722
     path: patches/expo-audio@1.1.1.patch
   kaleidoswap-react-native@0.20.0:
-    hash: 7e82cacdeab71daf60402b5e73927a31f85b38d8e9b915e561bf153ed78824ad
+    hash: 6b367e122e23e271303231beb86a8ac2901fc73c608271a2d32bf1b5e4287d33
     path: patches/kaleidoswap-react-native@0.20.0.patch
   metro@0.83.3:
     hash: fdb75734e8b3226d6728dd4b137ce0747a30c033f86b7d3bb37df04d34d08122
@@ -271,7 +271,7 @@ importers:
         version: 0.20.0(d360aef24968d216783615444fc9f439)
       kaleidoswap-react-native:
         specifier: 0.20.0
-        version: 0.20.0(patch_hash=7e82cacdeab71daf60402b5e73927a31f85b38d8e9b915e561bf153ed78824ad)(76fdacc54e353ead15465fb2dc427b2f)
+        version: 0.20.0(patch_hash=6b367e122e23e271303231beb86a8ac2901fc73c608271a2d32bf1b5e4287d33)(76fdacc54e353ead15465fb2dc427b2f)
       light-bolt11-decoder:
         specifier: ^3.2.0
         version: 3.2.0
@@ -13772,7 +13772,7 @@ snapshots:
       react-native: 0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)
       react-native-svg: 15.15.5(react-native@0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4))(react@19.1.4)
 
-  kaleidoswap-react-native@0.20.0(patch_hash=7e82cacdeab71daf60402b5e73927a31f85b38d8e9b915e561bf153ed78824ad)(76fdacc54e353ead15465fb2dc427b2f):
+  kaleidoswap-react-native@0.20.0(patch_hash=6b367e122e23e271303231beb86a8ac2901fc73c608271a2d32bf1b5e4287d33)(76fdacc54e353ead15465fb2dc427b2f):
     dependencies:
       react: 19.1.4
       react-native: 0.81.6(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.4)
