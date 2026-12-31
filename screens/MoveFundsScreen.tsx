@@ -52,10 +52,10 @@ export default function MoveFundsScreen({ navigation, route: screen }: { navigat
   const asked = useRef(0);
 
   const refresh = useCallback(async () => {
-    const [nextAccounts, nextMoves] = await Promise.all([moveAccounts(), loadMoves().catch(() => [])]);
+    const [nextAccounts, nextMoves] = await Promise.all([moveAccounts(), loadMoves().catch(() => null)]);
     if (!alive.current) return;
     setAccounts(nextAccounts);
-    setMoves(nextMoves);
+    if (nextMoves) setMoves(nextMoves);
   }, []);
   useEffect(() => { alive.current = true; void refresh(); return () => { alive.current = false; }; }, [refresh, walletId]);
 
@@ -157,6 +157,7 @@ export default function MoveFundsScreen({ navigation, route: screen }: { navigat
     try {
       const move = await startMove(quote, { from: balanceOf(quote.from) ?? 0, to: balanceOf(quote.to) ?? 0 });
       feedback.swap();
+      setMoves(known => [move, ...known.filter(m => m.id !== move.id)]);
       setShown(move.id);
       setTyped('');
     } catch (error) {
@@ -230,7 +231,7 @@ export default function MoveFundsScreen({ navigation, route: screen }: { navigat
 
             <View style={[styles.card, { gap: t.spacing[3] }]}>
               <View style={styles.row}>
-                <Text style={styles.label}>Amount to move</Text>
+                <Text style={styles.label}>Amount</Text>
                 {!!held && <View style={styles.presets}>
                   {([['25%', 0.25], ['50%', 0.5], ['MAX', 1]] as const).map(([label, part]) => (
                     <PressableScale key={label} scaleTo={0.92} hitSlop={8} disabled={filling} style={styles.preset} onPress={() => { void fill(part); }}

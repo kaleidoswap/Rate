@@ -59,6 +59,14 @@ test('starts from the fullest account, prices the move and pays only what was re
   expect(view.getByText('It was 42,000 sats')).toBeTruthy();
 });
 
+test('a move that was just sent is shown even while the saved ones cannot be read', async () => {
+  const view = await show();
+  await review(view);
+  mock.start.mockResolvedValue(move); mock.moves.mockRejectedValue(new Error('no database'));
+  await act(async () => { fireEvent.press(view.getByText('Hold to move')); });
+  expect(view.getByText('Your move')).toBeTruthy();
+});
+
 test('a refused price or payment says why, with nothing to confirm', async () => {
   mock.quote.mockRejectedValueOnce(new Error('No provider right now.'));
   const view = await show();

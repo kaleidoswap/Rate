@@ -216,10 +216,10 @@ const patchMove = (walletId: number, id: string, patch: Partial<Move>): Promise<
 
 const activeWalletId = async (): Promise<number | null> => (await DatabaseService.getInstance().getActiveWallet().catch(() => null))?.id ?? null;
 
-/** The active wallet's moves, newest first. */
+/** The active wallet's moves, newest first. Throws when they can't be read: that is not the same as having none. */
 export async function loadMoves(): Promise<Move[]> {
-  const walletId = await activeWalletId();
-  return walletId === null ? [] : inTurn(() => read(walletId));
+  const wallet = await DatabaseService.getInstance().getActiveWallet();
+  return wallet?.id == null ? [] : inTurn(() => read(wallet.id!));
 }
 
 function afterPayment(move: Move, result: PaymentResult): Partial<Move> {
