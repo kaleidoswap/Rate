@@ -74,6 +74,7 @@ import { breakdownAssetRows, tokenValueSats as priceTokensInSats } from '../util
 
 import { assetDetailForItem } from '../utils/asset-list-model';
 import { useAssetListView } from '../hooks/useAssetListView';
+import { useUsdValueFormat } from '../hooks/useUsdValueFormat';
 import { readBarkRecovery, syncBarkForUpdates } from '../services/BarkService';
 import { getStoredHandle } from '../services/kaleidoswapMe';
 import { markWalletStartup } from '../utils/walletPerformance';
@@ -242,6 +243,7 @@ export default function DashboardScreen({ navigation }: Props) {
   const { formatSatoshisToUSD, bitcoinPrice: liveBtcPrice } = useBitcoinConversion();
   // Denomination-aware formatter for the headline balance (tap to cycle sats/BTC/fiat).
   const { format: formatDisplayAmount, cycle: cycleDenomination } = useDisplayAmount();
+  const formatUsdValue = useUsdValueFormat();
   const [loading, setLoading] = useState(true);
   const [pendingBalanceAccounts, setPendingBalanceAccounts] = useState<string[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -1117,6 +1119,7 @@ export default function DashboardScreen({ navigation }: Props) {
             bitcoinUnit={bitcoinUnit}
             refreshing={refreshing}
             formatSatoshis={formatSatoshis}
+            formatUsdValue={formatUsdValue}
             formatUSD={formatUSD}
             hideAmounts={denominatedTotal.hidden}
             onTogglePrivacy={() => {
@@ -1161,6 +1164,7 @@ export default function DashboardScreen({ navigation }: Props) {
               {...assetList.listProps}
               bitcoinUnit={bitcoinUnit}
               hideBalances={denominatedTotal.hidden}
+              formatUsdValue={formatUsdValue}
               onAssetPress={(item) => {
                 const asset = assetDetailForItem(item, bitcoinUnit);
                 if (asset) navigation.getParent()?.navigate('AssetDetail', { asset });
