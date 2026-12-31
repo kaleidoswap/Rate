@@ -154,7 +154,12 @@ export class RgbLibRnAccount {
     if (!force && Date.now() - this.lastRefresh < REFRESH_EVERY_MS) return false
     this.refreshing = (async () => {
       try {
-        const updated = await this.serial(() => this.wallet.refresh(null, [], false))
+        const updated = await this.serial(async () => {
+          const result = await this.wallet.refresh(null, [], false)
+          // refresh() only reaches the chain for pending transfers: sync, or BTC deposits stay unseen.
+          await this.wallet.sync().catch((e) => this.onEvent('sync_failed', errorText(e)))
+          return result
+        })
         this.lastRefresh = Date.now()
         const moved = !!updated && Object.keys(updated).length > 0
         if (moved) this.onChange() // a transfer moved: settle, receive, fail

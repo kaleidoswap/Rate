@@ -1,6 +1,14 @@
 import type { OnlineOptions } from '../../modules/kaleido-rgb'
 
-/** Signet verifies Utexo's bridge on Arbitrum One. A build may override the network's entire map. */
+/**
+ * Signet verifies Utexo's bridge on Arbitrum One; Mutinynet the KaleidoSwap faucet's USDT on
+ * Ethereum Sepolia (the extension's defaults). A build may override a network's entire map.
+ */
+const DEFAULT_EVM_CHAINS: Record<'mutinynet' | 'signet', NonNullable<OnlineOptions['evmChains']>> = {
+  mutinynet: { '11155111': { rpcUrl: 'https://ethereum-sepolia-rpc.publicnode.com', minMintLockBlocks: 10, maxMintLockBlocks: 100_000 } },
+  signet: { '42161': { rpcUrl: 'https://arb1.arbitrum.io/rpc', minMintLockBlocks: 1200, maxMintLockBlocks: 28_800 } },
+}
+
 export function rgbOnlineOptions(network: string): OnlineOptions | undefined {
   const configs = {
     mutinynet: process.env.EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS,
@@ -9,11 +17,7 @@ export function rgbOnlineOptions(network: string): OnlineOptions | undefined {
   if (network !== 'mutinynet' && network !== 'signet') return undefined
 
   const config = configs[network]?.trim()
-  if (!config) {
-    return network === 'signet'
-      ? { evmChains: { '42161': { rpcUrl: 'https://arb1.arbitrum.io/rpc', minMintLockBlocks: 1200, maxMintLockBlocks: 28_800 } } }
-      : undefined
-  }
+  if (!config) return { evmChains: DEFAULT_EVM_CHAINS[network] }
 
   try {
     const chains: unknown = JSON.parse(config)

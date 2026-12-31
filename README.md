@@ -446,8 +446,8 @@ Native device linking and funded flows must be verified in a development build.
 
 ### Test bridged RGB assets on Signet or Mutinynet
 
-To override the public Signet default, set `EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS`. Set
-`EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS` for Mutinynet before bundling. Release
+To override the defaults, set `EXPO_PUBLIC_RGB_L1_SIGNET_EVM_CHAINS` or
+`EXPO_PUBLIC_RGB_L1_MUTINYNET_EVM_CHAINS` before bundling. Release
 builds read the corresponding GitHub Actions variable without `EXPO_PUBLIC_`.
 Provide a JSON object keyed by decimal EVM chain IDs. Each entry has `rpcUrl`,
 `minMintLockBlocks` and `maxMintLockBlocks`. Use the chain and lock limits for

@@ -8,7 +8,8 @@
 import { PaymentNotSentError, PaymentUncertainError } from './errors';
 import type { Network, PaymentResult } from './index';
 import { connectRgbPayAccounts, type RgbPayAdapter } from './rgbPay';
-import { DEFAULT_RGB_FEE_RATES, rgbFeeRates, type RgbFeeRates } from '../rgbWallet';
+import { createRgbUtxos, DEFAULT_RGB_FEE_RATES, rgbFeeRates, type RgbFeeRates } from '../rgbWallet';
+import { createUtxosEstimate } from '../../utils/rgb-wallet';
 import { describeRgbError, recordRgbDiagnostic } from '../protocols/rgbDiagnostics';
 
 const FEE_RATE_MAX_AGE_MS = 10 * 60_000;
@@ -54,6 +55,53 @@ export function rgbL1FeeOptions(): RgbFeeOption[] | null {
   return RGB_FEE_SPEEDS.map((s) => ({ speed: s, rate: rates[s], feeSat: Math.ceil(rates[s] * RGB_L1_ONCHAIN_VBYTES), live: rates.live }));
 }
 
+export interface RgbSlotPlan { num: number; size: number; feeSat: number; feeRate: number }
+
+const SLOT_SATS = 1000;
+let approveSlots: ((plan: RgbSlotPlan) => Promise<boolean>) | null = null;
+
+/** Who asks the user before a send creates the slots it is missing; without one, the send just refuses. */
+export function setRgbSlotApproval(ask: ((plan: RgbSlotPlan) => Promise<boolean>) | null): void { approveSlots = ask; }
+
+const hasCode = (error: any, tag: string) =>
+  String(error?.code ?? error?.cause?.code ?? '') === tag || String(error?.message ?? '').includes(tag);
+
+/**
+ * Sends, and when rgb-lib refuses for want of a slot for the asset change (nothing
+ * was sent), offers to create some and sends once more.
+ */
+async function sendPreparingSlots(l1: any, send: () => Promise<any>, rate: number): Promise<any> {
+  const account = l1.account;
+  try { return await send(); } catch (error) {
+    if (!approveSlots || !hasCode(error, 'ERR_RGB_INSUFFICIENT_ALLOCATION_SLOTS')) throw error;
+  }
+  const balance = await l1.getBtcBalance().catch(() => null);
+  const spendable = Number(balance?.total ?? balance?.confirmed ?? 0) - Math.ceil(rate * RGB_L1_ONCHAIN_VBYTES);
+  // Every send uses one up, so set a few aside when the bitcoin allows it.
+  const num = [3, 1].find((n) => createUtxosEstimate({ num: n, size: SLOT_SATS, feeRate: rate, bitcoinSats: spendable }).enough);
+  if (!num) throw new PaymentNotSentError('Your RGB wallet needs a little more bitcoin to set aside a slot for the asset change. Add bitcoin to this RGB wallet and try again.');
+  const { feeSats } = createUtxosEstimate({ num, size: SLOT_SATS, feeRate: rate });
+  if (!await approveSlots({ num, size: SLOT_SATS, feeSat: feeSats, feeRate: rate })) {
+    throw new PaymentNotSentError('The wallet was not prepared, so the transfer did not start.');
+  }
+  // The user may have switched wallet or network while the question was open.
+  const unchanged = () => { if (l1.account !== account) throw new PaymentNotSentError('The wallet changed before the transfer started. Review it again.'); };
+  unchanged();
+  try { await createRgbUtxos(l1, { num, size: SLOT_SATS, feeRate: rate }); }
+  catch (error) {
+    recordRgbDiagnostic('slots_failed', describeRgbError(error));
+    throw new PaymentNotSentError('Your wallet could not be prepared. Check your connection and try again.');
+  }
+  recordRgbDiagnostic('slots_ok', `num=${num}`);
+  unchanged();
+  try { return await send(); } catch (error) {
+    if (hasCode(error, 'ERR_RGB_INSUFFICIENT_ALLOCATION_SLOTS') || hasCode(error, 'ERR_RGB_INSUFFICIENT_BITCOINS')) {
+      throw new PaymentNotSentError('Your wallet is ready, but the preparation still has to confirm. Try again in a few minutes.');
+    }
+    throw error;
+  }
+}
+
 /** The node-shaped view of the RGB_L1 adapter. */
 export function rgbL1PayAdapter(l1: any, feeRate: () => number | undefined = () => undefined): RgbPayAdapter {
   return {
@@ -73,16 +121,18 @@ export function rgbL1PayAdapter(l1: any, feeRate: () => number | undefined = () 
       const rate = chosen ?? feeRate();
       recordRgbDiagnostic('send_start', `amount=${amount} feeRate=${rate ?? 'default'}`);
       try {
-        const res = await l1.sendAsset({ token: asset_id, recipient: recipientId, amount, ...(rate ? { feeRate: rate } : {}) });
+        const res = await sendPreparingSlots(l1,
+          () => l1.sendAsset({ token: asset_id, recipient: recipientId, amount, ...(rate ? { feeRate: rate } : {}) }),
+          rate ?? DEFAULT_RGB_FEE_RATES.normal);
         recordRgbDiagnostic('send_ok', `txid=${res?.txid ? 'present' : 'none'}`);
         return res;
       } catch (error: any) {
         recordRgbDiagnostic('send_failed', describeRgbError(error));
         // Only definite validation/preparation failures are safe to call unpaid.
         // Transport errors and timeouts must remain unknown: never auto-resend.
+        if (error instanceof PaymentNotSentError) throw error;
         const code = String(error?.code ?? error?.cause?.code ?? '');
-        const msg = String(error?.message ?? '');
-        const has = (tag: string) => code === tag || msg.includes(tag);
+        const has = (tag: string) => hasCode(error, tag);
         if (code === 'RGB_INVOICE_INVALID') throw new PaymentNotSentError(error.message);
         if (has('ERR_RGB_INSUFFICIENT_ALLOCATION_SLOTS')) {
           throw new PaymentNotSentError('Your RGB wallet needs a free receive slot for asset change. Open RGB wallet tools → slots, create some and wait for confirmation.');
@@ -96,7 +146,7 @@ export function rgbL1PayAdapter(l1: any, feeRate: () => number | undefined = () 
         if (has('ERR_RGB_INVALID_TRANSPORT_ENDPOINT') || has('ERR_RGB_UNSUPPORTED_TRANSPORT_TYPE')) {
           throw new PaymentNotSentError('The invoice’s RGB delivery service could not be reached or is unsupported. Ask the recipient for a fresh invoice.');
         }
-        if (has('ERR_RGB_INVALID_RECIPIENT_DATA') || has('ERR_RGB_INVALID_RECIPIENT_ID') || has('ERR_RGB_INVALID_INVOICE')) {
+        if (has('ERR_RGB_INVALID_PUBKEY') || has('ERR_RGB_INVALID_RECIPIENT_DATA') || has('ERR_RGB_INVALID_RECIPIENT_ID') || has('ERR_RGB_INVALID_INVOICE')) {
           throw new PaymentNotSentError('This RGB invoice could not be validated. Ask the recipient for a fresh invoice.');
         }
         if (has('ERR_RGB_ASSET_NOT_FOUND')) {

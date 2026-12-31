@@ -187,7 +187,6 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
   const assetAccent = t.colors.accent[500];
 
   return (
-    <>
       <Sheet visible={visible} onClose={onClose} tall title="RGB UTXOs & Slots" subtitle="Your RGB asset slots, free receive slots and spendable Bitcoin">
         <ScrollView contentContainerStyle={{ gap: t.spacing[3.5], paddingBottom: t.spacing[6] }} showsVerticalScrollIndicator={false}>
           {!!reason && <Callout tone="warning" message={reason} />}
@@ -506,9 +505,8 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
             />
           )}
         </ScrollView>
-      </Sheet>
 
-      {/* Dedicated Modal for Creating Receive Slots */}
+      {/* Nested on purpose: iOS never presents a second modal that is a sibling of an open one. */}
       {support.createUtxos && (
         <Sheet
           visible={visible && showCreateModal}
@@ -613,6 +611,6 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
           </ScrollView>
         </Sheet>
       )}
-    </>
+      </Sheet>
   );
 }
