@@ -224,6 +224,16 @@ describe('on-chain → Lightning', () => {
     expect(w.rgb.lockHtlc).not.toHaveBeenCalled()
     expect((await step(w, 'sub1'))[0]).toBe('closed')
   })
+  test('a payment that shows up after the timeout is still refunded', async () => {
+    const w = world(); await submarine(w, 'BTC')
+    w.rgb.sendTransaction.mockRejectedValueOnce(new Error('connection lost'))
+    await expect(fundSubmarine(w.ctx, 'sub1')).rejects.toThrow('connection lost')
+    const { timeoutHeight } = await getSwap(1, 'sub1')
+    w.state.tip = timeoutHeight + 5
+    expect((await step(w, 'sub1'))[0]).toBe('checking')
+    w.lock(101_000, timeoutHeight + 4)
+    expect((await step(w, 'sub1'))[0]).toBe('refunding')
+  })
   test('an interrupted send is never repeated: the chain or the wallet tells what happened', async () => {
     const w = world(); await submarine(w, 'BTC')
     w.rgb.sendTransaction.mockRejectedValue(new Error('timeout'))
@@ -433,6 +443,17 @@ describe('sending through the indexer', () => {
     const esplora = new Esplora('https://esplora.example')
     await expect(esplora.claimFloor(10)).rejects.toThrow('no fee estimate')
     expect(await esplora.feeRate()).toBe(2)
+  })
+  test('a claim is held back, not sent cheap, while fees are above what this wallet pays', async () => {
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ 3: 450, 10: 299.2 }) })) as any
+    const esplora = new Esplora('https://esplora.example')
+    await expect(esplora.claimFloor(10)).rejects.toThrow('too high')
+    expect(await esplora.claimFloor(100)).toBe(300)
+    expect(await esplora.feeRate()).toBe(300)
+  })
+  test('an address the indexer cannot look up is not one without payments', async () => {
+    global.fetch = jest.fn(async () => ({ ok: false, status: 404 })) as any
+    await expect(new Esplora('https://esplora.example').addressTxs('lockaddr')).rejects.toThrow('does not know')
   })
   test('only a node’s own refusal is final', async () => {
     await expect(answer(400, 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}')).rejects.toBeInstanceOf(RefusedTransaction)

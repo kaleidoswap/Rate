@@ -9,6 +9,8 @@ export interface EsploraTx {
 }
 
 const TIMEOUT_MS = 12_000
+/** The most this wallet pays, in sat/vB. */
+const MAX_FEE_RATE = 300
 
 async function request(url: string, init: RequestInit = {}): Promise<Response> {
   const controller = new AbortController()
@@ -50,7 +52,9 @@ export class Esplora {
   }
 
   async addressTxs(address: string): Promise<EsploraTx[]> {
-    return (await (await get(`${this.url}/address/${address}/txs`))?.json()) ?? []
+    const res = await get(`${this.url}/address/${address}/txs`)
+    if (!res) throw new Error('The Bitcoin indexer does not know this address.') // an unused one is an empty list
+    return res.json()
   }
 
   /** The transaction spending an output, or null while it is unspent. */
@@ -64,19 +68,20 @@ export class Esplora {
 
   /** Whole sat/vB for the next half hour or so. */
   async feeRate(): Promise<number> {
-    return (await this.estimate('3').catch(() => null)) ?? 2
+    return Math.min((await this.estimate('3').catch(() => null)) ?? 2, MAX_FEE_RATE)
   }
 
   /** The least a claim must pay to confirm with `blocksLeft` to go. Fails rather than guess: a claim that can't confirm gives the secret away. */
   async claimFloor(blocksLeft: number): Promise<number> {
     const rate = await this.estimate(blocksLeft > 20 ? '10' : '3')
     if (!rate) throw new Error('The Bitcoin indexer returned no fee estimate.')
+    if (rate > MAX_FEE_RATE) throw new Error('Network fees are too high to collect this swap right now.')
     return rate
   }
 
   private async estimate(blocks: '3' | '10'): Promise<number | null> {
     const rate = Number((await (await get(`${this.url}/fee-estimates`))?.json())?.[blocks])
-    return Number.isFinite(rate) && rate > 0 ? Math.min(Math.max(Math.ceil(rate), 2), 300) : null
+    return Number.isFinite(rate) && rate > 0 ? Math.max(Math.ceil(rate), 2) : null
   }
 
   /** Sends a transaction; fine to repeat for one the network already has. */

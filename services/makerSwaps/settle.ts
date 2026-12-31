@@ -12,6 +12,8 @@ import { decodeResponse, getSwap, putSecret, readSecret, updateSwap, type MakerS
 const CLAIM_CONFIRMATIONS = 3
 /** No claim starts this close to the block from which the maker can take its lock back. */
 const CLAIM_MARGIN_BLOCKS = 6
+/** How long past the timeout a payment whose transaction was never found is still looked for: about a week. */
+const LOST_LOCK_BLOCKS = 1_008
 const REPOST_BASE_MS = 30_000
 const REPOST_MAX_MS = 30 * 60_000
 
@@ -267,7 +269,7 @@ async function settleSubmarine(ctx: SwapContext, swap: MakerSwap, tip: number): 
   if (!lockTxid) {
     lockTxid = await recoverLockTxid(ctx, swap)
     if (!lockTxid) {
-      if (tip >= swap.timeoutHeight) await updateSwap(ctx.walletId, swap.id, { closedAt: Date.now() })
+      if (tip >= swap.timeoutHeight + LOST_LOCK_BLOCKS) await updateSwap(ctx.walletId, swap.id, { closedAt: Date.now() })
       return
     }
     swap = await updateSwap(ctx.walletId, swap.id, { lockTxid })
