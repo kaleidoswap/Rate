@@ -4,7 +4,7 @@ jest.mock('./native', () => ({ getNativeModule: () => (mockAvailable ? mockNativ
 
 import {
   DEFAULT_RECEIVE_SECONDS, DEFAULT_SEND_SECONDS, RGB_LIB_VERSION, RgbLibError, Wallet, decodeInvoice, expiresAt, isAvailable, isRgbLibError,
-  legacyBdkCacheAction, restoreBackup, restoreKeys, rgbErrorCode, supportsBfa, toRgbLibError,
+  legacyBdkCacheAction, restoreBackup, restoreKeys, rgbErrorCode, supportsBfa, supportsHtlc, toRgbLibError,
 } from './index';
 import type { Keys } from './types';
 
@@ -232,5 +232,30 @@ describe('errors', () => {
     mockAvailable = false;
     expect(isAvailable()).toBe(false);
     await expect(restoreKeys('MAINNET', 'x')).rejects.toMatchObject({ code: 'ERR_RGB_UNAVAILABLE' });
+  });
+});
+
+describe('swap locks', () => {
+  test('are offered only by a build whose rgb-lib has them', () => {
+    mockNative.rgbLibVersion.mockReturnValue(RGB_LIB_VERSION);
+    expect(supportsHtlc()).toBe(false);
+    mockNative.htlcAcceptLock = jest.fn();
+    expect(supportsHtlc()).toBe(true);
+    mockAvailable = false;
+    expect(supportsHtlc()).toBe(false);
+  });
+
+  test('reach the native wallet with their own arguments', async () => {
+    const calls: Record<string, unknown> = {
+      htlcOperationsSpending: { txid: 't', vout: 1 }, htlcOperation: { txid: 't' }, htlcMarkBroadcast: { operationId: 'op' }, htlcApply: { operationId: 'op' },
+      htlcAbort: { operationId: 'op' }, htlcProvideReceive: { operationId: 'op', assetId: 'rgb:a' }, sentConsignment: { assetId: 'rgb:a', txid: 't' },
+      htlcPrepareSpend: { psbt: 'p' }, htlcAcceptLock: { consignment: 'c' },
+    };
+    for (const name of Object.keys(calls)) mockNative[name] = jest.fn(async () => name);
+    const wallet = new Wallet(keys, { network: 'SIGNET_CUSTOM' });
+    await wallet.htlcOperationsSpending('t', 1); await wallet.htlcOperation('t'); await wallet.htlcMarkBroadcast('op'); await wallet.htlcApply('op');
+    await wallet.htlcAbort('op'); await wallet.htlcProvideReceive('op', 'rgb:a'); await wallet.sentConsignment('rgb:a', 't');
+    await wallet.htlcPrepareSpend({ psbt: 'p' } as any); await wallet.htlcAcceptLock({ consignment: 'c' } as any);
+    for (const [name, args] of Object.entries(calls)) expect(mockNative[name]).toHaveBeenCalledWith(7, args);
   });
 });

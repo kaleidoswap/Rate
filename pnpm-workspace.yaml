@@ -12,9 +12,10 @@
 # here in pnpm-workspace.yaml.
 nodeLinker: hoisted
 
-# Bark downloads checksum-verified native binaries during installation.
+# Both download checksum-verified native binaries during installation.
 onlyBuiltDependencies:
   - '@secondts/bark-react-native'
+  - kaleidoswap-react-native
 
 # Security overrides for transitive dependencies (GitHub issue #37). Each pins a
 # vulnerable package to its patched release within the same major version.

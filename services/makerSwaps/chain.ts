@@ -1,0 +1,82 @@
+/** Reads of the wallet's own Esplora. The maker's word is never enough to move funds. */
+import { RawTx } from '@scure/btc-signer'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
+
+export interface EsploraTx {
+  txid: string
+  status?: { confirmed?: boolean; block_height?: number }
+  vout?: { scriptpubkey_address?: string; value?: number }[]
+}
+
+const TIMEOUT_MS = 12_000
+
+async function request(url: string, init: RequestInit = {}): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function get(url: string): Promise<Response | null> {
+  const res = await request(url)
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`The Bitcoin indexer answered ${res.status}.`)
+  return res
+}
+
+export class Esplora {
+  constructor(readonly url: string) {}
+
+  async tip(): Promise<number> {
+    const height = Number((await (await get(`${this.url}/blocks/tip/height`))?.text())?.trim() || NaN)
+    if (!Number.isSafeInteger(height) || height <= 0) throw new Error('The Bitcoin indexer returned no block height.')
+    return height
+  }
+
+  async tx(txid: string): Promise<EsploraTx | null> {
+    return (await (await get(`${this.url}/tx/${txid}`))?.json()) ?? null
+  }
+
+  async txHex(txid: string): Promise<string> {
+    const hex = (await (await get(`${this.url}/tx/${txid}/hex`))?.text())?.trim()
+    if (!hex) throw new Error('The swap lock is not on the Bitcoin indexer yet.')
+    return hex
+  }
+
+  async addressTxs(address: string): Promise<EsploraTx[]> {
+    return (await (await get(`${this.url}/address/${address}/txs`))?.json()) ?? []
+  }
+
+  /** The transaction spending an output, or null while it is unspent. */
+  async spender(txid: string, vout: number): Promise<{ txid: string; confirmed: boolean } | null> {
+    const spend = (await (await get(`${this.url}/tx/${txid}/outspend/${vout}`))?.json()) as
+      { spent?: unknown; txid?: string; status?: { confirmed?: boolean } } | undefined
+    if (spend?.spent === false) return null
+    if (spend?.spent !== true || !spend.txid) throw new Error('Could not check whether the swap lock is still unspent.')
+    return { txid: spend.txid, confirmed: spend.status?.confirmed === true }
+  }
+
+  /** Whole sat/vB for the next half hour or so. */
+  async feeRate(): Promise<number> {
+    const estimates = await get(`${this.url}/fee-estimates`).then((r) => r?.json(), () => null) as Record<string, number> | null
+    const rate = Number(estimates?.['3'])
+    return Number.isFinite(rate) && rate > 0 ? Math.min(Math.max(Math.ceil(rate), 2), 300) : 2
+  }
+
+  /** Sends a transaction; fine to repeat for one the network already has. */
+  async broadcast(hex: string, txid: string): Promise<void> {
+    const res = await request(`${this.url}/tx`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: hex })
+    if (res.ok) return
+    const reason = (await res.text().catch(() => '')).slice(0, 200)
+    if (await this.tx(txid).catch(() => null)) return
+    throw new Error(`The Bitcoin network refused the transaction: ${reason || res.status}`)
+  }
+}
+
+/** The outpoints a raw transaction spends, as `txid:vout`. */
+export function spentOutpoints(hex: string): string[] {
+  return RawTx.decode(hexToBytes(hex)).inputs.map(({ txid, index }) => `${bytesToHex(txid)}:${index}`)
+}
