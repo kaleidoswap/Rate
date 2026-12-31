@@ -51,6 +51,7 @@ import { protocolColor } from '../theme';
 import DatabaseService from '../services/DatabaseService';
 import { getStoredHandle } from '../services/kaleidoswapMe';
 import { syncPaymentPush, setPaymentNotificationsEnabled, scheduleBackgroundPaymentCheck, defineBackgroundPaymentCheck } from '../services/paymentNotifications';
+import { seedBackupKey } from '../utils/seedBackup';
 import SecurityService, { type SecuritySettings } from '../services/SecurityService';
 import { RevealMnemonicModal } from '../components/RevealMnemonicModal';
 import { initializeProtocols, protocolManager, rgbNodeConnected } from '../services/protocols';
@@ -84,7 +85,6 @@ const PRISMO_TERMS = 'prismo kaleidomind ai assistant mind personalize voice mem
 const ACCOUNT_TERMS = 'accounts wallet protocols network spark arkade rgb bark servers mutinynet signet regtest testnet mainnet';
 const ABOUT_TERMS = 'about informazioni version build update ota channel runtime bundle embedded';
 const APP_LOCK_TERMS = 'app lock biometric face id touch fingerprint pin passcode auto-lock autolock timeout';
-const SEED_BACKUP_KEY = (walletId: number) => `rate:seed-backed-up:${walletId}`;
 const AUTO_LOCK_MINUTES = [0, 1, 5, 15, 30, 60];
 const autoLockLabel = (m: number) => m === 0 ? 'Immediately' : m === 60 ? 'After 1 hour' : `After ${m} minute${m === 1 ? '' : 's'}`;
 
@@ -264,7 +264,7 @@ export default function SettingsScreen({ navigation, route }: Props) {
     const walletId = (activeWallet as any)?.id;
     if (walletId == null) { setSeedBackedUp(false); return; }
     let active = true;
-    AsyncStorage.getItem(SEED_BACKUP_KEY(walletId))
+    AsyncStorage.getItem(seedBackupKey(walletId))
       .then((val) => { if (active) setSeedBackedUp(val === '1'); })
       .catch(() => {});
     return () => { active = false; };
@@ -291,7 +291,7 @@ export default function SettingsScreen({ navigation, route }: Props) {
       setRevealedMnemonic(mnemonic);
       setShowRevealModal(true);
       setSeedBackedUp(true);
-      void AsyncStorage.setItem(SEED_BACKUP_KEY(walletId), '1').catch(() => {});
+      void AsyncStorage.setItem(seedBackupKey(walletId), '1').catch(() => {});
     } catch (e: any) {
       Alert.alert('Security required', e?.message || 'Could not authenticate this device.');
     }
@@ -683,7 +683,7 @@ export default function SettingsScreen({ navigation, route }: Props) {
               ]);
               for (const id of idsToDelete) {
                 await db.deleteWallet(id);
-                await AsyncStorage.removeItem(SEED_BACKUP_KEY(id)).catch(() => {});
+                await AsyncStorage.removeItem(seedBackupKey(id)).catch(() => {});
               }
               await Promise.all([
                 ...(nostrState.nwcConnections ?? []).map((connection) => removeNwcCredential(connection.id)),
@@ -707,7 +707,7 @@ export default function SettingsScreen({ navigation, route }: Props) {
     let backedUp = seedBackedUp;
     if (!backedUp && walletId != null) {
       try {
-        backedUp = (await AsyncStorage.getItem(SEED_BACKUP_KEY(walletId))) === '1';
+        backedUp = (await AsyncStorage.getItem(seedBackupKey(walletId))) === '1';
       } catch {
         backedUp = false;
       }

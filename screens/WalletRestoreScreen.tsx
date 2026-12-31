@@ -18,6 +18,7 @@ import {
 import { useDispatch } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { markSeedBackedUp } from '../utils/seedBackup';
 import { createNewWallet, setInitialized, setUnlocked } from '../store/slices/walletSlice';
 import { theme } from '../theme';
 import { NetworkConfig } from '../services/DatabaseService';
@@ -152,6 +153,8 @@ export default function WalletRestoreScreen({ navigation }: Props) {
         const wallet = resultAction.payload;
         if (wallet) {
           setRestoredWalletId(wallet.id || null);
+          // Restoring takes the phrase itself, so it is already saved somewhere.
+          if (wallet.id != null) void markSeedBackedUp(wallet.id).catch(() => {});
           dispatch(setInitialized(true));
           dispatch(setUnlocked(true));
 

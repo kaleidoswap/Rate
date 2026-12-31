@@ -185,6 +185,7 @@ export function rgbTransferProgressLabel({ status, direction }: Pick<RgbTransfer
     if (direction === 'incoming') return 'Waiting for sender';
     if (direction === 'outgoing') return 'Waiting for recipient';
   }
+  if (status === 'failed' && direction !== 'issuance') return direction === 'incoming' ? 'Not received' : 'Not sent';
   return RGB_TRANSFER_STATUS_LABEL[status];
 }
 
@@ -210,7 +211,7 @@ export function rgbTransferStatusDetail(status: RgbTransferStatus, direction: Rg
     case 'settled':
       return direction === 'incoming' ? 'Received and confirmed.' : direction === 'issuance' ? 'Issued.' : 'Delivered and confirmed.';
     case 'failed':
-      return direction === 'incoming' ? 'Expired or cancelled. Nothing was received.' : 'Did not go through. Nothing left your wallet.';
+      return direction === 'incoming' ? 'Nothing was received. The transfer wasn’t accepted, or the invoice was cancelled. This version may not support the asset. The sender keeps it: check for an app update, then share a new invoice.' : 'Did not go through. Nothing left your wallet.';
   }
 }
 
@@ -294,9 +295,13 @@ export function rgbInvoiceWatch(invoice: { recipient_id?: string; recipientId?: 
   return recipientId && support.listTransfers ? { monitor: 'rgb-transfer', recipientId } : { monitor: fallback };
 }
 
-/** An unused invoice that expired: a failed receive that never had a transaction. History leaves it out. */
-export function isExpiredRgbInvoice(t: Pick<RgbTransfer, 'status' | 'direction' | 'txid'>): boolean {
-  return t.status === 'failed' && t.direction === 'incoming' && !t.txid;
+/**
+ * An unused invoice that expired: a failed receive that never had a transaction. History leaves it out.
+ * One that failed before its expiry was refused or cancelled, which the user should see.
+ */
+export function isExpiredRgbInvoice(t: Pick<RgbTransfer, 'status' | 'direction' | 'txid' | 'updatedAt' | 'expiration'>): boolean {
+  return t.status === 'failed' && t.direction === 'incoming' && !t.txid
+    && !(t.updatedAt && t.expiration && t.updatedAt < t.expiration);
 }
 
 export type RgbReceiveStage = 'watching' | 'pending' | 'confirmed' | 'expired' | 'failed';

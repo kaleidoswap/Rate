@@ -38,6 +38,7 @@ import {
 } from '../utils/crosschain-history';
 import { chainLabel, formatSmallUnits } from '../utils/orchestra-ui';
 import { isPreimage } from '../utils/payment-proofs';
+import { listRgbTransfers } from './rgbWallet';
 import { isExpiredRgbInvoice, normalizeRgbTransfers, type RgbTransfer } from '../utils/rgb-wallet';
 import { isBtcTicker } from '../utils/swap-model';
 import type { SwapExecution } from '../store/slices/swapSlice';
@@ -439,6 +440,27 @@ export function transferItems(transfers: any[], meta: AssetMeta, network: string
   return out;
 }
 
+/** Receives this phone refused, whose asset it never learned. Open and expired invoices are left out. */
+export function failedReceiveItems(transfers: RgbTransfer[], network: string | undefined): ActivityItem[] {
+  return transfers.filter(t => t.direction === 'incoming' && t.status === 'failed' && !isExpiredRgbInvoice(t)).map(t => ({
+    id: `transfer-${network ?? ''}-unassigned-${t.idx}`,
+    type: 'receive',
+    source: 'transfer',
+    asset: '',
+    assetName: 'RGB asset',
+    assetTicker: '',
+    assetPrecision: 0,
+    amount: '',
+    status: 'failed',
+    timestamp: t.createdAt ? t.createdAt * 1000 : undefined,
+    txid: t.txid ?? '',
+    layer: 'RGB-L1',
+    kind: t.kind,
+    network,
+    rgbTransfer: { status: t.status, direction: t.direction, batchTransferIdx: t.batchTransferIdx, recipientId: t.recipientId },
+  }));
+}
+
 function protocolItems(proto: 'SPARK' | 'ARKADE' | 'BARK', txs: any[], network: string | undefined): ActivityItem[] {
   const items: ActivityItem[] = [];
   for (const tx of txs) {
@@ -654,6 +676,9 @@ export function streamActivity(
         }
         const items: ActivityItem[] = [];
         for (const { meta, transfers } of perAsset) items.push(...transferItems(transfers, meta, network, items.length));
+        // A refused receive never gets an asset, so no asset's own list has it.
+        const unassigned = onDevice ? await listRgbTransfers(rgb, null).catch(() => []) : [];
+        items.push(...failedReceiveItems(unassigned, network));
         return items;
       },
     });

@@ -16,6 +16,7 @@ jest.mock('@react-navigation/native', () => ({
   useIsFocused: () => true,
   useFocusEffect: (fn: any) => require('react').useEffect(fn, [fn]),
 }));
+jest.mock('../components/BackupReminder', () => ({ BackupReminder: () => require('react').createElement(require('react-native').Text, {}, 'Backup reminder') }));
 jest.mock('../components/RecentActivityWidget', () => ({ RecentActivityWidget: () => null }));
 jest.mock('../components/mind/InsightCards', () => ({
   InsightCards: () => require('react').createElement(require('react-native').Text, {}, 'Insights'),

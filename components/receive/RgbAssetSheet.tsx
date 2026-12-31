@@ -15,15 +15,16 @@ export interface RgbAssetChoice {
   icon?: string;
 }
 
-export function RgbAssetSheet({ visible, onClose, accountLabel, held, preinstalled = [], selectedAssetId, onPickAny, onPickAsset }: {
+/** What to receive: bitcoin, any RGB asset or one exact RGB asset. */
+export function RgbAssetSheet({ visible, onClose, rgbAvailable = true, held, preinstalled = [], selectedAssetId, onPickBitcoin, onPickAny, onPickAsset }: {
   visible: boolean;
   onClose: () => void;
-  /** Where it lands: RGB on this phone or the RGB Lightning node. */
-  accountLabel: string;
+  rgbAvailable?: boolean;
   held: RgbAssetChoice[];
   /** Official preinstalled RGB contracts for the active network (e.g. USDT). */
   preinstalled?: RgbAssetChoice[];
   selectedAssetId?: string;
+  onPickBitcoin: () => void;
   onPickAny: () => void;
   onPickAsset: (asset: RgbAssetChoice) => void;
 }) {
@@ -49,8 +50,10 @@ export function RgbAssetSheet({ visible, onClose, accountLabel, held, preinstall
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} title="Receive an RGB asset" subtitle={`Received on-chain into ${accountLabel}`}>
+    <Sheet visible={visible} onClose={onClose} title="What do you want to receive?" subtitle={rgbAvailable ? 'RGB assets arrive on-chain.' : undefined}>
       <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ gap: t.spacing[2], paddingBottom: t.spacing[2] }}>
+        {row('BTC', <AssetIcon ticker="BTC" size={22} showBadge={false} />, 'Bitcoin', 'One code any Bitcoin wallet can pay.', onPickBitcoin)}
+        {rgbAvailable && <>
         {row(ANY_RGB_ASSET_ID, <RgbIcon size={22} />, 'Any RGB asset', 'The sender chooses, including assets you don’t hold yet.', onPickAny)}
         {extraPreinstalled.length > 0 && <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.xs, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, marginTop: t.spacing[2] }}>
           Preinstalled
@@ -72,6 +75,7 @@ export function RgbAssetSheet({ visible, onClose, accountLabel, held, preinstall
           return row(asset.asset_id, <AssetIcon ticker={asset.ticker} logoUri={asset.icon} protocol="RGB" size={22} showBadge={false} />,
             label, detail, () => onPickAsset(asset));
         })}
+        </>}
       </ScrollView>
     </Sheet>
   );

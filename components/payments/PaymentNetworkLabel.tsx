@@ -9,7 +9,7 @@ export function PaymentNetworkLabel({ request, network }: { request: string; net
   const networks = network ? [({ mainnet: 'Mainnet', mutinynet: 'Mutinynet', signet: 'Signet', testnet: 'Testnet', regtest: 'Regtest' } as Record<string, string>)[network] ?? network] : paymentNetworks(request);
   // Mainnet is the normal case and goes unsaid; only a test network is called out.
   if (!networks.length || networks.includes('Mainnet')) return null;
-  return <Text accessibilityLabel={`Payment network: ${networks.join(', ')}`} style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.sm, textAlign: 'center' }}>
-    {networks.join(' · ')} · Test funds
+  return <Text accessibilityLabel={`Payment network: ${networks.join(', ')}`} style={{ color: t.colors.warning[500], fontSize: t.typography.fontSize.sm, textAlign: 'center' }}>
+    Test network · {networks.join(' · ')}
   </Text>;
 }

@@ -9,6 +9,10 @@ export interface PaymentAttempt extends PaymentResult {
   /** Set when the user chose to move on from a payment whose outcome could not be determined. */
   dismissedAt?: number;
   lastCheckedAt?: number; checkFailed?: boolean;
+  /** Refused before anything reached a wallet or provider. */
+  notSent?: boolean;
+  /** An RGB transfer the recipient's wallet has not accepted yet. */
+  awaitingRecipient?: boolean;
   /** A verified pre-funding failure can be retried or given a replacement invoice. */
   recovery?: PaymentFailureRecovery;
 }

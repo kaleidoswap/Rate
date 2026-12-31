@@ -9,6 +9,7 @@ import { ReceiveOutcomeCard } from '../components/receive/ReceiveOutcomeCard';
 import { receivePresentation } from '../utils/receive-presentation';
 import { useForegroundClock } from '../hooks/useForegroundClock';
 import { InvoiceExpiry, invoiceExpiry } from '../components/payments/InvoiceExpiry';
+import { deadlineLabel } from '../utils/deadline-label';
 import { PaymentNetworkLabel } from '../components/payments/PaymentNetworkLabel';
 // screens/ReceiveScreen.tsx
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -42,7 +43,7 @@ import { createReceiveStyles } from './receive/styles';
 import { ReceiveQr } from '../components/receive/ReceiveQr';
 import { ReceiveStatus, type ReceiveStatusValue } from '../components/receive/ReceiveStatus';
 import { ReceiveRequestActions } from '../components/receive/ReceiveRequestActions';
-import { ReceiveRoutePicker } from '../components/receive/ReceiveRoutePicker';
+import { ReceiveOptions } from '../components/receive/ReceiveOptions';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { AmountText } from '../components/AmountText';
 import { requestKind } from '../components/receive/ReceiveRequestDetails';
@@ -57,10 +58,9 @@ import { AssetIcon } from '../components/AssetIcon';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { RgbIcon } from '../components/ProtocolIcons';
-import { NetworkStack } from '../components/NetworkStack';
 import { AmountEditorModal } from '../components/AmountEditorModal';
 import { RgbAssetSheet, type RgbAssetChoice } from '../components/receive/RgbAssetSheet';
-import { RgbInvoiceOptions, type RgbUtxoState } from '../components/receive/RgbInvoiceOptions';
+import { RgbInvoiceOptions, rgbInvoiceSummary, type RgbUtxoState } from '../components/receive/RgbInvoiceOptions';
 import { RgbUtxoSheet } from '../components/rgb/RgbUtxoSheet';
 import { refreshRgbAssets } from '../store/slices/assetsSlice';
 import { rgbInvoiceWatch, rgbWalletSupport } from '../utils/rgb-wallet';
@@ -77,11 +77,10 @@ import {
 import {
   accountsOnChain, chainLabel, defaultDestination, destinationsFor, initialReceiveRoute, legacyRoute, lightningDestinations,
   methodsFor, rgbAccountLabel, rgbCanReceiveOnchain, accountLabel, routeOf, universalChains, universalLightning,
-  methodIcons, receiveAccountIcon, receiveAssetFamily, receiveAssetLabel, receiveSummary,
+  methodIcons, receiveAccountIcon, receiveAssetFamily, receiveAssetLabel, receiveSummary, METHOD_LABELS,
   type LegacyNetwork, type ReceiveAccountInfo, type ReceiveAsset, type ReceiveCaps, type ReceiveChain, type ReceiveMethodId, type ReceiveParams,
 } from '../utils/receive-routes';
 import { MyAddressPanel } from '../components/receive/MyAddressPanel';
-import { Sheet } from '../components/Sheet';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { arkadeReceiveOptions, receiveAccountChain } from '../services/kaleidoPay/connect';
 import { rgbLibModule } from '../services/protocols/rgbL1';
@@ -287,6 +286,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   const [rgbOptions, setRgbOptions] = useState<RgbReceiveOptions>(DEFAULT_RGB_RECEIVE_OPTIONS);
   const [rgbAmountDraft, setRgbAmountDraft] = useState<{ text: string; precision: number } | null>(null);
   const [rgbInvoiceEditing, setRgbInvoiceEditing] = useState(false);
+  const [rgbAmountOpen, setRgbAmountOpen] = useState(false);
   const [rgbUtxos, setRgbUtxos] = useState<RgbUtxoState | null>(null);
   const [showCreateUtxos, setShowCreateUtxos] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1350,6 +1350,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     resetReceiveSurface();
     setRgbAmountDraft(null);
     setRgbInvoiceEditing(false);
+    setRgbAmountOpen(false);
     setRgbOptions(DEFAULT_RGB_RECEIVE_OPTIONS);
     setSelectedAsset(asset);
     const next = initialReceiveRoute(asset);
@@ -1424,6 +1425,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     if (rgbAmountError) return;
     Keyboard.dismiss();
     setRgbInvoiceEditing(false);
+    setRgbAmountOpen(false);
     requestScrollView.current?.scrollTo({ y: 0, animated: true });
   };
 
@@ -1438,76 +1440,140 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   const showAddressTab = assetFamily === 'BTC' && !awaitingPrefilledAsset && (lightningAddressAvailable || hasReceivingNode);
   const assetIconProtocol = assetFamily === 'BTC' ? undefined : assetFamily;
 
-  // The RGB asset picker and the route picker are separate controls.
-  const renderOptionsPill = () => {
-    const asset = receiveAssetLabel(selectedAsset);
-    const { text: summary, icons } = receiveSummary({
-      method: route.method,
-      account: networkType === 'unified' ? universalLnAccount : routeDestination,
-      caps,
-      included: networkType === 'unified' ? universalAccounts.map((a) => a.account) : [],
-    });
+  const rgbReceiveSettings = rgbOnchain ? rgbSupport : { ...NO_RGB_RECEIVE_SUPPORT, expiry: true };
+  const optionsSummary = (() => {
+    if (assetFamily !== 'RGB') return receiveSummary({
+      method: route.method, account: networkType === 'unified' ? universalLnAccount : routeDestination, caps,
+    }).text;
+    return [METHOD_LABELS[route.method], ...rgbInvoiceSummary(rgbReceiveSettings, rgbOptions, expirySeconds, rgbProxyV1)].join(' · ');
+  })();
+  const renderOptions = () => {
+    const universal = route.method === 'universal';
     return (
-      <TouchableOpacity
-        accessibilityRole="button" accessibilityLabel={assetFamily === 'RGB' ? `${summary}. Change receive network` : `${asset}, ${summary}. Change receive options`}
-        onPress={() => { feedback.select(); setShowOptions(true); }} activeOpacity={0.7} style={styles.optionsPill}
+      <ReceiveOptions
+        visible={showOptions} onOpen={() => setShowOptions(true)} onClose={() => setShowOptions(false)}
+        summary={optionsSummary}
+        methods={receiveMethodIds}
+        method={route.method}
+        onMethod={(method) => selectRoute(method)}
+        destinations={universal ? universalLnOptions : routeDestinations}
+        destination={universal ? universalLnAccount : routeDestination}
+        onDestination={(account) => {
+          if (!universal) { selectRoute(route.method, account); return; }
+          feedback.select();
+          resetReceiveSurface();
+          setUniversalLn(account);
+        }}
+        amountSats={requestedSats}
+        accountLabel={(account) => accountLabel(account, caps)}
+        iconFor={(account) => receiveAccountIcon(account, caps)}
+        methodIcons={Object.fromEntries(receiveMethodIds.map((m) => [m, methodIcons(m, receiveAccounts, caps)]))}
+        chains={universal ? chainGroups : undefined}
+        chain={activeChain}
+        onChain={(chain) => {
+          if (chain === activeChain) return;
+          feedback.select();
+          resetReceiveSurface();
+          setUniversalChain(chain);
+          setUniversalLn(null);
+        }}
       >
-        {assetFamily !== 'RGB' && <>
-          <AssetIcon ticker={selectedAsset.ticker} protocol={assetIconProtocol} size={16} showBadge={false} />
-          <Text style={styles.optionsPillAsset} numberOfLines={1}>{asset}</Text>
-          {!!summary && <Text style={styles.optionsPillSummary}>·</Text>}
-        </>}
-        {icons.length > 0 && <NetworkStack networks={icons} size={16} />}
-        {!!summary && <Text style={styles.optionsPillSummary} numberOfLines={1}>{summary}</Text>}
-        <Ionicons name="chevron-down" size={14} color={theme.colors.text.secondary} />
+        {showRgbInvoiceOptions && <RgbInvoiceOptions
+          key={`${selectedAsset.asset_id}:${route.method}`}
+          support={rgbReceiveSettings}
+          options={rgbOptions}
+          onChange={changeRgbOptions}
+          requestExpirySeconds={expirySeconds}
+          proxyV1={rgbProxyV1}
+          utxos={rgbUtxos}
+          onLoadUtxos={() => { void loadRgbUtxos(); }}
+          onCreateUtxos={rgbSupport.createUtxos ? () => afterOptions(() => setShowCreateUtxos(true)) : undefined}
+          onClose={() => setShowOptions(false)}
+        />}
+        {qrOnScreen && !showOutcome && <Button title="Create a new code" variant="secondary" size="sm" style={{ marginTop: theme.spacing[2] }}
+          icon={<Ionicons name="refresh" size={16} color={theme.colors.text.primary} />}
+          onPress={() => { setShowOptions(false); if (networkType === 'unified') void generateUnifiedUri(); else void generateAddress(); }} />}
+        {connectedNow.SPARK && <BridgeEntryCard onPress={() => afterOptions(() => { cancelReceiveWork(); navigation.navigate('Bridge'); })} />}
+      </ReceiveOptions>
+    );
+  };
+
+  // One selector for what to receive; plain text when bitcoin is the only choice.
+  const rgbChoosable = canChooseRgb || assetFamily === 'RGB';
+  const canChooseAsset = rgbChoosable || assetFamily !== 'BTC' || awaitingPrefilledAsset;
+  const renderAssetSelector = () => {
+    const isAnyRgb = selectedAsset.asset_id === NEW_RGB_ASSET_ID;
+    const name = awaitingPrefilledAsset ? 'Choose an asset' : receiveAssetLabel(selectedAsset);
+    const label = awaitingPrefilledAsset || isAnyRgb || assetFamily === 'BTC' ? name : `${name} · ${assetFamily === 'RGB' ? 'RGB' : 'Spark'}`;
+    return <>
+      <TouchableOpacity accessible accessibilityRole={canChooseAsset ? 'button' : 'text'} accessibilityState={{ expanded: showRgbAssets }}
+        accessibilityLabel={canChooseAsset ? `Receive ${label}. Change asset` : `Receive ${label}`} disabled={!canChooseAsset}
+        onPress={() => { feedback.select(); setShowRgbAssets(true); }} activeOpacity={0.7} style={styles.assetSelector}>
+        {awaitingPrefilledAsset ? null : isAnyRgb ? <RgbIcon size={20} />
+          : <AssetIcon ticker={selectedAsset.ticker} logoUri={heldRgbAsset?.icon} protocol={assetIconProtocol} size={20} showBadge={false} />}
+        <Text style={styles.assetSelectorText} numberOfLines={1}>{label}</Text>
+        {canChooseAsset && <Ionicons name="chevron-down" size={16} color={theme.colors.text.secondary} />}
+      </TouchableOpacity>
+      {rgbConnecting && !rgbConnected && assetFamily !== 'RGB' && <Text accessibilityLiveRegion="polite" style={styles.assetSelectorNote}>RGB · Connecting…</Text>}
+    </>;
+  };
+
+  // The requested amount reads as the headline above the code; without one, a small pill adds it.
+  const amountHeadline = (value: string, unit: string, sub: string, label: string, edit: () => void) => (
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} onPress={edit} activeOpacity={0.7} style={styles.amountHeadlineRow}>
+      <View style={{ maxWidth: '100%', flexDirection: 'row', alignItems: 'baseline', gap: theme.spacing[1.5] }}>
+        <AmountText style={styles.amountHeadline} numberOfLines={1} adjustsFontSizeToFit>{value}</AmountText>
+        <Text style={styles.amountHeadlineUnit}>{unit}</Text>
+        <Ionicons name="pencil" size={14} color={theme.colors.primary[500]} />
+      </View>
+      {!!sub && <Text style={styles.amountRowLabel} numberOfLines={1}>{sub}</Text>}
+    </TouchableOpacity>
+  );
+  const addAmountPill = (text: string, label: string, edit: () => void) => (
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} onPress={edit} activeOpacity={0.7} style={styles.addAmount}>
+      <Ionicons name="add-circle-outline" size={18} color={theme.colors.primary[500]} />
+      <Text style={[styles.amountRowLabel, { color: theme.colors.text.primary, fontWeight: '600' }]} numberOfLines={1}>{text}</Text>
+    </TouchableOpacity>
+  );
+
+  // An RGB amount is typed in the asset's own units, in place of the headline.
+  const renderRgbAmount = () => {
+    const ticker = selectedAsset.ticker || selectedAsset.name;
+    if (rgbPrecision === undefined) return (
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Any amount. Select an RGB asset to request a specific amount"
+        onPress={() => { feedback.select(); setShowRgbAssets(true); }} activeOpacity={0.7}
+        style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: theme.spacing[1] }}>
+        <Text style={styles.amountRowLabel}>Any amount</Text>
+        <Text style={[styles.amountRowLabel, { color: theme.colors.primary[500], fontWeight: '600' }]}> · Pick an asset to set amount</Text>
       </TouchableOpacity>
     );
-  };
-
-  const renderAssetTabs = () => {
-    const accent = theme.colors.primary[500];
-    const isBtc = assetFamily === 'BTC' && !awaitingPrefilledAsset;
-    const isRgb = assetFamily === 'RGB';
-    const isAnyRgb = selectedAsset.asset_id === NEW_RGB_ASSET_ID;
-    const rgbChoiceLabel = isRgb ? receiveAssetLabel(selectedAsset) : 'RGB asset';
-    const selectedStyle = { borderColor: accent, backgroundColor: accent + '15' };
-    const selectBtc = () => {
-      feedback.select();
-      if (isBtc && networkType === 'unified') return;
-      selectReceiveAsset(btcAsset());
-    };
-    // With bitcoin as the only thing to receive there is nothing to choose.
-    if (isBtc && !canChooseRgb && !(rgbConnecting && !rgbConnected)) return null;
-    return (
-      <View style={styles.assetTabs}>
-        <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: isBtc }} accessibilityLabel="Receive BTC"
-          style={[styles.assetTab, isRgb && styles.btcAlternativeTab, isBtc && selectedStyle]} onPress={selectBtc} activeOpacity={0.7}>
-          <AssetIcon ticker="BTC" size={20} showBadge={false} />
-          <Text style={[styles.assetTabText, isBtc && { color: accent }]}>BTC</Text>
-        </TouchableOpacity>
-        {(canChooseRgb || isRgb) && <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: showRgbAssets }}
-          accessibilityLabel={isRgb ? `Change RGB asset, ${rgbChoiceLabel}` : 'Choose an RGB asset'}
-          onPress={() => { feedback.select(); setShowRgbAssets(true); }} activeOpacity={0.7}
-          style={[styles.assetTab, isRgb && selectedStyle]}>
-          {isRgb && !isAnyRgb
-            ? <AssetIcon ticker={selectedAsset.ticker} logoUri={heldRgbAsset?.icon} protocol="RGB" size={20} showBadge={false} />
-            : <RgbIcon size={20} />}
-          <Text style={[styles.assetTabText, isRgb && { color: accent }]} numberOfLines={1}>{rgbChoiceLabel}</Text>
-          <Ionicons name="chevron-down" size={14} color={theme.colors.text.secondary} />
-        </TouchableOpacity>}
-        {rgbConnecting && !rgbConnected && !isRgb && <Text accessibilityLiveRegion="polite" style={styles.assetTabText}>RGB · Connecting…</Text>}
-        {assetFamily !== 'BTC' && !isRgb && <View style={[styles.assetTab, selectedStyle]}>
-          <AssetIcon ticker={selectedAsset.ticker} protocol={assetIconProtocol} size={20} showBadge={false} />
-          <Text style={[styles.assetTabText, { color: accent }]} numberOfLines={1}>{selectedAsset.ticker}</Text>
-        </View>}
-      </View>
+    if (rgbAmountOpen || rgbAmountError) return (
+      <Input
+        label={`Amount (${ticker})`}
+        accessibilityHint="Leave blank to accept any amount."
+        placeholder="Any amount"
+        autoFocus={rgbAmountOpen}
+        value={rgbAmount}
+        onChangeText={changeRgbAmount}
+        onBlur={() => { if (!rgbInvoiceEditing) setRgbAmountOpen(false); }}
+        onSubmitEditing={rgbInvoiceEditing ? updateRgbInvoice : undefined}
+        error={rgbAmountError}
+        keyboardType={rgbPrecision === 0 ? 'number-pad' : 'decimal-pad'}
+        returnKeyType="done"
+        size="sm"
+        style={styles.rgbAmount}
+      />
     );
+    const edit = () => { feedback.select(); setRgbAmountOpen(true); };
+    return requestedRgbAmount
+      ? amountHeadline(rgbAmount.trim(), ticker, '', `Edit amount, ${requestedRgbAmount}`, edit)
+      : addAmountPill('Add amount', `Add amount in ${ticker}`, edit);
   };
 
-  // ── Amount row with pencil edit (opens the multi-currency editor) ─────────
-  const renderAmountRowInner = () => {
-    // This editor enters Bitcoin amounts; RGB uses the selected token's precision.
-    if (assetFamily !== 'BTC') return null;
+  // ── Bitcoin amount (opens the multi-currency editor) ─────────
+  const renderBtcAmount = () => {
+    // The prompt in place of the code already asks for a required amount.
+    if (assetFamily !== 'BTC' || awaitingAmount) return null;
     // Arkade and on-chain addresses don't carry an amount; offering one there
     // would suggest the payer is asked for it when they aren't.
     if (networkType === 'arkade' || networkType === 'bark' || networkType === 'onchain') return null;
@@ -1526,44 +1592,13 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
       receiveLog('tap.amountRow', { amount, networkType, asset: selectedAsset.ticker });
       setShowAmountEditor(true);
     };
-    // With an amount it is the headline under the QR; without, a small "add" pill.
     if (currentAmountSats > 0) {
       const formattedAmount = formatBitcoinAmount(currentAmountSats, bitcoinUnit);
       const sub = [fiatStr, note ? `“${note}”` : null].filter(Boolean).join(' · ');
-      return (
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit request, ${formattedAmount} ${bitcoinUnit}${sub ? `, ${sub}` : ''}`}
-          onPress={edit} activeOpacity={0.7} style={{ alignItems: 'center', marginTop: theme.spacing[2], marginBottom: theme.spacing[1] }}>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: theme.spacing[1.5] }}>
-            <AmountText style={styles.amountHeadline}>{formattedAmount}</AmountText>
-            <Text style={styles.amountHeadlineUnit}>{bitcoinUnit}</Text>
-            <Ionicons name="pencil" size={14} color={theme.colors.primary[500]} />
-          </View>
-          {!!sub && <Text style={styles.amountRowLabel} numberOfLines={1}>{sub}</Text>}
-        </TouchableOpacity>
-      );
+      return amountHeadline(formattedAmount, bitcoinUnit, sub, `Edit request, ${formattedAmount} ${bitcoinUnit}${sub ? `, ${sub}` : ''}`, edit);
     }
-    return (
-      <TouchableOpacity
-        accessibilityRole="button" accessibilityLabel={note ? `Add requested amount, note ${note}` : 'Add requested amount'}
-        style={{
-          alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2],
-          minHeight: 40, paddingHorizontal: theme.spacing[4], marginTop: theme.spacing[3], marginBottom: theme.spacing[1],
-          borderRadius: theme.borderRadius.full, borderWidth: 1,
-          borderColor: awaitingAmount ? theme.colors.warning[500] : theme.colors.border.light,
-          backgroundColor: theme.colors.surface.primary,
-        }}
-        onPress={edit}
-        activeOpacity={0.7}
-      >
-        <Ionicons name="add-circle-outline" size={18} color={theme.colors.primary[500]} />
-        <Text style={[styles.amountRowLabel, { color: theme.colors.text.primary, fontWeight: '600' }]} numberOfLines={1}>
-          {awaitingAmount ? 'Add amount · required' : note ? `Add amount · “${note}”` : 'Add amount or note'}
-        </Text>
-      </TouchableOpacity>
-    );
+    return addAmountPill(note ? `Add amount · “${note}”` : 'Add amount or note', note ? `Add requested amount, note ${note}` : 'Add requested amount', edit);
   };
-
-  const renderAmountRow = () => renderAmountRowInner();
 
   // Clean QR-sized loader (no copy text) — a spinner sitting where the QR will be.
   const renderQrLoading = () => (
@@ -1625,9 +1660,17 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
   if (mintReceipt) receivedTicker = mintMatched ? 'Utexo USDT' : 'RGB asset';
   else if (depositMonitor.assetId === 'MULTIPLE') receivedTicker = 'Multiple assets';
   else if (depositMonitor.assetId === 'BTC') receivedTicker = 'BTC';
+  const rgbDeadline = receiveMethods.find(m => m.layer === 'rgb')?.expiresAt;
+  // RGB on this phone has to accept the transfer before the sender can broadcast it.
+  const acceptsOnDevice = assetFamily === 'RGB' && !!receiveMethods.some(m => m.layer === 'rgb') && rgbAccountIsOnDevice();
+  const waitingHint = acceptsOnDevice && monitorStatus !== 'pending'
+    ? `Keep Rate open: your phone has to accept this transfer. If you close it, reopen it before ${deadlineLabel(rgbDeadline)}.`
+    : claimsOnDevice ? 'Keep this screen open until it arrives' : undefined;
+  const requestedLabel = assetFamily !== 'RGB' ? undefined
+    : requestedRgbAmount ?? (selectedAsset.asset_id === NEW_RGB_ASSET_ID ? undefined : selectedAsset.ticker);
   const renderStatus = () => (
     <ReceiveStatus visible={monitorVisible} status={monitorStatus} message={separateFailed ? undefined : depositMonitor.message} amountLabel={detectedAmount} requestOnly={assetFamily === 'RGB'}
-      hint={claimsOnDevice ? 'Keep this screen open until it arrives' : undefined} />
+      requestedLabel={requestedLabel} hint={waitingHint} />
   );
 
   const outcomeAccountLabel = depositMonitor.protocol === 'RGB'
@@ -1715,7 +1758,6 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     if (separateArkadeInvoice && !unifiedUri) return <>
       {renderSeparateArkade()}
       {renderStatus()}
-      {renderAmountRow()}
     </>;
 
     if (unifiedError && !unifiedUri) {
@@ -1747,22 +1789,7 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
     pinnedActions = <ReceiveRequestActions part="buttons" value={unifiedUri} summary={`${shareAsset} · Bitcoin payment request`} network={unifiedReceiveNetwork} />;
     return (
       <View style={styles.qrSection}>
-        {/* Explain the universal request in plain language. This gives the user
-            confidence that one QR intentionally covers several Bitcoin rails. */}
-        <View style={styles.qrTopBar}>
-          <Text style={[styles.universalRequestTitle, { flex: 1 }]}>
-            {separateArkadeInvoice ? 'Bitcoin request' : 'Scan with any wallet'}{activeChain && activeChain !== 'mainnet' ? ` · ${chainLabel(activeChain)}` : ''}
-          </Text>
-          <TouchableOpacity
-            onPress={() => generateUnifiedUri()}
-            style={styles.qrRefreshBtn}
-            accessibilityRole="button" accessibilityLabel="Refresh payment request"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="refresh" size={15} color={theme.colors.text.tertiary} />
-          </TouchableOpacity>
-        </View>
+        {!!separateArkadeInvoice && <Text style={[styles.universalRequestTitle, { marginBottom: theme.spacing[2] }]}>Bitcoin request</Text>}
 
         {unifiedLoading && (
           <View style={styles.qrStreamHint}>
@@ -1781,10 +1808,9 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
             Lands in {accountLabel(routeDestination, caps)}
           </Text>
         )}
-        {renderAmountRow()}
 
         {receiveMethods.filter(a => a.value !== separateArkadeInvoice?.invoice && /^ln(bc|tb|bcrt)/i.test(a.value)).map(a => <InvoiceExpiry showCountdown={showCountdown} key={a.key} invoice={a.value} onRefresh={() => { void generateUnifiedUri({ includeLightning: true, preserveExisting: true, reason: 'manual' }); }} />)}
-        <ReceiveRequestActions part="details" value={unifiedUri} summary={`${shareAsset} · Bitcoin payment request`} network={unifiedReceiveNetwork} />
+        <ReceiveRequestActions part="details" showNetworkLabel={false} value={unifiedUri} summary={`${shareAsset} · Bitcoin payment request`} network={unifiedReceiveNetwork} />
         {renderSeparateArkade()}
       </View>
     );
@@ -1910,29 +1936,15 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
       ? `The sender pays ${arkadeReceive.payAmountSats.toLocaleString()} sats. You receive ${arkadeReceive.amountSats.toLocaleString()} sats in Arkade.`
       : undefined;
     const isRgbRequest = assetFamily === 'RGB';
-    // RGB keeps its actions under the QR, above the invoice options; other requests pin Share/Copy.
-    const actions = (part: 'all' | 'details' | 'buttons') => <ReceiveRequestActions part={part} value={address} summary={`${shareAmount} · ${shareRoute}`} label={title}
-      network={method ? receiveAccountChain(method.protocol) : undefined} showNetworkLabel={!isRgbRequest} />;
+    // RGB keeps Share/Copy under the code, with its status; other requests pin them.
+    const actions = (part: 'details' | 'buttons') => <ReceiveRequestActions part={part} value={address} summary={`${shareAmount} · ${shareRoute}`} label={title}
+      network={method ? receiveAccountChain(method.protocol) : undefined} showNetworkLabel={false} />;
     if (!isRgbRequest) pinnedActions = actions('buttons');
     return (
       <View style={styles.qrSection}>
-        <View style={styles.qrTopBar}>
-          <Text style={[styles.universalRequestTitle, { flex: 1 }]}>{title}</Text>
-          <TouchableOpacity
-            onPress={generateAddress}
-            style={styles.qrRefreshBtn}
-            accessibilityRole="button" accessibilityLabel="Refresh payment request"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="refresh" size={15} color={theme.colors.text.tertiary} />
-          </TouchableOpacity>
-        </View>
-
         <View style={[styles.qrContainer, isRgbRequest && styles.rgbQrContainer]}>
-          <ReceiveQr value={address} size={qrSize} label={isRgbRequest ? title : undefined} />
+          <ReceiveQr value={address} size={qrSize} label={title} />
         </View>
-        {isRgbRequest && actions('all')}
         {isRgbRequest && mintInvoice && (
           <View>
             <Text style={styles.promptText}>Expected Utexo USDT contract · Signet</Text>
@@ -1940,12 +1952,12 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
           </View>
         )}
         {renderStatus()}
-        {renderAmountRow()}
+        {isRgbRequest && actions('buttons')}
         {assetFamily === 'SPARK' && <Text style={styles.promptText}>Ask the sender to select {selectedAsset.ticker} in their Spark wallet.</Text>}
         {!!swapNote && <Text style={styles.promptText}>{swapNote}</Text>}
 
         <InvoiceExpiry showCountdown={showCountdown} invoice={address} onRefresh={() => { void generateAddress(); }} />
-        {!isRgbRequest && actions('details')}
+        {actions('details')}
       </View>
     );
   };
@@ -1998,51 +2010,16 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
           ) : (() => {
             const hideControlsForOutcome = showOutcome && (requestPresentation === 'pending' || requestPresentation === 'confirmed' || requestPresentation === 'claimed');
             return <>
-            {!hideControlsForOutcome && renderAssetTabs()}
-            {!hideControlsForOutcome && !awaitingPrefilledAsset && renderOptionsPill()}
-            {!hideControlsForOutcome && showRgbInvoiceOptions && <PaymentNetworkLabel request={address} network={routeTarget?.chain} />}
-            {!hideControlsForOutcome && showRgbInvoiceOptions && (rgbPrecision === undefined
-              ? (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel="Any amount. Select an RGB asset to request a specific amount"
-                  onPress={() => { feedback.select(); setShowRgbAssets(true); }}
-                  activeOpacity={0.7}
-                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: theme.spacing[2] }}
-                >
-                  <Text style={[styles.rgbOpenAmount, { marginBottom: 0 }]}>Any amount</Text>
-                  <Text style={[styles.rgbOpenAmount, { marginBottom: 0, color: theme.colors.primary[500], fontWeight: '600' }]}> · Pick an asset to set amount</Text>
-                </TouchableOpacity>
-              )
-              : <Input
-                  label={`Amount (${selectedAsset.ticker || selectedAsset.name})`}
-                  accessibilityHint="Leave blank to accept any amount."
-                  placeholder="Any amount"
-                  value={rgbAmount}
-                  onChangeText={changeRgbAmount}
-                  onSubmitEditing={rgbInvoiceEditing ? updateRgbInvoice : undefined}
-                  error={rgbAmountError}
-                  keyboardType={rgbPrecision === 0 ? 'number-pad' : 'decimal-pad'}
-                  returnKeyType="done"
-                  size="sm"
-                  style={styles.rgbAmount}
-                />)}
+            {!hideControlsForOutcome && renderAssetSelector()}
+            {!showOutcome && assetRouteAvailable && <>
+              {assetFamily === 'RGB' ? renderRgbAmount() : renderBtcAmount()}
+              <View style={styles.networkLabel}><PaymentNetworkLabel request={address} network={networkType === 'unified' ? activeChain ?? undefined : routeTarget?.chain} /></View>
+            </>}
             {requestContent}
-            {!hideControlsForOutcome && showRgbInvoiceOptions && <RgbInvoiceOptions
-              key={`${selectedAsset.asset_id}:${route.method}`}
-              support={rgbOnchain ? rgbSupport : { ...NO_RGB_RECEIVE_SUPPORT, expiry: true }}
-              options={rgbOptions}
-              onChange={changeRgbOptions}
-              requestExpirySeconds={expirySeconds}
-              proxyV1={rgbProxyV1}
-              utxos={rgbUtxos}
-              onLoadUtxos={() => { void loadRgbUtxos(); }}
-              onCreateUtxos={rgbSupport.createUtxos ? () => setShowCreateUtxos(true) : undefined}
-            />}
-
             {!hideControlsForOutcome && networkType === 'bark' && arkadeSubMode === 'boarding' && <BarkBoardingPanel />}
             {/* With a QR on screen the status sits right under it; otherwise here. */}
             {!hideControlsForOutcome && !qrOnScreen && renderStatus()}
+            {!hideControlsForOutcome && !awaitingPrefilledAsset && receiveMethodIds.length > 0 && renderOptions()}
           </>;
           })()}
 
@@ -2053,49 +2030,14 @@ function ReceiveRequestScreen({ navigation, route: navRoute }: Props) {
         </View>}
       </KeyboardAvoidingView>
 
-      {/* The pill opens the routes directly: one sheet, not a sheet inside a sheet. */}
-      <Sheet visible={showOptions} onClose={() => setShowOptions(false)} title="How they pay">
-        <ScrollView style={{ maxHeight: 520 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <ReceiveRoutePicker embedded
-            methods={receiveMethodIds}
-            method={route.method}
-            onMethod={(method) => { selectRoute(method); if (method !== 'universal') setShowOptions(false); }}
-            destinations={routeDestinations}
-            destination={routeDestination}
-            onDestination={(account) => { selectRoute(route.method, account); setShowOptions(false); }}
-            amountSats={requestedSats}
-            chains={chainGroups}
-            accountLabel={(account) => accountLabel(account, caps)}
-            iconFor={(account) => receiveAccountIcon(account, caps)}
-            methodIcons={Object.fromEntries(receiveMethodIds.map((m) => [m, methodIcons(m, receiveAccounts, caps)]))}
-            chain={activeChain}
-            onChain={(chain) => {
-              if (chain === activeChain) return;
-              feedback.select();
-              resetReceiveSurface();
-              setUniversalChain(chain);
-              setUniversalLn(null);
-            }}
-            lightningDestinations={universalLnOptions}
-            lightningDestination={universalLnAccount}
-            onLightningDestination={(account) => {
-              feedback.select();
-              resetReceiveSurface();
-              setUniversalLn(account);
-              setShowOptions(false);
-            }}
-          />
-          {connectedNow.SPARK && <BridgeEntryCard onPress={() => afterOptions(() => { cancelReceiveWork(); navigation.navigate('Bridge'); })} />}
-        </ScrollView>
-      </Sheet>
-
       <RgbAssetSheet
         visible={showRgbAssets}
         onClose={() => setShowRgbAssets(false)}
-        accountLabel={rgbLabel}
+        rgbAvailable={rgbChoosable}
         held={rgbAssets}
         preinstalled={preinstalledRgbAssets(receiveAccountChain('RGB'))}
-        selectedAssetId={selectedAsset.asset_id}
+        selectedAssetId={awaitingPrefilledAsset ? undefined : selectedAsset.asset_id}
+        onPickBitcoin={() => { if (assetFamily !== 'BTC' || awaitingPrefilledAsset) selectReceiveAsset(btcAsset()); }}
         onPickAny={() => receiveRgbAsset(null)}
         onPickAsset={receiveRgbAsset}
       />

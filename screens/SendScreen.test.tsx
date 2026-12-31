@@ -89,7 +89,7 @@ test('one flow: decode, compare ways to pay, and pay only the reviewed total', a
   fireEvent.press(screen.getByLabelText(/^Bark\. Total you pay/));
   await act(async () => { pay(screen, 'Pay 1020 sats'); });
   expect(executePaymentOffer).toHaveBeenCalledWith(mockPreview, expect.objectContaining({ id: 'Bark' }), expect.any(String));
-  expect(screen.getByText('Verify payment')).toBeTruthy();
+  expect(screen.getByText(/^(Verify payment|Check again)$/)).toBeTruthy();
   expect(mockDispatch).toHaveBeenCalledWith({ type: 'loadBtcBalance' });
 });
 
@@ -209,7 +209,7 @@ test.each([
   const screen = await reviewed();
   await act(async () => { pay(screen, 'Pay 1010 sats'); });
   expect(screen.getByText(action)).toBeTruthy();
-  expect(screen.queryByText('Verify payment')).toBeNull();
+  expect(screen.queryByText(/^(Verify payment|Check again)$/)).toBeNull();
   expect(updatePaymentAttempt).toHaveBeenCalledWith(1, expect.objectContaining({ recovery, status: 'failed' }));
 });
 
@@ -218,7 +218,7 @@ test('an uncertain payment offers status verification without a payment retry', 
   (executePaymentOffer as jest.Mock).mockRejectedValueOnce(new Error('connection lost'));
   const screen = await reviewed();
   await act(async () => { pay(screen, 'Pay 1010 sats'); });
-  expect(screen.getByText('Verify payment')).toBeTruthy();
+  expect(screen.getByText(/^(Verify payment|Check again)$/)).toBeTruthy();
   expect(screen.queryByText('Refresh price')).toBeNull();
   expect(screen.queryByText('Check for a new price')).toBeNull();
 });
@@ -273,7 +273,7 @@ test('an unresolved payment does not replace a new payment form', async () => {
   loadPaymentAttempt.mockResolvedValueOnce({ id: 'pending', sourceId: 'A', provider: 'A', total: '1010 sats', recipient: '1000 sats', status: 'pending' });
   const screen = render(<SendScreen navigation={nav()} route={{ params: {} }} />);
   await act(async () => {});
-  expect(screen.queryByText('Verify payment')).toBeNull();
+  expect(screen.queryByText(/^(Verify payment|Check again)$/)).toBeNull();
   expect(screen.getByText('Continue')).toBeTruthy();
   expect(quotePaymentOffers).not.toHaveBeenCalled();
 });
@@ -298,7 +298,7 @@ test('a payment in progress is re-checked on its own until it settles', async ()
     expect(screen.getByText('Sent')).toBeTruthy();
     fireEvent.press(screen.getByText('See receipt'));
     expect(screen.getByText('Payment completed')).toBeTruthy();
-    expect(screen.queryByText('Verify payment')).toBeNull();
+    expect(screen.queryByText(/^(Verify payment|Check again)$/)).toBeNull();
     await act(async () => { jest.advanceTimersByTime(60_000); });
     expect((checkPaymentStatus as jest.Mock).mock.calls.length).toBe(calls + 1);
   } finally { jest.useRealTimers(); }
@@ -317,7 +317,7 @@ test('an unresolved payment stops being re-checked when Send closes', async () =
     expect(checkPaymentStatus).toHaveBeenCalledTimes(1);
     await act(async () => { jest.advanceTimersByTime(3_000); });
     expect(checkPaymentStatus).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('Verify payment')).toBeTruthy();
+    expect(screen.getByText(/^(Verify payment|Check again)$/)).toBeTruthy();
     screen.unmount();
     await act(async () => { jest.advanceTimersByTime(60_000); });
     expect(checkPaymentStatus).toHaveBeenCalledTimes(2);
@@ -347,8 +347,24 @@ test('a failed payment plays the error cue, a pending one stays silent until it 
   await act(async () => { pay(screen, 'Pay 1010 sats'); });
   expect(mockFeedback.send).not.toHaveBeenCalled();
   (checkPaymentStatus as jest.Mock).mockResolvedValueOnce({ status: 'completed' });
-  await act(async () => { fireEvent.press(screen.getByText('Verify payment')); });
+  await act(async () => { fireEvent.press(screen.getByText(/^(Verify payment|Check again)$/)); });
   expect(mockFeedback.send).toHaveBeenCalledTimes(1);
+});
+
+/** The options menu Send puts in its header while a payment is unresolved. */
+const paymentMenu = (screen: any) => screen.UNSAFE_getByType('ScreenHeader' as any).props.rightAction.props;
+
+test('a payment still being checked cannot be removed from Activity', async () => {
+  const { loadPaymentAttempt } = require('../services/kaleidoPay/attempts');
+  const { checkPaymentStatus } = require('../services/kaleidoPay');
+  (checkPaymentStatus as jest.Mock).mockResolvedValue({ status: 'unknown' });
+  loadPaymentAttempt.mockResolvedValueOnce({ id: 'u', sourceId: 'A', provider: 'A', total: '1010 sats', recipient: '1000 sats', status: 'unknown', createdAt: Date.now() });
+  const screen = render(<SendScreen navigation={nav()} route={{ params: { resumePayment: true, paymentAttemptId: 'u' } }} />);
+  await act(async () => {});
+  await act(async () => {});
+  expect(paymentMenu(screen).removable).toBe(false);
+  expect(screen.getByText('Checked just now')).toBeTruthy();
+  screen.unmount();
 });
 
 test('a payment that needs checking can be removed from Activity only after confirming the warning', async () => {
@@ -359,15 +375,16 @@ test('a payment that needs checking can be removed from Activity only after conf
   const navigation = { ...nav(), canGoBack: () => true };
   const screen = render(<SendScreen navigation={navigation} route={{ params: { resumePayment: true, paymentAttemptId: 'u' } }} />);
   await act(async () => {});
-  // Visible without opening the receipt details.
-  fireEvent.press(screen.getByText('Remove from Activity'));
+  const menu = paymentMenu(screen);
+  expect(menu.removable).toBe(true);
+  await act(async () => { menu.onRemove(); });
   expect(dismissPaymentAttempt).not.toHaveBeenCalled();
   expect(alert.mock.calls[0][1]).toMatch(/does not cancel the payment or move any funds/);
   const buttons = alert.mock.calls[0][2] as any[];
   await act(async () => { await buttons.find(b => b.style === 'destructive').onPress(); });
   expect(dismissPaymentAttempt).toHaveBeenCalledWith(1, unknown);
   expect(require('../services/contactHistory').removeContactEvent).toHaveBeenCalledWith(1, 'u');
-  expect(screen.queryByText('Verify payment')).toBeNull();
+  expect(screen.queryByText(/^(Verify payment|Check again)$/)).toBeNull();
   expect(navigation.goBack).toHaveBeenCalled();
   alert.mockRestore();
 });
@@ -379,7 +396,9 @@ test('a payment stuck pending can be removed from Activity too', async () => {
   const alert = jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});
   const screen = render(<SendScreen navigation={nav()} route={{ params: { resumePayment: true, paymentAttemptId: 'p' } }} />);
   await act(async () => {});
-  fireEvent.press(screen.getByText('Remove from Activity'));
+  const menu = paymentMenu(screen);
+  expect(menu.removable).toBe(true);
+  await act(async () => { menu.onRemove(); });
   const buttons = alert.mock.calls[0][2] as any[];
   await act(async () => { buttons.find(b => b.style === 'cancel').onPress?.(); });
   expect(dismissPaymentAttempt).not.toHaveBeenCalled();
@@ -597,8 +616,8 @@ test('an old RGB receipt keeps transfer guidance and refuses verification on ano
   await act(async () => {});
   expect(screen.getByText('RGB transfer in progress')).toBeTruthy();
   expect(screen.getByText('Waiting for the recipient to sync their wallet.')).toBeTruthy();
-  expect(screen.getByText('Automatic checks paused. Tap Verify payment to check again.')).toBeTruthy();
-  await act(async () => { fireEvent.press(screen.getByText('Verify payment')); });
+  expect(screen.getByText('Automatic checks have stopped. You can still check it yourself.')).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByText(/^(Verify payment|Check again)$/)); });
   expect(screen.getByText('Connect your RGB wallet on mutinynet to verify this payment.')).toBeTruthy();
   expect(checkPaymentStatus).not.toHaveBeenCalled();
   expect(executePaymentOffer).not.toHaveBeenCalled();
@@ -607,7 +626,7 @@ test('an old RGB receipt keeps transfer guidance and refuses verification on ano
 test('RGB has a visible balance and amount, accepts decimal comma and reviews a direct transfer', async () => {
   const { inspectRgbRequest, prepareRgbRequest } = require('../services/kaleidoPay/connect');
   const asset = { id: 'rgb-usd', ticker: 'USD', precision: 2, available: 500 };
-  inspectRgbRequest.mockResolvedValue({ asset, choices: [], bitcoinAvailable: 2500 });
+  inspectRgbRequest.mockResolvedValue({ asset, choices: [], bitcoinAvailable: 2500, display: { recipient: 'BYk5Naaa…aRQkJAQ', expiresAt: 1798677169000 } });
   prepareRgbRequest.mockResolvedValue(asset);
   const rgbPreview = { ...mockPreview, code: { kind: 'rgb', raw: 'rgb:any' }, request: { ...mockPreview.request, asset: { ...asset, amount: 125 } } };
   (previewInput as jest.Mock).mockResolvedValueOnce(rgbPreview);
@@ -625,6 +644,8 @@ test('RGB has a visible balance and amount, accepts decimal comma and reviews a 
   await act(async () => { await new Promise(r => setTimeout(r, 100)); });
   expect(previewInput).toHaveBeenCalledWith('rgb:any', undefined, expect.any(String), { asset: { id: 'rgb-usd', ticker: 'USD', precision: 2, amount: 125 } });
   expect(screen.getByText('Review RGB transfer')).toBeTruthy();
+  expect(screen.getAllByText(/BYk5Naaa…aRQkJAQ/).length).toBeGreaterThan(0);
+  expect(screen.getByText('Invoice expires')).toBeTruthy();
   expect(screen.queryByText(/quote valid|Best price|Compare all|Refresh quotes/)).toBeNull();
 });
 

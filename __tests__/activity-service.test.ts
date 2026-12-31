@@ -15,6 +15,7 @@ jest.mock('../services/protocols', () => ({
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   clearActivityCache,
+  failedReceiveItems,
   loadActivity,
   mergeActivity,
   onchainBtcItems,
@@ -23,6 +24,8 @@ import {
   transferItems,
   type ActivityProgress,
 } from '../services/ActivityService';
+import { activityTypeLabel } from '../utils/activity-presentation';
+import { normalizeRgbTransfers, rgbTransferProgressLabel } from '../utils/rgb-wallet';
 
 describe('ActivityService', () => {
   beforeEach(() => {
@@ -530,5 +533,20 @@ describe('streamActivity', () => {
       onchain: [item('onchain-abc', 'abc', 30), item('onchain-def', 'def', undefined)],
       SPARK: [item('spark-1', 's', 20)],
     }).map((i) => i.id)).toEqual(['spark-1', 'swap-1', 'onchain-def']);
+  });
+});
+
+describe('receives this phone refused', () => {
+  const receive = (over: object) => ({ idx: 1, kind: 'ReceiveWitness', status: 'Failed', created_at: 1000, updated_at: 1200, expiration: 4600, ...over });
+  const items = (...raw: object[]) => failedReceiveItems(normalizeRgbTransfers(raw), 'mutinynet');
+
+  it('lists a receive this phone refused, without inventing its asset or amount', () => {
+    const [item] = items(receive({}));
+    expect(item).toMatchObject({ type: 'receive', status: 'failed', assetName: 'RGB asset', amount: '', timestamp: 1_000_000 });
+    expect(activityTypeLabel(item)).toBe('Incoming transfer');
+    expect(rgbTransferProgressLabel(item.rgbTransfer!)).toBe('Not received');
+  });
+  it('leaves out open and expired invoices, and sends', () => {
+    expect(items(receive({ status: 'WaitingCounterparty' }), receive({ updated_at: 4700 }), receive({ kind: 'Send' }))).toEqual([]);
   });
 });

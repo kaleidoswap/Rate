@@ -38,6 +38,7 @@ const { ActionButtons } = require('../components/ActionButtons');
 const { HoldToConfirm } = require('../components/HoldToConfirm');
 const { Input } = require('../components/Input');
 const { RgbAssetSheet } = require('../components/receive/RgbAssetSheet');
+const { ReceiveOptions } = require('../components/receive/ReceiveOptions');
 const { RgbInvoiceOptions } = require('../components/receive/RgbInvoiceOptions');
 const { ANY_RGB_ASSET_ID, DEFAULT_RGB_RECEIVE_OPTIONS, rgbReceiveSupport } = require('../utils/rgb-receive');
 const PaymentSuccessOverlay = require('../components/PaymentSuccessOverlay').default;
@@ -245,7 +246,7 @@ test('renders the UI gallery to output/ui-preview.html', () => {
     },
     {
       title: 'Receive — the QR is the screen',
-      caption: 'Under the code: status, amount pill, Share as the primary. Three things, not eight. The options pill opens routing in one tap.',
+      caption: 'Under the code: status, amount pill, Share as the primary. Three things, not eight. Everything else is behind Options.',
       html: sceneToHtml(<View style={{ padding: 20, gap: 16 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'center' }}>
           <Text style={{ color: theme.colors.text.secondary, fontSize: theme.typography.fontSize.sm }}>Bitcoin · Any wallet</Text>
@@ -275,10 +276,10 @@ test('renders the UI gallery to output/ui-preview.html', () => {
       </View>, 'justify-content:center'),
     },
     {
-      title: 'Receive RGB — asset picker',
-      caption: 'Choose Any RGB asset or select a contract already in the wallet. The picker stays available from the invoice screen.',
-      html: sceneToHtml(<RgbAssetSheet visible onClose={() => {}} accountLabel="RGB on this phone"
-        selectedAssetId={ANY_RGB_ASSET_ID} onPickAny={() => {}} onPickAsset={() => {}}
+      title: 'Receive — asset picker',
+      caption: 'Choose bitcoin, Any RGB asset or a contract already in the wallet. The picker stays available from the invoice screen.',
+      html: sceneToHtml(<RgbAssetSheet visible onClose={() => {}}
+        selectedAssetId={ANY_RGB_ASSET_ID} onPickBitcoin={() => {}} onPickAny={() => {}} onPickAsset={() => {}}
         held={[{ asset_id: 'rgb:preview-usdt', ticker: 'USDT', name: 'Tether USD' },
           { asset_id: 'rgb:preview-xaut', ticker: 'XAUT', name: 'Tether Gold' }]} />),
     },
@@ -308,24 +309,18 @@ test('renders the UI gallery to output/ui-preview.html', () => {
         </View>
         <RgbInvoiceOptions support={rgbReceiveSupport({ protocolName: 'RGB_L1' })}
           options={DEFAULT_RGB_RECEIVE_OPTIONS} onChange={() => {}} requestExpirySeconds={3600} proxyV1
-          utxos={null} onLoadUtxos={() => {}} />
+          utxos={null} onLoadUtxos={() => {}} onClose={() => {}} />
       </View>, 'justify-content:center'),
     },
     {
-      title: 'Receive — routing (one sheet, not two)',
-      caption: 'The pill opens this directly. Choosing a method closes it: Lightning went from 5 taps across 2 sheets to 2 taps.',
-      html: sceneToHtml(<View style={{ padding: 20, gap: 12 }}>
-        <Text style={{ color: theme.colors.text.primary, fontSize: theme.typography.fontSize.lg, fontWeight: '700', textAlign: 'center' }}>How they pay</Text>
-        {['Any wallet', 'Lightning', 'On-chain', 'Spark', 'Ark'].map((m, i) => (
-          <View key={m} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: i === 0 ? '#2BEE79' : '#1a2a44', backgroundColor: i === 0 ? '#0F1C33' : 'transparent' }}>
-            <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: i === 0 ? '#2BEE79' : '#2a3a54', alignItems: 'center', justifyContent: 'center' }}>
-              {i === 0 && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#2BEE79' }} />}
-            </View>
-            <Text style={{ color: theme.colors.text.primary, fontWeight: i === 0 ? '700' : '500', flex: 1 }}>{m}</Text>
-          </View>
-        ))}
-        <Text style={{ color: theme.colors.text.tertiary, fontSize: theme.typography.fontSize.xs, marginTop: 8 }}>Deposit from another chain</Text>
-      </View>),
+      title: 'Receive — options',
+      caption: 'How the sender pays, where it lands and the network are separate settings. Each opens its own list in the same sheet.',
+      html: sceneToHtml(<ReceiveOptions visible onOpen={() => {}} onClose={() => {}} summary="Any wallet · Lightning to Spark"
+        methods={['universal', 'lightning', 'onchain']} method="universal" onMethod={() => {}} amountSats={0}
+        destinations={[{ account: 'SPARK', label: 'Spark', detail: 'Lands in your Spark balance', chain: 'mainnet', needsAmount: false, available: true },
+          { account: 'ARKADE', label: 'Arkade', detail: 'Through a swap provider', chain: 'mainnet', needsAmount: true, available: true }]}
+        destination="SPARK" onDestination={() => {}} accountLabel={(a: string) => a}
+        chains={[{ chain: 'mainnet', accounts: ['SPARK', 'ARKADE'] }, { chain: 'mutinynet', accounts: ['BARK'] }]} chain="mainnet" onChain={() => {}} />),
     },
   ];
 

@@ -111,7 +111,7 @@ export function methodIcons(method: ReceiveMethodId, accounts: ReceiveAccountInf
   }
 }
 
-const SUMMARY_METHOD: Record<ReceiveMethodId, string> = {
+export const METHOD_LABELS: Record<ReceiveMethodId, string> = {
   universal: 'Any wallet', lightning: 'Lightning', onchain: 'On-chain', spark: 'Spark', ark: 'Ark',
 };
 
@@ -133,11 +133,11 @@ export function receiveSummary({ method, account, caps, included = [] }: {
       icons: [...new Set(included.map(a => receiveAccountIcon(a, caps)))],
     };
   }
-  if (!account) return { text: SUMMARY_METHOD[method], icons: methodIcons(method, [], caps) };
+  if (!account) return { text: METHOD_LABELS[method], icons: methodIcons(method, [], caps) };
   const accountIcon = receiveAccountIcon(account, caps);
   const rail = method === 'onchain' ? 'onchain' : method === 'lightning' && accountIcon !== 'rln' && accountIcon !== 'lightning' ? 'lightning' : null;
   return {
-    text: method === 'spark' ? 'Spark' : `${SUMMARY_METHOD[method]} to ${accountLabel(account, caps)}`,
+    text: method === 'spark' ? 'Spark' : `${METHOD_LABELS[method]} to ${accountLabel(account, caps)}`,
     icons: rail ? [rail, accountIcon] : [accountIcon],
   };
 }
