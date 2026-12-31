@@ -193,3 +193,18 @@ test('Advanced offers to issue more of an IFA asset the wallet holds inflation r
   await act(async () => undefined);
   expect(screen.UNSAFE_getByType('InflateAssetSheet' as any).props).toEqual(expect.objectContaining({ visible: true, rights: 4000 }));
 });
+
+test('the bitcoin page hides empty accounts, names the shared test network once and opens Move funds', () => {
+  mockBtc = {
+    summary: { total: 0, available: 0, unavailable: 0, test: 24_758, testAvailable: 24_758 },
+    networks: { onchain: 11_158, spark: 0, arkade: 13_600 },
+    networkChains: { onchain: 'Mutinynet', spark: 'Regtest', arkade: 'Mutinynet' },
+  };
+  const { screen, navigation } = open({ asset_id: 'BTC', ticker: 'BTC', name: 'Bitcoin', unit: 'sats', balance: { spendable: 0 } });
+  expect(screen.getByText('On-chain')).toBeTruthy();
+  expect(screen.getByText('Arkade')).toBeTruthy();
+  expect(screen.queryByText(/^Spark/)).toBeNull();
+  expect(screen.getAllByText(/Mutinynet/)).toHaveLength(1);
+  fireEvent.press(screen.getByLabelText('Move funds between your accounts'));
+  expect(navigation.navigate).toHaveBeenCalledWith('MoveFunds');
+});

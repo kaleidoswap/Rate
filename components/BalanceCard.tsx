@@ -343,26 +343,26 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                 <View style={styles.breakdownSection}>
                     <View style={styles.breakdownHairline} />
                     <View style={styles.detailLines}>
-                {/* Slow accounts are named in the details only. */}
-                {showBreakdown && syncing && slow && <Text accessibilityLiveRegion="polite" style={styles.subLine}>
-                    Still syncing{pendingAccounts.length ? ` · ${pendingAccounts.join(', ')}` : ''}
-                </Text>}
-                {!loading && showBreakdown && (availableBtc !== undefined || pendingBtc > 0) && (
-                    <View style={{ gap: theme.spacing[2], marginTop: theme.spacing[3] }}>
-                        {availableBtc !== undefined && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing[3] }}>
-                            <Text style={styles.subLine}>{stale || updating ? 'Last known available BTC' : 'Available bitcoin'}</Text>
-                            <AmountText style={[styles.subLine, { color: theme.colors.text.primary, fontWeight: '600' }]}>{hideAmounts ? '••••' : `${formatSatoshis(availableBtc)} ${bitcoinUnit}`}</AmountText>
-                        </View>}
-                        {pendingBtc > 0 && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing[3] }}>
-                            <Text style={styles.subLine}>Not yet available</Text>
-                            <AmountText style={[styles.subLine, { color: theme.colors.text.primary, fontWeight: '600' }]}>{hideAmounts ? '••••' : `${formatSatoshis(pendingBtc)} ${bitcoinUnit}`}</AmountText>
-                        </View>}
-                        {pendingBtc > 0 && <Text style={styles.subLine}>Some funds are still confirming.</Text>}
-                    </View>
-                )}
-                {showBreakdown && !loading && !syncing && !!lastUpdatedAt && <Text style={styles.subLine}>
-                    {`Updated · ${new Date(lastUpdatedAt).toLocaleString()}`}
-                </Text>}
+                        {/* Slow accounts are named in the details only. */}
+                        {syncing && slow && <Text accessibilityLiveRegion="polite" style={styles.subLine}>
+                            Still syncing{pendingAccounts.length ? ` · ${pendingAccounts.join(', ')}` : ''}
+                        </Text>}
+                        {!loading && (availableBtc !== undefined || pendingBtc > 0) && (
+                            <View style={{ gap: theme.spacing[2], marginTop: theme.spacing[3] }}>
+                                {availableBtc !== undefined && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing[3] }}>
+                                    <Text style={styles.subLine}>{stale || updating ? 'Last known available BTC' : 'Available bitcoin'}</Text>
+                                    <AmountText style={[styles.subLine, { color: theme.colors.text.primary, fontWeight: '600' }]}>{hideAmounts ? '••••' : `${formatSatoshis(availableBtc)} ${bitcoinUnit}`}</AmountText>
+                                </View>}
+                                {pendingBtc > 0 && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing[3] }}>
+                                    <Text style={styles.subLine}>Not yet available</Text>
+                                    <AmountText style={[styles.subLine, { color: theme.colors.text.primary, fontWeight: '600' }]}>{hideAmounts ? '••••' : `${formatSatoshis(pendingBtc)} ${bitcoinUnit}`}</AmountText>
+                                </View>}
+                                {pendingBtc > 0 && <Text style={styles.subLine}>Some funds are still confirming.</Text>}
+                            </View>
+                        )}
+                        {!loading && !syncing && !!lastUpdatedAt && <Text style={styles.subLine}>
+                            {`Updated · ${new Date(lastUpdatedAt).toLocaleString()}`}
+                        </Text>}
                     </View>
                     {breakdownRows.length > 0 && <Text style={styles.breakdownEyebrow}>Bitcoin</Text>}
                     <AllocationBar hideAmounts={hideAmounts} items={breakdownRows.filter(row => !testOf(row.key)).map(row => ({ label: row.name, value: row.value, color: row.accent }))} />

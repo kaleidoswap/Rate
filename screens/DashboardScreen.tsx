@@ -463,7 +463,6 @@ export default function DashboardScreen({ navigation }: Props) {
       const assetFailures = assetResults.filter(result => result.failed).map(result => result.protocol);
       // Slow is not broken: say what RGB is doing, and load again when it ends.
       const rgbCheck = balanceFailures.includes('RGB') || assetFailures.includes('RGB') ? rgbTransferCheck(rgbAdapter) : null;
-      setRgbChecking(!!rgbCheck);
       void rgbCheck?.then(() => { if (current()) void refreshRef.current(); });
       const failedNames = (names: string[]) => names.filter(name => !(rgbCheck && name === 'RGB'));
       const channelsFailed = !!hasChannels && channelsList === undefined;
@@ -478,6 +477,7 @@ export default function DashboardScreen({ navigation }: Props) {
         barkIncomplete ? 'Bark recovery is incomplete, so its balance may omit funds.' : null,
         initDoneRef.current && offlineBalances.length ? 'Some accounts could not refresh. Your total may be incomplete.' : null,
       ].filter(Boolean);
+      setRgbChecking(!!rgbCheck && warnings.length === 1);
       setBalanceWarning(warnings.length ? warnings.join(' ') : null);
 
       if (channelsList) {
@@ -786,7 +786,7 @@ export default function DashboardScreen({ navigation }: Props) {
     : null;
   const connectionNotice = offlineNames ? `Can't reach ${offlineNames}.` : 'Wallet connection unavailable.';
   const balanceNotice = connectionError ? connectionNotice : partialBalanceNotice ?? balanceWarning;
-  const showsRgbCheck = rgbChecking && balanceNotice === balanceWarning && !!balanceWarning?.startsWith('Checking');
+  const showsRgbCheck = rgbChecking && !!balanceWarning && balanceNotice === balanceWarning;
   const showBtcAsset = displayingCurrentWallet && (balanceUpdatedAt !== undefined || Object.keys(protocolBalances ?? {}).length > 0
     || (!balanceRefreshing && !connectionError && !balanceWarning));
   const showAssets = showBtcAsset || tokens.length > 0;

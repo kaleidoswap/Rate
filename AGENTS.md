@@ -81,6 +81,8 @@ Token helpers:
 
 Shared UI primitives are exported from `components/index.ts` (`Button`, `Card`, `Input`, `Badge`, `SegmentedTabs`, `CopyButton`, `SectionHeader`, `Divider`, `Sheet`, `Callout`, `AmountText`, `EmptyState`, …). Prefer them over hand-rolled pills, tabs, dividers and copy buttons.
 
+Alerts: call `Alert.alert` from `utils/appAlert.ts`, not React Native's. `AppAlertHost` draws it in the app's style, above sheets and never over the app lock.
+
 ### Other patterns
 
 - Async work uses `createAsyncThunk`; screens dispatch thunks through the action hooks.
