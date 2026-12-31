@@ -54,8 +54,12 @@ export function makerSwapNeedsReview(swap: MakerV2SwapRecord, shownSats: number)
   return worseBy > ROUNDING_SATS;
 }
 
+/** This wallet pays, claims and refunds bitcoin only. */
+const bitcoinOnly = (from: string, to: string): boolean => from === 'BTC' && to === 'BTC';
+
 /** Agrees a swap for `sats` over Lightning. Nothing is paid. */
 export async function prepareMakerSwap({ route, sats, network, makerUrl }: { route: MakerRoute; sats: number; network: Network; makerUrl: string }): Promise<MakerV2SwapRecord> {
+  if (!bitcoinOnly(route.rawFrom, route.rawTo)) throw new Error('This swap is not available here.');
   const wallet = await DatabaseService.getInstance().getActiveWallet().catch(() => null);
   const common = { makerUrl, from: route.rawFrom, to: route.rawTo, pairHash: route.pairHash, mnemonic: wallet?.encrypted_mnemonic ?? null, network };
   if (route.action === 'reverse-v2') {
@@ -112,6 +116,7 @@ const definitelyNotSent = (error: unknown) =>
 export async function payMakerSwap(id: string, network: Network): Promise<MakerPayment> {
   const swap = (await loadMakerV2Swaps()).find(s => s.id === id);
   if (!swap) throw new Error('This swap is no longer saved on this phone.');
+  if (!bitcoinOnly(swap.from, swap.to)) throw new Error('This wallet can only swap bitcoin. Nothing was paid.');
   if (swap.startedAt) throw new Error('This swap was already paid. Follow it below.');
   const left = swap.timeoutBlockHeight - await blockHeight(network).catch(() => { throw new Error('Could not check this swap\'s time limit. Nothing was paid. Try again.'); });
   if (swap.kind === 'submarine' ? !(left > 0 && left <= maxLockBlocks(network)) : !(left >= MIN_CLAIM_BLOCKS)) {

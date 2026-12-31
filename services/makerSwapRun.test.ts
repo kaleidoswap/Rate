@@ -26,7 +26,7 @@ jest.mock('./makerV2', () => ({
 
 const submarine = { action: 'submarine-v2', kind: 'submarine', from: 'Bitcoin · on-chain', to: 'Bitcoin · Lightning', rawFrom: 'BTC', rawTo: 'BTC', pairHash: 'h', rate: 1, min: 25_000, max: 1e6, feePercent: 0.3, minerFee: 930 } as MakerRoute;
 const reverse = { ...submarine, action: 'reverse-v2', kind: 'reverse' } as MakerRoute;
-const saved = async (over: object) => { await saveMakerV2Swap({ id: 's1', kind: 'submarine', address: 'tb1lock', invoice: 'lntbs1', expectedAmount: 26_005, status: 'invoice.set', network: 'mutinynet', timeoutBlockHeight: 1_300, ...over } as any); };
+const saved = async (over: object) => { await saveMakerV2Swap({ id: 's1', kind: 'submarine', from: 'BTC', to: 'BTC', address: 'tb1lock', invoice: 'lntbs1', expectedAmount: 26_005, status: 'invoice.set', network: 'mutinynet', timeoutBlockHeight: 1_300, ...over } as any); };
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -45,6 +45,18 @@ test('says before the review which account is missing', () => {
   expect(makerRouteBlocked(submarine, 'mutinynet')).toBe('This swap arrives over Lightning. Turn on Arkade on Mutinynet to receive it.');
   expect(makerRouteBlocked(reverse, 'mutinynet')).toContain('Turn on RGB on this phone on Mutinynet');
   expect(makerRouteBlocked(submarine, 'mainnet')).toBeNull(); // Spark receives it
+});
+
+test('never agrees or pays a swap that is not bitcoin on both sides', async () => {
+  for (const [rawFrom, rawTo] of [['USDT', 'BTC'], ['L-BTC', 'BTC'], ['BTC', 'USDT']]) {
+    await expect(prepareMakerSwap({ route: { ...submarine, rawFrom, rawTo }, sats: 25_000, network: 'mutinynet', makerUrl: 'https://m' })).rejects.toThrow('not available');
+    await saved({ from: rawFrom, to: rawTo });
+    await expect(payMakerSwap('s1', 'mutinynet')).rejects.toThrow('only swap bitcoin');
+    expect((await loadMakerV2Swaps())[0].startedAt).toBeUndefined();
+  }
+  expect(mockArkadeInvoice).not.toHaveBeenCalled();
+  expect(mockSubmarine).not.toHaveBeenCalled();
+  expect(mockSend).not.toHaveBeenCalled();
 });
 
 test('prices the swap on the invoice Arkade asks for, not on what was typed', async () => {

@@ -100,7 +100,7 @@ describe('the KaleidoSwap maker\'s routes', () => {
     const connect = require('../services/kaleidoPay/connect');
     const arkade = jest.spyOn(connect, 'arkadeReceiveOptions').mockReturnValue({ network: 'mainnet', wallet: {}, arkServerUrl: 'https://ark' });
     mockArkadeInvoice.mockResolvedValue({ invoice: 'lnbc800u1arkade' });
-    const agreed = { id: 'sw1', kind: 'submarine', address: 'bc1plockup', invoice: 'lnbc800u1arkade', expectedAmount: 81_350, timeoutBlockHeight: 1_300, status: 'invoice.set', network: 'mainnet', createdAt: Date.now() };
+    const agreed = { id: 'sw1', kind: 'submarine', from: 'BTC', to: 'BTC', address: 'bc1plockup', invoice: 'lnbc800u1arkade', expectedAmount: 81_350, timeoutBlockHeight: 1_300, status: 'invoice.set', network: 'mainnet', createdAt: Date.now() };
     mockCreateSubmarine.mockImplementation(async () => { await jest.requireActual('../services/makerV2').saveMakerV2Swap(agreed); return agreed; });
     const sendBtcOnchain = jest.fn(async () => ({ ok: true, txid: 'fundtx' }));
     mockOnchainWallet = { isConnected: () => true, sendBtcOnchain };
