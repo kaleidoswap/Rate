@@ -431,7 +431,7 @@ describe('sending through the indexer', () => {
   test('a claim’s fee floor is never guessed', async () => {
     global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({}) })) as any
     const esplora = new Esplora('https://esplora.example')
-    await expect(esplora.claimFloor()).rejects.toThrow('no fee estimate')
+    await expect(esplora.claimFloor(10)).rejects.toThrow('no fee estimate')
     expect(await esplora.feeRate()).toBe(2)
   })
   test('only a node’s own refusal is final', async () => {
