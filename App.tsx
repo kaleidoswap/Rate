@@ -75,6 +75,7 @@ import MapScreen from './screens/MapScreen';
 import ContactsScreen from './screens/ContactsScreen';
 import ChatScreen from './screens/ChatScreen';
 import SwapScreen from './screens/SwapScreen';
+import MoveFundsScreen from './screens/MoveFundsScreen';
 import NostrSettingsScreen from './screens/NostrSettingsScreen';
 import OnboardingProfileScreen from './screens/OnboardingProfileScreen';
 import ProfileEditScreen from './screens/ProfileEditScreen';
@@ -109,6 +110,7 @@ export type RootStackParamList = {
   WalletReview: undefined;
   PrismoReview: { state?: string } | undefined;
   WalletFlowsReview: { page?: string; state?: string; query?: string; period?: string } | undefined;
+  MoveFunds: { from?: import('./services/moveFunds').MoveAccount } | undefined;
   Swap: { fromAsset?: string; toAsset?: string; fromAmountSat?: number; fromAmountUnits?: number } | undefined;
   NostrSettings: undefined;
   Profile: undefined;
@@ -320,6 +322,7 @@ function AppNavigator() {
         <Stack.Screen name="Bridge" component={asModalScreen(BridgeScreen)} options={FLOW_OPTIONS} />
         <Stack.Screen name="QRScanner" component={asModalScreen(QRScannerScreen)} options={FLOW_OPTIONS} />
         <Stack.Screen name="Assets" component={asModalScreen(AssetsScreen)} options={FLOW_OPTIONS} />
+        <Stack.Screen name="MoveFunds" component={asModalScreen(MoveFundsScreen)} options={FLOW_OPTIONS} />
         <Stack.Screen name="Swap" component={asModalScreen(SwapScreen)} options={FLOW_OPTIONS} />
         <Stack.Screen name="AssetDetail" component={asModalScreen(AssetDetailScreen)} options={FLOW_OPTIONS} />
         {features.social && <Stack.Screen name="Chat" component={ChatScreen} options={{ presentation: 'card', headerShown: false }} />}

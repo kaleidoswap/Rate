@@ -105,11 +105,15 @@ export interface IntentsProvider {
   market: IntentsMarket;
 }
 
-const corridor = (c?: string) => c ?? 'arkade';
+/** Where a market's side settles, when it is bitcoin. Cards name it in the asset id ("bolt11:mutinynet/slip44:1"); older ones say "btc" and keep the corridor apart. */
+function bitcoinSide(id?: string, corridor?: string): string | null {
+  const named = /^([a-z0-9]+):[^/]+\/slip44:[01]$/.exec(id ?? '')?.[1];
+  if (named) return named === 'bolt11' ? 'lightning' : named;
+  return id === 'btc' ? corridor ?? 'arkade' : null;
+}
 /** The market's Arkade (we give) and Lightning (solver pays) sides, when it is the BTC send corridor. */
 function lightningSendSides(m: IntentsMarket): { ark: 'base' | 'quote'; ln: 'base' | 'quote' } | null {
-  if (m?.base_asset?.id !== 'btc' || m?.quote_asset?.id !== 'btc') return null;
-  const base = corridor(m.base_corridor), quote = corridor(m.quote_corridor);
+  const base = bitcoinSide(m?.base_asset?.id, m?.base_corridor), quote = bitcoinSide(m?.quote_asset?.id, m?.quote_corridor);
   if (base === 'arkade' && quote === 'lightning') return { ark: 'base', ln: 'quote' };
   if (base === 'lightning' && quote === 'arkade') return { ark: 'quote', ln: 'base' };
   return null;
@@ -449,6 +453,54 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
     return reconciling;
   }
 
+  /** Binding prices already asked for, by invoice: a provider gives one price per invoice at a time. */
+  const held = new Map<string, { key: string; terms: LightningSendTerms }>();
+
+  async function bind(client: ArkadeSwapClientOptions, provider: IntentsProvider, facts: InvoiceFacts): Promise<LightningSendTerms> {
+    const key = providerKey(provider);
+    if (!key) throw new PaymentNotSentError(`${provider.name} cannot be reached for this swap. Choose another way to pay.`);
+    const kept = held.get(facts.raw);
+    if (kept?.key === key && kept.terms.expiresAt > Math.floor(Date.now() / 1000) + 5) return kept.terms;
+    // The one binding RFQ. Nothing is stored or funded by it.
+    let binding: LightningSendTerms;
+    try { binding = await quoteLightningSend(client, facts.raw, key); }
+    catch (error) {
+      const message = error instanceof Error ? error.message : 'no answer';
+      if (error instanceof ProviderRefusedError && error.kind === 'protocol') {
+        await rememberUnsupported(key);
+        throw new PaymentNotSentError(`${provider.name} does not support this kind of swap yet. Choose another provider. Nothing was sent.`, 'retry-price');
+      }
+      if (error instanceof ProviderRefusedError && error.kind === 'conflict') {
+        throw new PaymentNotSentError(`${provider.name} already holds a price for this invoice. Wait a few minutes or ask for a fresh invoice. Nothing was sent.`);
+      }
+      if (message.includes('invoice_cltv_too_large') || /invoice cltv too large/i.test(message)) {
+        throw new PaymentNotSentError('This Lightning invoice requires a longer payment window than the provider supports. Ask for a different invoice or choose another provider. Nothing was sent.');
+      }
+      if (/invoice(?:[ _-]has)?[ _-]expired|expired[ _-]invoice/i.test(message)) {
+        throw new PaymentNotSentError('The provider reported that this Lightning invoice expired. Ask for a fresh invoice.', 'replace-invoice');
+      }
+      if (/(?:quote|price)(?:[ _-]has)?[ _-]expired|expired[ _-](?:quote|price)/i.test(message)) {
+        throw new PaymentNotSentError('The provider price expired before paying. Refresh the price to try again.', 'retry-price');
+      }
+      throw new PaymentNotSentError(`${provider.name} did not give a usable quote (${message}). Choose another way to pay.`);
+    }
+    held.set(facts.raw, { key, terms: binding });
+    return binding;
+  }
+
+  /** The provider's binding price for an approved quote, in sats, held until it is paid or expires. */
+  async function confirm(preview: Preview, route: Route, quote: Quote): Promise<number> {
+    const approval = approved.get(quote);
+    const wallet = opts.wallet();
+    if (!approval || approval.terms !== terms(preview, route)) throw new Error('Refresh the price to continue.');
+    if (!wallet) throw new Error('Arkade is not connected.');
+    const provider = (await providers()).find(p => p.id === approval.providerId);
+    if (!provider || !('market' in provider)) throw new Error('That swap provider is no longer available.');
+    const total = (await bind(await clientOptions(wallet), provider, check(preview, route))).giveSats + approval.fundingFee;
+    if (total > quote.totalSat!) throw new Error(`${provider.name} now asks ${total.toLocaleString('en-US')} sats, more than its published price.`);
+    return total;
+  }
+
   const executions = new Map<string, Promise<PaymentResult>>();
   function execute(preview: Preview, route: Route, quote: Quote, attemptId: string): Promise<PaymentResult> {
     const current = executions.get(attemptId);
@@ -484,32 +536,9 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
     }
     approved.delete(quote);
 
-    const key = providerKey(provider);
-    if (!key) throw new PaymentNotSentError(`${provider.name} cannot be reached for this swap. Choose another way to pay.`);
     const client = await clientOptions(wallet);
-    // The one binding RFQ. Nothing is stored or funded by it.
-    let binding: LightningSendTerms;
-    try { binding = await quoteLightningSend(client, facts.raw, key); }
-    catch (error) {
-      const message = error instanceof Error ? error.message : 'no answer';
-      if (error instanceof ProviderRefusedError && error.kind === 'protocol') {
-        await rememberUnsupported(key);
-        throw new PaymentNotSentError(`${provider.name} does not support this kind of swap yet. Choose another provider. Nothing was sent.`, 'retry-price');
-      }
-      if (error instanceof ProviderRefusedError && error.kind === 'conflict') {
-        throw new PaymentNotSentError(`${provider.name} already holds a price for this invoice. Wait a few minutes or ask for a fresh invoice. Nothing was sent.`);
-      }
-      if (message.includes('invoice_cltv_too_large') || /invoice cltv too large/i.test(message)) {
-        throw new PaymentNotSentError('This Lightning invoice requires a longer payment window than the provider supports. Ask for a different invoice or choose another provider. Nothing was sent.');
-      }
-      if (/invoice(?:[ _-]has)?[ _-]expired|expired[ _-]invoice/i.test(message)) {
-        throw new PaymentNotSentError('The provider reported that this Lightning invoice expired. Ask for a fresh invoice.', 'replace-invoice');
-      }
-      if (/(?:quote|price)(?:[ _-]has)?[ _-]expired|expired[ _-](?:quote|price)/i.test(message)) {
-        throw new PaymentNotSentError('The provider price expired before paying. Refresh the price to try again.', 'retry-price');
-      }
-      throw new PaymentNotSentError(`${provider.name} did not give a usable quote (${message}). Choose another way to pay.`);
-    }
+    const binding = await bind(client, provider, facts);
+    held.delete(facts.raw);
     const spend = binding.giveSats + approval.fundingFee;
     if (binding.takeSats !== quote.recipientSat || binding.giveSats < binding.takeSats) {
       throw new PaymentNotSentError('The provider quoted a different payment. Nothing was sent.');
@@ -582,6 +611,7 @@ export function createArkadeIntentsSwap(opts: ArkadeIntentsOptions) {
     swaps,
     providerNames: { [ARKADE_INTENTS_SWAP_ID]: 'Arkade Intents (Lightning)' },
     quoteOptions,
+    confirm,
     execute,
     status,
     /** Runs one reconcile pass over stored swaps (claims, refunds, cancellations). Never pays. */
@@ -698,6 +728,14 @@ async function rememberUnsupported(key: string): Promise<void> {
 }
 /** Test seam: forget which providers refused. */
 export function forgetUnsupportedProviders(): void { unsupported = null; }
+
+/** What the cheapest provider's card says a Lightning payment into Arkade costs its sender, in sats. An estimate. */
+export async function estimateArkadeLightningReceive(opts: ArkadeLightningReceiveOptions, amountSats: number): Promise<number> {
+  const listed = (await receiveProviders(opts)()).map(p => ('market' in p ? estimateLightningReceive(p.market, amountSats) : p));
+  const prices = listed.flatMap(e => ('payAmountSat' in e ? [e.payAmountSat] : []));
+  if (prices.length) return Math.min(...prices);
+  throw new Error(listed.flatMap(e => ('unavailable' in e ? [e.unavailable] : []))[0] ?? 'No swap provider receives Lightning into Arkade right now.');
+}
 
 /**
  * Ask for a Lightning invoice that pays `amountSats` into this Arkade wallet, through

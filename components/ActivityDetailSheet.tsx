@@ -11,7 +11,7 @@ import { canCheckFlashnetSwap } from '../services/orchestra/flashnetSwapStatus';
 import { recheckFlashnetSwap } from './FlashnetSwapRecovery';
 import { Callout } from './Callout';
 import { formatBitcoinAmount, formatSatoshisToUSD } from '../utils/bitcoinUnits';
-import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityTypeLabel, activityToneColor } from '../utils/activity-presentation';
+import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityTypeLabel, activityToneColor, activitySwapNote } from '../utils/activity-presentation';
 import { useFiatRates } from '../hooks/useFiatRates';
 import {
     Modal,
@@ -38,6 +38,7 @@ import { preimageMatches } from '../utils/payment-proofs';
 import { chainLabel } from '../utils/orchestra-ui';
 import { formatRecordAmount } from '../utils/crosschain-history';
 import { activityExplorerUrl } from '../utils/explorer';
+import { MOVE_KIND } from '../utils/activity-story';
 import { canCancelRgbTransfer, canDeleteRgbTransfer, rgbTransferProgressLabel, rgbTransferStatusDetail, rgbWalletErrorMessage, rgbWalletSupport } from '../utils/rgb-wallet';
 import { cancelRgbTransfer, deleteRgbTransfer, refreshRgbTransfers } from '../services/rgbWallet';
 import { rgbAccountAdapter } from '../services/protocols';
@@ -147,7 +148,8 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
     if (item.contactName) details.push({ key: 'contact', label: item.type === 'receive' ? 'From' : 'Recipient', value: <Text style={styles.rowValue}>{item.contactName}</Text> });
     if (item.swap) {
         const { pay, receive, costSat } = item.swap;
-        const sides = [{ key: 'pay', label: 'You paid', side: pay }, { key: 'receive', label: item.status === 'confirmed' ? 'You received' : 'You receive', side: receive }];
+        const move = item.kind === MOVE_KIND;
+        const sides = [{ key: 'pay', label: move ? 'From' : 'You paid', side: pay }, { key: 'receive', label: move ? 'To' : item.status === 'confirmed' ? 'You received' : 'You receive', side: receive }];
         // A swap that came back delivered nothing.
         for (const { key, label, side } of item.status === 'failed' ? sides.slice(0, 1) : sides) {
             details.push({ key, label, value: <Text style={styles.rowValue}>{`${side.text} · ${side.network}`}</Text> });
@@ -280,7 +282,7 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
                             {item.rawSats != null && !!usdRate && (
                                 <Text style={styles.amountFiat}>≈ ${formatSatoshisToUSD(item.rawSats, usdRate)}</Text>
                             )}
-                            {!!item.swap && item.status !== 'failed' && <Text style={styles.amountFiat}>−{item.swap.pay.text}</Text>}
+                            {!!item.swap && item.status !== 'failed' && <Text style={styles.amountFiat}>{activitySwapNote(item)}</Text>}
                         </View>
                     )}
                     {/* Status: an RGB transfer's own step reads better than "Confirmed on-chain" + "Settled". */}
@@ -363,7 +365,7 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
                     {pendingRgb && onRefresh && !rgbSupport.kind && <Text style={styles.rowLabel}>Connect your RGB account to check for updates.</Text>}
                     {!!statusCheck?.message && <Text accessibilityLiveRegion="polite" style={styles.rowLabel}>{statusCheck.message}</Text>}
                     <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: detailsExpanded }} style={styles.closeButton} onPress={() => setDetailsExpanded(!detailsExpanded)}>
-                        <Text style={styles.closeButtonText}>{detailsExpanded ? 'Hide details' : item.swap ? 'Swap details' : 'Payment details'}</Text>
+                        <Text style={styles.closeButtonText}>{detailsExpanded ? 'Hide details' : item.swap && item.kind !== MOVE_KIND ? 'Swap details' : 'Payment details'}</Text>
                     </TouchableOpacity>
                     {detailsExpanded && <>
                     <View style={styles.card}>

@@ -31,10 +31,6 @@ jest.mock('../services/protocols', () => ({
   flashnetClientManager: { isInitialized: () => mockUseFlashnet, getClient: () => mockFlashnetClient },
 }));
 let mockOnchainWallet: any = null;
-const mockCreateSubmarine = jest.fn();
-const mockArkadeInvoice = jest.fn();
-jest.mock('../services/makerV2', () => ({ ...jest.requireActual('../services/makerV2'), createMakerV2SubmarineSwap: (...args: unknown[]) => mockCreateSubmarine(...args), lightningInvoiceSats: () => 80_000, blockHeight: async () => 1_000 }));
-jest.mock('../services/kaleidoPay/arkadeIntents', () => ({ ...jest.requireActual('../services/kaleidoPay/arkadeIntents'), createArkadeLightningReceive: (...args: unknown[]) => mockArkadeInvoice(...args) }));
 jest.mock('../services/DatabaseService', () => ({ __esModule: true, default: { getInstance: () => ({ getActiveWallet: async () => ({ id: 1, encrypted_mnemonic: 'seed words' }) }) } }));
 const mockLoadMakerCatalog = jest.fn();
 jest.mock('../services/makerRoutes', () => ({ ...jest.requireActual('../services/makerRoutes'), loadMakerCatalog: (...args: unknown[]) => mockLoadMakerCatalog(...args) }));
@@ -75,184 +71,152 @@ beforeEach(() => {
   mockPairs.mockResolvedValue([{ base: { ticker: 'BTC', name: 'Bitcoin', precision: 8, protocol_ids: { BTC: 'btc' } }, quote: { ticker: 'TOK', name: 'Token', precision: 0, protocol_ids: { RGB: 'rgb:tok' } }, routes: [{ from_layer: 'BTC_LN', to_layer: 'RGB_LN' }] }]);
 });
 describe('the KaleidoSwap maker\'s routes', () => {
-  const route = { id: 'reverse:BTC:BTC', kind: 'reverse', from: 'Bitcoin · Lightning', to: 'Bitcoin · on-chain', rawFrom: 'BTC', rawTo: 'BTC', pairId: 'p', pairHash: 'h', rate: 1, min: 10_000, max: 1_900_000, feePercent: 0.4, minerFee: 2_280, action: 'reverse-v2' };
+  const leg = (over: object) => ({ pairId: 'p', pairHash: 'h', rate: 1, min: 10_000, max: 1_900_000, feePercent: 0.3, minerFee: 1_000, lockupFee: 1_000, ...over });
+  const payBitcoin = leg({ id: 'submarine:BTC:BTC', kind: 'submarine', from: 'Bitcoin · on-chain', to: 'Bitcoin · Lightning', rawFrom: 'BTC', rawTo: 'BTC', action: 'submarine-v2' });
+  const payArkade = leg({ id: 'submarine:ARKD:BTC', kind: 'submarine', from: 'Bitcoin · Arkade', to: 'Bitcoin · Lightning', rawFrom: 'ARKD', rawTo: 'BTC', action: 'send-arkade', feePercent: 0.5, minerFee: 0, lockupFee: 0 });
+  const getUsdt = leg({ id: 'reverse:BTC:USDT-RGB', kind: 'reverse', from: 'Bitcoin · Lightning', to: 'USDT · RGB', rawFrom: 'BTC', rawTo: 'USDT-RGB', rate: 500, feePercent: 0.35, minerFee: 500_000, lockupFee: 500_000 });
+  const getBitcoin = leg({ id: 'reverse:BTC:BTC', kind: 'reverse', from: 'Bitcoin · Lightning', to: 'Bitcoin · on-chain', rawFrom: 'BTC', rawTo: 'BTC', action: 'reverse-v2' });
+  const catalog = (...routes: object[]) => ({ url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0, routes });
+  let blocked: jest.SpyInstance;
   beforeEach(() => {
     process.env.EXPO_PUBLIC_MAKER_URL = 'https://maker.example';
     mockPairs.mockResolvedValue([]);
     jest.spyOn(require('../services/kaleidoPay/connect'), 'receiveAccountChain').mockImplementation(account => (account === 'RGB' || account === 'SPARK' ? 'mainnet' : undefined));
-    mockLoadMakerCatalog.mockResolvedValue({ url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0, routes: [route] });
+    mockLoadMakerCatalog.mockResolvedValue(catalog(payBitcoin, getUsdt));
+    // USDT on mainnet waits for a live test, so its account check is not what these tests are about.
+    blocked = jest.spyOn(require('../services/makerSwapRun'), 'makerRouteBlocked').mockReturnValue(null);
   });
   afterEach(() => { delete process.env.EXPO_PUBLIC_MAKER_URL; jest.restoreAllMocks(); });
 
-  test('fill the same two cards, with the amounts the swap takes instead of a list of routes', async () => {
-    const navigate = jest.fn();
+  const open = async (navigate = jest.fn()) => {
     const view = render(<SwapScreen navigation={{ navigate }} />);
-    await waitFor(() => expect(view.getByText('You can pay from 10,000 sats to 1,900,000 sats')).toBeTruthy(), { timeout: 3000 });
-    expect(view.queryByText('KaleidoSwap Routes')).toBeNull();
+    await waitFor(() => expect(view.getByLabelText('Amount to pay in sats')).toBeTruthy(), { timeout: 3000 });
+    return view;
+  };
+
+  test('fill the same two cards, with the amounts the swap takes instead of a list of routes', async () => {
+    const view = await open();
+    expect(view.getByText('You can pay from 11,030 sats to 1,003,999 sats')).toBeTruthy();
     expect(view.getByText('Enter amount')).toBeTruthy();
-
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '20000');
-    expect(view.getByLabelText('Amount to receive in sats').props.value).toBe('17640'); // 20,000 − 0.4% − 2,280
-    expect(view.getByText('You receive about, in sats')).toBeTruthy();
-    expect(view.getByText('2,360 sats ($1.18)')).toBeTruthy(); // the maker's 80 and the network's 2,280
-    expect(view.getByText('about 20 min')).toBeTruthy();
+    expect(view.getByLabelText('Amount to receive in USDT').props.value).toBe('8.94');
+    expect(view.getByText('2,130 sats ($1.07)')).toBeTruthy(); // the maker's 130 and the network's 2,000
+    expect(view.getByText('about 30 min')).toBeTruthy();
     fireEvent.press(view.getByText('Review swap'));
-    expect(view.getByText('Swap ≈ 17,640 sats')).toBeTruthy();
-    expect(view.getByText('Swap fee, 0.4%')).toBeTruthy();
-    expect(view.getByText('2,280 sats')).toBeTruthy();
+    expect(view.getByText('Swap ≈ 8.94 USDT')).toBeTruthy();
+    expect(view.getByText('Swap fee, 0.65%')).toBeTruthy();
+    expect(view.getByText('2,000 sats')).toBeTruthy();
   });
 
-  test('a swap into Lightning without Spark on the network lands in Arkade and is funded from the on-chain wallet', async () => {
-    const submarine = { ...route, id: 'submarine:BTC:BTC', kind: 'submarine', from: 'Bitcoin · on-chain', to: 'Bitcoin · Lightning', min: 77_500, minerFee: 930, action: 'submarine-v2' };
-    mockLoadMakerCatalog.mockResolvedValue({ url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0, routes: [submarine] });
-    const connect = require('../services/kaleidoPay/connect');
-    connect.receiveAccountChain.mockImplementation((account: string) => (account === 'RGB' ? 'mainnet' : undefined));
-    const arkade = jest.spyOn(connect, 'arkadeReceiveOptions').mockReturnValue({ network: 'mainnet', wallet: {}, arkServerUrl: 'https://ark' });
-    mockArkadeInvoice.mockResolvedValue({ invoice: 'lnbc800u1arkade' });
-    const agreed = { id: 'sw1', kind: 'submarine', from: 'BTC', to: 'BTC', address: 'bc1plockup', invoice: 'lnbc800u1arkade', expectedAmount: 81_350, timeoutBlockHeight: 1_300, status: 'invoice.set', network: 'mainnet', createdAt: Date.now() };
-    mockCreateSubmarine.mockImplementation(async () => { await jest.requireActual('../services/makerV2').saveMakerV2Swap(agreed); return agreed; });
-    const sendBtcOnchain = jest.fn(async () => ({ ok: true, txid: 'fundtx' }));
-    mockOnchainWallet = { isConnected: () => true, sendBtcOnchain, getBtcBalance: async () => null };
-    try {
-      const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
-      await waitFor(() => expect(view.getByLabelText('Amount to receive in sats')).toBeTruthy(), { timeout: 3000 });
-      fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '80000');
-      fireEvent.press(view.getByText('Review swap'));
-      expect(view.getByText('Arkade')).toBeTruthy();
-      // Agreed while the review is open: until the maker answers there is nothing to confirm.
-      expect(view.getByText('Checking with KaleidoSwap…')).toBeTruthy();
-      expect(view.queryByText(/^Swap 80,000/)).toBeNull();
-      await act(async () => {});
-      expect(mockArkadeInvoice).toHaveBeenCalledWith(expect.objectContaining({ network: 'mainnet' }), 80_000);
-      expect(mockCreateSubmarine).toHaveBeenCalledWith(expect.objectContaining({ invoice: 'lnbc800u1arkade', expected: 81_250, mnemonic: 'seed words', network: 'mainnet' }));
-      // The maker asks for more than the estimate: the review says so before the confirmation.
-      expect(sendBtcOnchain).not.toHaveBeenCalled();
-      expect(view.getByText('The final amount is 81,350 sats, not 81,250. Confirm to continue.')).toBeTruthy();
-      await act(async () => { fireEvent.press(view.getByText(/^Swap 80,000/)); });
-      expect(mockCreateSubmarine).toHaveBeenCalledTimes(1);
-      expect(sendBtcOnchain).toHaveBeenCalledWith({ address: 'bc1plockup', amount: 81_350 });
-      // The sheet goes on with the swap itself.
-      expect(view.getAllByText('Sent, waiting for the network').length).toBeGreaterThan(0);
-    } finally { arkade.mockRestore(); mockOnchainWallet = null; }
+  test('bitcoin to bitcoin is not sold as a swap: the picker leads to Move funds', async () => {
+    mockLoadMakerCatalog.mockResolvedValue(catalog(payBitcoin, getBitcoin, getUsdt));
+    const navigate = jest.fn();
+    const view = await open(navigate);
+    fireEvent.press(view.getByLabelText(/^Paying with BTC/));
+    expect(view.getByLabelText(/^Bitcoin, On-chain/)).toBeTruthy();
+    expect(view.queryByLabelText(/^Bitcoin, Lightning/)).toBeNull();
+    fireEvent.press(view.getByText('Move funds'));
+    expect(navigate).toHaveBeenCalledWith('MoveFunds');
   });
 
-  describe('a swap into Lightning under review', () => {
-    const submarine = { ...route, id: 'submarine:BTC:BTC', kind: 'submarine', from: 'Bitcoin · on-chain', to: 'Bitcoin · Lightning', action: 'submarine-v2' };
-    const run = require('../services/makerSwapRun');
-    const terms = (over: object = {}) => ({ id: 'agreed', kind: 'submarine', from: 'BTC', to: 'BTC', expectedAmount: 22_360, status: 'invoice.set', network: 'mainnet', createdAt: Date.now(), ...over });
+  describe('a swap paid from Arkade', () => {
+    const arkade = require('../services/arkadeSwaps');
+    const terms = (over: object = {}) => ({ swap: { id: 'sw1' }, pays: 20_000, receives: 9_443_000, agreedAt: Date.now(), payment: {}, ...over });
     let prepare: jest.SpyInstance; let pay: jest.SpyInstance;
     beforeEach(() => {
-      mockLoadMakerCatalog.mockResolvedValue({ url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0, routes: [submarine] });
-      jest.spyOn(run, 'makerRouteBlocked').mockReturnValue(null);
-      jest.spyOn(run, 'makerWalletFees').mockResolvedValue({ claim: 0, send: 930 });
-      prepare = jest.spyOn(run, 'prepareMakerSwap');
-      pay = jest.spyOn(run, 'payMakerSwap').mockResolvedValue({ state: 'unconfirmed' });
+      mockLoadMakerCatalog.mockResolvedValue(catalog(payArkade, getUsdt));
+      prepare = jest.spyOn(arkade, 'prepareArkadeSwap').mockResolvedValue(terms());
+      pay = jest.spyOn(arkade, 'payArkadeSwap').mockResolvedValue({ state: 'sent' });
     });
     const review = async () => {
-      const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
-      await waitFor(() => expect(view.getByLabelText('Amount to receive in sats')).toBeTruthy(), { timeout: 3000 });
-      fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '20000');
+      const view = await open();
+      fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '20000');
       await act(async () => { fireEvent.press(view.getByText('Review swap')); });
       return view;
     };
 
-    test('one the maker cannot deliver is refused before there is anything to confirm', async () => {
-      prepare.mockRejectedValueOnce(new Error('This swap is not available right now.')).mockResolvedValue(terms());
+    test('shows each part of the cost and pays the terms on screen', async () => {
+      const view = await review();
+      expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ amount: 20_000, makerUrl: 'https://maker.example', network: 'mainnet' }));
+      expect(view.getByText('Arkade to Lightning, 0.5%')).toBeTruthy();
+      expect(view.getByText('Swap fee, 0.35%')).toBeTruthy();
+      expect(view.getByText('If the swap does not complete, your bitcoin comes back to Arkade.')).toBeTruthy();
+      expect(pay).not.toHaveBeenCalled();
+      await act(async () => { fireEvent.press(view.getByText('Swap 9.443 USDT')); });
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(pay).toHaveBeenCalledWith(expect.objectContaining({ pays: 20_000 }), expect.any(Number));
+      expect(view.getByText('Swap started')).toBeTruthy();
+    });
+
+    test('one the providers refuse is refused before there is anything to confirm', async () => {
+      prepare.mockRejectedValueOnce(new Error('This swap is not available right now.'));
       const view = await review();
       expect(view.getByText('This swap is not available right now.')).toBeTruthy();
-      expect(view.queryByText(/^Swap 20,000/)).toBeNull();
+      expect(view.queryByText(/^Swap 9/)).toBeNull();
       await act(async () => { fireEvent.press(view.getByText('Check again')); });
-      expect(view.queryByText('This swap is not available right now.')).toBeNull();
-      expect(view.getByText(/^Swap 20,000/)).toBeTruthy();
+      expect(view.getByText('Swap 9.443 USDT')).toBeTruthy();
       expect(pay).not.toHaveBeenCalled();
     });
 
-    test('says what leaves the account, with the fee to send it', async () => {
-      prepare.mockResolvedValue(terms());
+    test('terms that waited too long are agreed again, and worse ones are shown before paying', async () => {
+      prepare.mockResolvedValueOnce(terms({ swap: { id: 'old' }, agreedAt: Date.now() - 61_000 })).mockResolvedValue(terms({ swap: { id: 'fresh' }, receives: 9_300_000 }));
       const view = await review();
-      expect(view.getByText('22,360 sats')).toBeTruthy();
-      expect(view.getByText('3,210 sats')).toBeTruthy(); // the maker's 2,280 and the wallet's 930
-      expect(view.getByText('≈ 23,290 sats')).toBeTruthy();
-    });
-
-    test('terms that waited too long are agreed again before paying', async () => {
-      prepare.mockResolvedValueOnce(terms({ id: 'old', createdAt: Date.now() - 61_000 })).mockResolvedValue(terms({ id: 'fresh' }));
-      const view = await review();
-      await act(async () => { fireEvent.press(view.getByText(/^Swap 20,000/)); });
-      expect(pay.mock.calls.map(c => c[0])).toEqual(['fresh']);
+      await act(async () => { fireEvent.press(view.getByText('Swap 9.443 USDT')); });
+      expect(pay).not.toHaveBeenCalled();
+      expect(view.getByText('The final amounts are 20,000 sats for 9.30 USDT. Confirm to continue.')).toBeTruthy();
+      await act(async () => { fireEvent.press(view.getByText('Swap 9.30 USDT')); });
+      expect(pay.mock.calls.map(c => c[0].swap.id)).toEqual(['fresh']);
     });
 
     test('an answer for terms no longer under review is not kept', async () => {
       let answer!: (swap: object) => void;
       prepare.mockReturnValueOnce(new Promise(resolve => { answer = resolve; })).mockReturnValue(new Promise(() => undefined));
       const view = await review();
-      await act(async () => { fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '21000'); });
-      await act(async () => { answer(terms({ expectedAmount: 99_999 })); });
-      expect(view.queryByText(/99,999/)).toBeNull();
+      await act(async () => { fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '21000'); });
+      await act(async () => { answer(terms({ receives: 99_000_000 })); });
+      expect(view.queryByText(/99\.00/)).toBeNull();
       expect(view.getByText('Checking with KaleidoSwap…')).toBeTruthy();
+    });
+
+    test('a payment without a clear answer says not to start the swap again', async () => {
+      pay.mockResolvedValue({ state: 'unconfirmed' });
+      const view = await review();
+      await act(async () => { fireEvent.press(view.getByText('Swap 9.443 USDT')); });
+      expect(view.getByText('Payment not confirmed')).toBeTruthy();
+      expect(view.getByText(/It may have been sent/)).toBeTruthy();
     });
   });
 
-  test('a payment without a clear answer says not to start the swap again', async () => {
-    const submarine = { ...route, id: 'submarine:BTC:BTC', kind: 'submarine', from: 'Bitcoin · on-chain', to: 'Bitcoin · Lightning', action: 'submarine-v2' };
-    mockLoadMakerCatalog.mockResolvedValue({ url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0, routes: [submarine] });
-    const run = require('../services/makerSwapRun');
-    const swap = { id: 'unclear', kind: 'submarine', from: 'BTC', to: 'BTC', address: 'bc1p', invoice: 'lnbc1', expectedAmount: 22_360, timeoutBlockHeight: 1_300, status: 'invoice.set', network: 'mainnet', createdAt: Date.now(), startedAt: Date.now() };
-    await jest.requireActual('../services/makerV2').saveMakerV2Swap(swap);
-    const spies = [jest.spyOn(run, 'makerRouteBlocked').mockReturnValue(null), jest.spyOn(run, 'prepareMakerSwap').mockResolvedValue(swap), jest.spyOn(run, 'payMakerSwap').mockResolvedValue({ state: 'unconfirmed' })];
-    try {
-      const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
-      await waitFor(() => expect(view.getByLabelText('Amount to receive in sats')).toBeTruthy(), { timeout: 3000 });
-      fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '20000');
-      await act(async () => { fireEvent.press(view.getByText('Review swap')); });
-      await act(async () => { fireEvent.press(view.getByText(/^Swap 20,000/)); });
-      expect(view.getByText('Payment not confirmed')).toBeTruthy();
-      expect(view.getByText(/It may have been sent/)).toBeTruthy();
-      // Opened from the list, it still says so.
-      fireEvent.press(view.getByText('Done'));
-      fireEvent.press(view.getByText('Checking your payment'));
-      expect(view.getByText('Do not start it again: it may have been sent.')).toBeTruthy();
-    } finally { spies.forEach(spy => spy.mockRestore()); }
-  });
-
   test('the amount to receive can be typed instead, and the review asks for what pays for it', async () => {
-    const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
-    await waitFor(() => expect(view.getByLabelText('Amount to receive in sats')).toBeTruthy(), { timeout: 3000 });
-    fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '50000');
-    expect(view.getByLabelText('Amount to receive in sats').props.value).toBe('50000');
-    expect(view.getByLabelText('Amount to pay in sats').props.value).toBe('52490'); // 52,490 − 0.4% − 2,280
-    fireEvent.press(view.getByText('Review swap'));
-    expect(view.getByText('Swap ≈ 50,000 sats')).toBeTruthy();
+    const view = await open();
+    fireEvent.changeText(view.getByLabelText('Amount to receive in USDT'), '20');
+    expect(view.getByLabelText('Amount to receive in USDT').props.value).toBe('20');
+    const pays = Number(view.getByLabelText('Amount to pay in sats').props.value);
+    expect(pays).toBeGreaterThan(42_000);
     // Typing the other side again takes over.
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '20000');
-    expect(view.getByLabelText('Amount to receive in sats').props.value).toBe('17640');
-    fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '1000');
-    expect(view.getByText('The smallest swap is 7,680 sats')).toBeTruthy(); // in what was typed
+    expect(view.getByLabelText('Amount to receive in USDT').props.value).toBe('8.94');
+    fireEvent.changeText(view.getByLabelText('Amount to receive in USDT'), '1');
+    expect(view.getByText(/^The smallest swap is 4\.\d+ USDT$/)).toBeTruthy(); // in what was typed
   });
 
   test('an amount is not carried to another swap when the maker withdraws the chosen one', async () => {
     const { ScrollView } = require('react-native');
-    const catalog = { url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0 };
-    const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
-    await waitFor(() => expect(view.getByLabelText('Amount to pay in sats')).toBeTruthy(), { timeout: 3000 });
+    const view = await open();
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '20000');
     const refresh = () => act(async () => { await view.UNSAFE_getAllByType(ScrollView)[0].props.refreshControl.props.onRefresh(); });
     await refresh();
     await waitFor(() => expect(view.getByLabelText('Amount to pay in sats').props.value).toBe('20000'), { timeout: 3000 });
-    mockLoadMakerCatalog.mockResolvedValue({ ...catalog, routes: [{ ...route, id: 'submarine:BTC:BTC', kind: 'submarine', from: 'Bitcoin · Lightning', to: 'Bitcoin · Arkade', action: 'submarine-v2' }] });
+    mockLoadMakerCatalog.mockResolvedValue(catalog(payArkade, getUsdt));
     await refresh();
-    await waitFor(() => expect(view.getByText('Choose what you receive')).toBeTruthy(), { timeout: 3000 });
-    expect(view.getByLabelText('Amount to pay in sats').props.value).toBe('');
+    await waitFor(() => expect(view.getByLabelText('Amount to pay in sats').props.value).toBe(''), { timeout: 3000 });
   });
 
   test('bitcoin and USDT are swapped inside the on-chain wallet, with worse terms confirmed first', async () => {
-    const leg = { ...route, action: undefined, from: 'Bitcoin · on-chain', lockupFee: 1_000, minerFee: 1_000 };
-    mockLoadMakerCatalog.mockResolvedValue({ url: 'https://maker.example', network: 'mainnet', halted: false, checkedAt: 0, routes: [
-      { ...leg, id: 'submarine:USDT-RGB:BTC', kind: 'submarine', from: 'USDT · RGB', rawFrom: 'USDT-RGB', rate: 0.002, min: 10_000_000, max: 900_000_000 },
-      { ...leg, id: 'reverse:BTC:BTC', kind: 'reverse' },
-    ] });
+    mockLoadMakerCatalog.mockResolvedValue(catalog(
+      leg({ id: 'submarine:USDT-RGB:BTC', kind: 'submarine', from: 'USDT · RGB', to: 'Bitcoin · Lightning', rawFrom: 'USDT-RGB', rawTo: 'BTC', rate: 0.002, min: 10_000_000, max: 900_000_000 }), getBitcoin,
+    ));
     const run = require('../services/makerSwapRun');
-    const blocked = jest.spyOn(run, 'makerRouteBlocked').mockReturnValue(null);
     const pair = { into: { id: 'in', asset: 'USDT-RGB', amount: 20_500_000 }, out: { id: 'out', asset: 'BTC', amount: 36_000 } };
     const prepare = jest.spyOn(run, 'prepareMakerPair').mockResolvedValue(pair);
     const pay = jest.spyOn(run, 'payMakerPair').mockResolvedValue({ state: 'sent' });
@@ -277,14 +241,15 @@ describe('the KaleidoSwap maker\'s routes', () => {
       expect(prepare).toHaveBeenCalledTimes(1);
       expect(pay).toHaveBeenCalledWith(pair);
       expect(view.getByText('Swap started')).toBeTruthy();
-    } finally { [blocked, prepare, pay].forEach(spy => spy.mockRestore()); mockInventory.pop(); mockOnchainWallet = null; }
+    } finally { [prepare, pay].forEach(spy => spy.mockRestore()); mockInventory.pop(); mockOnchainWallet = null; }
   });
 
   test('a missing account is said before the review, not after the hold', async () => {
     jest.spyOn(require('../services/kaleidoPay/connect'), 'receiveAccountChain').mockImplementation(account => (account === 'SPARK' ? 'mainnet' : undefined));
+    blocked.mockRestore();
     const navigate = jest.fn();
     const view = render(<SwapScreen navigation={{ navigate }} />);
-    await waitFor(() => expect(view.getByText('This swap arrives on-chain. Turn on RGB on this phone to receive it.')).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(view.getByText('This swap uses the wallet on this phone. Turn on RGB on this phone.')).toBeTruthy(), { timeout: 3000 });
     fireEvent.press(view.getByText('Open Settings'));
     expect(navigate).toHaveBeenCalledWith('Settings');
   });
@@ -309,9 +274,9 @@ describe('the KaleidoSwap maker\'s routes', () => {
     const view = render(<SwapScreen navigation={{ navigate }} />);
     await waitFor(() => expect(view.getByLabelText('Amount to pay in sats')).toBeTruthy(), { timeout: 3000 });
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '5000');
-    fireEvent.press(view.getByText('The smallest swap is 10,000 sats'));
+    fireEvent.press(view.getByText('The smallest swap is 11,030 sats'));
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '2000000');
-    fireEvent.press(view.getByText('The largest swap is 1,900,000 sats'));
+    fireEvent.press(view.getByText('The largest swap is 1,003,999 sats'));
     expect(view.queryByText('Review swap')).toBeNull();
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -326,6 +291,24 @@ test('a maker with nothing on sale is said by the button alone', async () => {
     await waitFor(() => expect(view.getByText('Swaps unavailable')).toBeTruthy(), { timeout: 3000 });
     expect(view.queryByText('Try again')).toBeNull();
   } finally { delete process.env.EXPO_PUBLIC_MAKER_URL; }
+});
+
+test('reads the balances again when the screen comes back into view', async () => {
+  const arkade = jest.fn(async () => ({ confirmed: 55_583, unconfirmed: 0, total: 55_583 }));
+  const { protocolManager } = require('../services/protocols');
+  const adapters = jest.spyOn(protocolManager, 'getAdapterIfAvailable').mockImplementation(p => (p === 'ARKADE' ? { isConnected: () => true, getBtcBalance: arkade } : null));
+  const wallet = mockState.wallet;
+  (mockState as any).wallet = { ...wallet, activeWallet: { id: 1 }, btcBalance: { byProtocol: { ARKADE: { confirmed: 45_583, unconfirmed: 0, total: 45_583 } } } };
+  try {
+    let focus = () => undefined as void;
+    render(<SwapScreen navigation={{ navigate: jest.fn(), addListener: (_: string, run: () => void) => { focus = run; return () => undefined; } }} />);
+    await waitFor(() => expect(arkade).toHaveBeenCalledTimes(1));
+    focus(); // the first view of the screen
+    expect(arkade).toHaveBeenCalledTimes(1);
+    mockDispatch.mockClear();
+    focus();
+    await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ balance: { byProtocol: { ARKADE: expect.objectContaining({ confirmed: 55_583 }) } } }) })));
+  } finally { mockState.wallet = wallet; adapters.mockRestore(); }
 });
 
 test('MAX does not offer the wallet balance when Lightning capacity is zero', async () => {

@@ -30,6 +30,8 @@ export interface ArkadeSwapSummary {
 
 export const LIGHTNING_PAYMENT_KIND = 'arkade-lightning-payment';
 export const LIGHTNING_REFUNDED_KIND = 'arkade-lightning-refunded';
+/** Bitcoin moved between the wallet's own accounts. */
+export const MOVE_KIND = 'move-funds';
 export const LIGHTNING_RECEIVE_KIND = 'arkade-lightning-receive';
 
 /** How long after a swap's last change its settling transaction may still appear. */

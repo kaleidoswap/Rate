@@ -49,7 +49,7 @@ import {
 import { dismissPendingPayment, loadPendingPaymentActivity, loadSwapAttemptActivity, PAYMENT_ATTEMPT_KIND, paymentAttemptIdOf } from '../services/kaleidoPay/activity';
 import { confirmRemovePayment } from '../components/payments/confirmRemovePayment';
 import { ACTIVITY_STATUS_VISUAL } from '../utils/paymentStatus';
-import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityShortTime, activityTypeLabel, activityToneColor } from '../utils/activity-presentation';
+import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityShortTime, activityTypeLabel, activityToneColor, activitySwapNote } from '../utils/activity-presentation';
 import { rgbTransferProgressLabel } from '../utils/rgb-wallet';
 import { SearchField } from '../components/SearchField';
 import { useFiatRates } from '../hooks/useFiatRates';
@@ -297,7 +297,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                                     {item.status === 'failed' ? '' : activityAmountPrefix(item)}{item.amount} {item.assetTicker}
                                 </Text>
                                 {!!fiat && <Text style={styles.fiatText} numberOfLines={1}>{fiat}</Text>}
-                                {!!item.swap && item.status !== 'failed' && <Text style={styles.fiatText} numberOfLines={1}>−{item.swap.pay.text}</Text>}
+                                {!!item.swap && item.status !== 'failed' && <Text style={styles.fiatText} numberOfLines={1}>{activitySwapNote(item)}</Text>}
                             </View>
                         )}
                     </View>

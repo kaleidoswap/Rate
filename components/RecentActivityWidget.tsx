@@ -30,7 +30,7 @@ import { loadSwapAttemptActivity, PAYMENT_ATTEMPT_KIND } from '../services/kalei
 import { useActivityFeed } from '../hooks/useActivityFeed';
 import { ACTIVITY_STATUS_VISUAL } from '../utils/paymentStatus';
 import { isRgbPaymentInProgress } from '../utils/activity-layers';
-import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityShortTime, activityTypeLabel, activityToneColor } from '../utils/activity-presentation';
+import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityShortTime, activityTypeLabel, activityToneColor, activitySwapNote } from '../utils/activity-presentation';
 import { rgbTransferProgressLabel } from '../utils/rgb-wallet';
 import { useFiatRates } from '../hooks/useFiatRates';
 import { formatSatoshisToUSD } from '../utils/bitcoinUnits';
@@ -143,7 +143,7 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
                             {item.status === 'failed' ? '' : activityAmountPrefix(item)}{item.amount} {item.assetTicker}
                         </Text>
                         {!!fiat && <Text style={styles.fiatText} numberOfLines={1}>{fiat}</Text>}
-                        {!!item.swap && item.status !== 'failed' && <Text style={styles.fiatText} numberOfLines={1}>−{item.swap.pay.text}</Text>}
+                        {!!item.swap && item.status !== 'failed' && <Text style={styles.fiatText} numberOfLines={1}>{activitySwapNote(item)}</Text>}
                     </View>
                 )}
             </TouchableOpacity>

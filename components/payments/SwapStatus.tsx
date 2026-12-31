@@ -68,7 +68,7 @@ export function SwapSides({ pay, receive, done, returned }: { pay: SwapSide; rec
 }
 
 /** Both coins meeting around a tick. */
-export function SwapCompleted({ pay, receive }: { pay: SwapSide; receive: SwapSide }) {
+export function SwapCompleted({ pay, receive, title = 'Swap completed' }: { pay: SwapSide; receive: SwapSide; title?: string }) {
   const t = useAppTheme();
   const reduceMotion = useReducedMotion();
   const burst = useSharedValue(0);
@@ -91,12 +91,12 @@ export function SwapCompleted({ pay, receive }: { pay: SwapSide; receive: SwapSi
           <AssetCoin ticker={receive.ticker} network={receive.network} size={68} ring={t.colors.surface.primary} />
         </Animated.View>
       </View>
-      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize['2xl'], fontWeight: '600' }}>Swap completed</Text>
+      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize['2xl'], fontWeight: '600' }}>{title}</Text>
     </View>
   );
 }
 
-function Step({ title, detail, state, last }: { title: string; detail?: string; state: 'done' | 'now' | 'next'; last: boolean }) {
+export function Step({ title, detail, state, last }: { title: string; detail?: string; state: 'done' | 'now' | 'next'; last: boolean }) {
   const t = useAppTheme();
   const green = t.colors.primary[500];
   const pulse = useLoop(state === 'now', 1400);
@@ -121,13 +121,17 @@ function Step({ title, detail, state, last }: { title: string; detail?: string; 
   );
 }
 
-const minutes = (ms: number) => {
+export const minutes = (ms: number) => {
   const seconds = Math.round(ms / 1000);
   return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min${seconds < 600 && seconds % 60 ? ` ${seconds % 60} s` : ''}`;
 };
 
 /** One of the wallet's swaps, from the payment to what arrived. */
-export function SwapStatus({ swap, onDone, onLeave }: { swap: MakerSwapRow; onDone: () => void; onLeave: () => void }) {
+export function SwapStatus({ swap, onDone, onLeave, title, children }: {
+  swap: MakerSwapRow; onDone: () => void; onLeave: () => void;
+  /** Shown once completed; `children` then stand in for the two amounts. */
+  title?: string; children?: React.ReactNode;
+}) {
   const t = useAppTheme();
   const completed = swap.tone === 'done' && swap.completed;
   const small = { color: t.colors.text.secondary, fontSize: t.typography.fontSize.sm };
@@ -140,9 +144,9 @@ export function SwapStatus({ swap, onDone, onLeave }: { swap: MakerSwapRow; onDo
   const card = { gap: t.spacing[3], padding: t.spacing[4], borderRadius: t.borderRadius['2xl'], backgroundColor: t.colors.surface.elevated };
   return (
     <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: t.spacing[4] }}>
-      {completed ? <SwapCompleted pay={swap.pay} receive={swap.receive} /> : (
+      {completed ? <SwapCompleted pay={swap.pay} receive={swap.receive} title={title} /> : (
         <View style={{ alignItems: 'center', gap: t.spacing[3] }}>
-          {swap.tone === 'active' && <SwapFlow pay={swap.pay} receive={swap.receive} part={(swap.step ?? 1) / 4} />}
+          {swap.tone === 'active' && <SwapFlow pay={swap.pay} receive={swap.receive} part={(swap.step ?? 1) / (swap.steps?.length ?? 4)} />}
           <Text accessibilityLiveRegion="polite" style={{ color: swap.tone === 'attention' ? t.colors.warning[500] : t.colors.text.primary, fontSize: t.typography.fontSize['2xl'], fontWeight: '600', textAlign: 'center' }}>
             {swap.minutesLeft ? `About ${swap.minutesLeft} min left` : swap.label}
           </Text>
@@ -156,7 +160,7 @@ export function SwapStatus({ swap, onDone, onLeave }: { swap: MakerSwapRow; onDo
               state={i < swap.step! ? 'done' : i === swap.step ? 'now' : 'next'} />
           ))}
         </View>
-      ) : <Animated.View entering={FadeInDown}><SwapSides pay={swap.pay} receive={swap.receive} done={completed} returned={swap.tone === 'done' && !completed} /></Animated.View>}
+      ) : <Animated.View entering={FadeInDown}>{completed && children ? children : <SwapSides pay={swap.pay} receive={swap.receive} done={completed} returned={swap.tone === 'done' && !completed} />}</Animated.View>}
       {!!swap.error && swap.tone !== 'done' && <Text accessibilityRole="alert" style={{ ...small, color: t.colors.warning[500] }}>{swap.error}</Text>}
       {((completed && (!!swap.costSat || !!swap.tookMs)) || !!swap.txid) && (
         <View style={card}>

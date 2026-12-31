@@ -1,17 +1,21 @@
 /**
- * Bitcoin ⇄ USDT on RGB, both on-chain in this phone's wallet. The maker sells this as two swaps
+ * Bitcoin ⇄ USDT on RGB in this phone's wallet, the bitcoin on-chain or in Arkade. The maker sells this as two swaps
  * joined by one Lightning invoice it settles inside itself: the wallet locks one asset to pay the
- * invoice whose payment releases the other. This file prices the two as a single route.
+ * invoice whose payment releases the other. Arkade pays or issues that invoice itself, through the
+ * maker's Arkade market. This file prices the two halves as a single route.
  */
 import type { MakerRoute } from './makerRoutes';
 
-export type PairAsset = 'BTC' | 'USDT-RGB';
-const PAIRS: [PairAsset, PairAsset][] = [['BTC', 'USDT-RGB'], ['USDT-RGB', 'BTC']];
+/** ARKD is bitcoin in Arkade. */
+export type PairAsset = 'BTC' | 'USDT-RGB' | 'ARKD';
+const PAIRS: [PairAsset, PairAsset][] = [['BTC', 'USDT-RGB'], ['ARKD', 'USDT-RGB'], ['USDT-RGB', 'BTC'], ['USDT-RGB', 'ARKD']];
 /** The most one swap may move, in sats. */
 export const MAX_SWAP_SAT = 1_000_000;
 
 export interface MakerPairRoute extends MakerRoute { action: 'onchain-pair'; legs: { into: MakerRoute; out: MakerRoute }; claimFee: number }
 export const isPairRoute = (route: MakerRoute | undefined): route is MakerPairRoute => route?.action === 'onchain-pair' && !!route.legs;
+/** One side of the pair is Arkade, so only the USDT moves on chain. */
+export const isArkadePair = (route: MakerRoute | undefined): route is MakerPairRoute => isPairRoute(route) && (route.rawFrom === 'ARKD' || route.rawTo === 'ARKD');
 
 /** What locking pays the maker for an invoice of `sats`, in the locked asset's smallest unit. */
 const lockFor = (leg: MakerRoute, sats: number) => Math.ceil((sats + Math.ceil(sats * leg.feePercent / 100) + leg.lockupFee) / leg.rate);
@@ -38,7 +42,7 @@ export function makerPairRoutes(routes: MakerRoute[], halted: boolean, claimFeeS
   return PAIRS.flatMap(([from, to]) => {
     const into = routes.find(r => r.kind === 'submarine' && r.rawFrom === from && r.rawTo === 'BTC');
     const out = routes.find(r => r.kind === 'reverse' && r.rawFrom === 'BTC' && r.rawTo === to);
-    if (!into || !out) return [];
+    if (!into || !out || (from === 'ARKD' && into.action !== 'send-arkade') || (to === 'ARKD' && out.action !== 'receive-arkade')) return [];
     const min = Math.max(into.min, lockFor(into, out.min));
     const max = Math.min(into.max, lockFor(into, Math.min(out.max, MAX_SWAP_SAT)) - 1);
     if (max < min) return [];

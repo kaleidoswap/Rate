@@ -25,6 +25,8 @@ import { loadCrossChainHistory, refreshCrossChainHistory } from './crosschainHis
 import { arkadeSwapHistory } from './kaleidoPay/arkadeIntents';
 import { arkadeReceiveOptions } from './kaleidoPay/connect';
 import { tellArkadeSwaps } from '../utils/activity-story';
+import { foldMoves } from '../utils/move-activity';
+import { loadMoves, type Move } from './moveFunds';
 import { foldMakerSwaps, makerSwapActivity, type ActivitySwap } from '../utils/maker-swap-activity';
 import { mempoolNetworkFor } from '../utils/explorer';
 import { listSwaps } from './makerSwaps/store';
@@ -315,9 +317,9 @@ export interface ActivityProgress extends ActivityResult {
 
 type ActivitySource =
   | 'payments' | 'transfers' | 'SPARK' | 'ARKADE' | 'BARK'
-  | 'swaps' | 'swapAttempts' | 'crosschain' | 'onchain' | 'makerSwaps';
+  | 'swaps' | 'swapAttempts' | 'crosschain' | 'onchain' | 'makerSwaps' | 'moves';
 
-export type ActivityParts = Partial<Record<ActivitySource, ActivityItem[]>>;
+export type ActivityParts = Partial<Record<ActivitySource, ActivityItem[]>> & { moveRecords?: Move[] };
 
 const MERGE_ORDER: ActivitySource[] = ['payments', 'transfers', 'SPARK', 'ARKADE', 'BARK', 'swaps', 'swapAttempts', 'crosschain'];
 
@@ -331,7 +333,7 @@ export function mergeActivity(parts: ActivityParts): ActivityItem[] {
   const listedItems = MERGE_ORDER.flatMap((source) => parts[source] ?? []);
   const listed = new Set(listedItems.map((i) => i.txid).filter(Boolean));
   listedItems.push(...(parts.onchain ?? []).filter((i) => !listed.has(i.txid)));
-  const items = foldMakerSwaps(listedItems, parts.makerSwaps ?? []);
+  const items = foldMoves(foldMakerSwaps(listedItems, parts.makerSwaps ?? []), parts.moveRecords ?? []);
   // Newest first; undated items sink to the bottom.
   items.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
   return items;
@@ -732,6 +734,12 @@ export function streamActivity(
   }
 
   if (walletId != null) {
+    tasks.push({
+      source: 'moves',
+      counted: false,
+      label: 'moves between accounts',
+      load: async () => { parts.moveRecords = await loadMoves(); return []; },
+    });
     tasks.push({
       source: 'crosschain',
       counted: false,

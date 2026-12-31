@@ -47,6 +47,11 @@ export interface MakerSwap {
   costSat?: number
   /** reverse: this wallet was asked to pay the invoice. */
   paidAt?: number
+  /**
+   * The Lightning side is this wallet's Arkade account (services/arkadeSwaps.ts): reverse, `attemptId`
+   * paid `sats` in all; submarine, `rfqId` receives them.
+   */
+  arkade?: { sats: number; attemptId?: string; rfqId?: string; arrivedAt?: number; returnedAt?: number }
   /** submarine: the lock send started; without `lockTxid` its outcome is unknown. */
   fundingStartedAt?: number
   lockTxid?: string

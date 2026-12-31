@@ -12,7 +12,7 @@ jest.mock('@arkade-os/swap/protocol', () => ({ discoverMarkets: jest.fn(async ()
 jest.mock('@arkade-os/swap/nostr', () => ({ nostrRfqTransport: jest.fn() }));
 
 import {
-  arkadeOffboardFee, arkadeOffchainFee, connectArkadePayAccounts, createArkadeAccount, createArkadeOnchainAccount, outputScriptHex,
+  arkadeExitFee, arkadeOffchainFee, connectArkadePayAccounts, createArkadeAccount, createArkadeOnchainAccount, outputScriptHex,
 } from './arkadePay';
 import { checkPaymentStatus, executePaymentOffer, previewTarget, quotePaymentOffers, registerKaleidoPayAccount, PaymentNotSentError } from './index';
 import type { PayTarget } from './index';
@@ -43,20 +43,21 @@ const btcTarget: PayTarget = { kind: 'bitcoin', raw: BTC, address: BTC, networks
 
 beforeEach(() => { mockStorage.clear(); mockReconcile.mockClear(); });
 
-test('fees come from the server table; an unstated fee is unknown, not zero', () => {
+test('fees come from the server table; an unstated fee is unknown, not zero', async () => {
   expect(arkadeOffchainFee(makeAdapter() as any)).toBe(75);
   expect(arkadeOffchainFee(makeAdapter({ txFeeRate: '0', intentFee: {} }) as any)).toBe(0);
   expect(arkadeOffchainFee(makeAdapter({ txFeeRate: '', intentFee: {} }) as any)).toBeNull();
   expect(arkadeOffchainFee(makeAdapter(null) as any)).toBeNull();
-  expect(arkadeOffboardFee(makeAdapter() as any, 10_000)).toBe(200);
-  expect(arkadeOffboardFee(makeAdapter({ txFeeRate: '0', intentFee: { offchainInput: '0.0', onchainOutput: '' } }) as any, 10_000)).toBe(0);
-  // Input fees depend on coin selection; a server charging them is not quotable.
-  expect(arkadeOffboardFee(makeAdapter({ txFeeRate: '0', intentFee: { offchainInput: '10.0', onchainOutput: '200' } }) as any, 10_000)).toBeNull();
+  expect(await arkadeExitFee(makeAdapter() as any, 10_000)).toEqual({ output: 200, inputs: 0 });
+  expect(await arkadeExitFee(makeAdapter({ txFeeRate: '0', intentFee: { offchainInput: '0.0', onchainOutput: '' } }) as any, 10_000)).toEqual({ output: 0, inputs: 0 });
+  // Without the wallet's coins a fee on them is unknown.
+  expect(await arkadeExitFee(makeAdapter({ txFeeRate: '0', intentFee: { offchainInput: '10.0', onchainOutput: '200' } }) as any, 10_000)).toBeNull();
+  expect(await arkadeExitFee(makeAdapter({ txFeeRate: '0', intentFee: { offchainOutput: '5.0', onchainOutput: '200' } }) as any, 10_000)).toBeNull();
   // A fee program is evaluated with the SDK estimator when it is available.
   const programmed: any = makeAdapter({ txFeeRate: '0', intentFee: { onchainOutput: 'amount * 0.01' } });
-  expect(arkadeOffboardFee(programmed, 10_000, '0014aa')).toBeNull();
+  expect(await arkadeExitFee(programmed, 10_000, '0014aa')).toBeNull();
   programmed.arkSdk.Estimator = class { evalOnchainOutput() { return { satoshis: 150 }; } };
-  expect(arkadeOffboardFee(programmed, 10_000, '0014aa')).toBe(150);
+  expect(await arkadeExitFee(programmed, 10_000, '0014aa')).toEqual({ output: 150, inputs: 0 });
   expect(outputScriptHex(BTC, 'mutinynet')).toBe('0014751e76e8199196d454941c45d1b3a323f1433bd6');
 });
 
@@ -110,6 +111,32 @@ test('pays a bitcoin address by offboarding amount + output fee', async () => {
     expect(await executePaymentOffer(preview, offer, 'att-3')).toEqual({ status: 'completed', reference: 'committx' });
     expect(adapter.offboard).toHaveBeenCalledWith(BTC, 20_200);
     expect(await checkPaymentStatus('arkade-onchain', 'att-3')).toEqual({ status: 'completed', reference: 'committx' });
+  } finally { off(); }
+});
+
+test('an exit is charged on every coin it spends, and asks the SDK for the amount plus the output fee only', async () => {
+  const adapter: any = makeAdapter({ txFeeRate: '0', intentFee: { offchainInput: 'recent ? amount * 0.002 : 0', onchainOutput: '200.0' } });
+  adapter.arkSdk.Estimator = class { evalOffchainInput({ amount, type }: any) { return { satoshis: type === 'vtxo' ? Number(amount) * 0.002 : 0 }; } };
+  let coins = [{ value: 30_000, isSwept: false }, { value: 20_000, isSwept: true }];
+  adapter.rawWallet.getSpendableVtxos = async () => coins;
+  const off = registerKaleidoPayAccount(createArkadeOnchainAccount(adapter, 'mutinynet'));
+  const offer = async (sats: number) => {
+    const preview = previewTarget(btcTarget, sats, `exit-${sats}`);
+    return { preview, offer: (await quotePaymentOffers(preview)).find(o => o.route.sourceId === 'arkade-onchain')! };
+  };
+  try {
+    expect((await offer(49_700)).offer.unavailable).toContain('This would leave 40 sats in Arkade');
+    expect((await offer(49_741)).offer.unavailable).toContain('Insufficient Arkade balance');
+    const all = await offer(49_740);
+    expect(all.offer.quote).toMatchObject({ feeSat: 260, totalSat: 50_000 });
+    // A coin that got dearer since the review is not spent at a price nobody accepted.
+    coins = [{ value: 50_000, isSwept: false }];
+    await expect(executePaymentOffer(all.preview, all.offer, 'exit-1')).rejects.toBeInstanceOf(PaymentNotSentError);
+    expect(adapter.offboard).not.toHaveBeenCalled();
+    coins = [{ value: 50_000, isSwept: true }];
+    const some = await offer(20_000);
+    await executePaymentOffer(some.preview, some.offer, 'exit-2');
+    expect(adapter.offboard).toHaveBeenCalledWith(BTC, 20_200);
   } finally { off(); }
 });
 

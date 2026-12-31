@@ -89,6 +89,48 @@ function pairSteps(out: MakerSwap): { title: string; detail?: string }[] {
   ];
 }
 
+/** Where a paid swap between Arkade and USDT is. Only this wallet's own readings complete it. */
+export function arkadeSwapProgress(swap: MakerSwap): MakerSwapProgress & { step?: number; completed?: boolean } {
+  const phase = swapPhase(swap);
+  if (swap.kind === 'reverse') {
+    switch (phase) {
+      case 'received': return { label: 'Completed', tone: 'done', completed: true };
+      case 'claiming': return { label: 'Arriving, waiting for the network', tone: 'active', step: 2 };
+      case 'confirming': return { label: 'Waiting for confirmations', detail: 'Keep the app open: it collects your USDT when they arrive.', tone: 'active', step: 1 };
+      case 'closed': return swap.arkade?.returnedAt
+        ? { label: 'Refunded', detail: 'The swap did not complete. Your bitcoin is back in Arkade.', tone: 'done' }
+        : { label: 'Not completed', detail: 'Your bitcoin comes back to Arkade by itself. Open the app to collect it.', tone: 'attention' };
+      default: return { label: 'KaleidoSwap is sending your USDT', tone: 'active', step: 1 };
+    }
+  }
+  // The maker can take the USDT only with the secret Arkade shows as it collects the bitcoin.
+  if (swap.arkade?.arrivedAt || phase === 'paid') return { label: 'Completed', tone: 'done', completed: true };
+  switch (phase) {
+    case 'refunded': return { label: 'Refunded', detail: 'The swap did not complete. Your USDT is back in this wallet.', tone: 'done' };
+    case 'refunding': return { label: 'Refund on its way', tone: 'attention' };
+    case 'refund-wait': return { label: 'Not completed', detail: fromBlock('USDT', swap.timeoutHeight), tone: 'attention' };
+    case 'closed': return { label: 'Not completed', detail: 'Nothing left your wallet.', tone: 'attention' };
+    case 'checking': return { label: 'Checking your payment', detail: 'Do not start it again: it may have been sent.', tone: 'attention' };
+    default: return swap.lockConfirmations ? { label: 'KaleidoSwap is paying Arkade', tone: 'active', step: 2 } : { label: 'Sent, waiting for the network', tone: 'active', step: 1 };
+  }
+}
+
+export function arkadeSwapSides(swap: MakerSwap): { pay: SwapSide; receive: SwapSide } {
+  const bitcoin: SwapSide = { ticker: 'BTC', network: 'Arkade', text: formatSwapAmount('BTC', swap.arkade!.sats) };
+  const usdt = onchainSide(swap.asset, swap.arrives ?? swap.amount);
+  return swap.kind === 'reverse' ? { pay: bitcoin, receive: usdt } : { pay: usdt, receive: bitcoin };
+}
+
+const arkadeSteps = (swap: MakerSwap) => (swap.kind === 'reverse' ? [
+  { title: 'Paid from Arkade', detail: formatSwapAmount('BTC', swap.arkade!.sats) },
+  { title: 'KaleidoSwap is sending your USDT', detail: 'Usually the longest step' },
+  { title: 'USDT in your wallet', detail: 'Collected while the app is open' },
+] : [
+  { title: 'USDT sent', detail: 'From your RGB wallet' },
+  { title: 'USDT confirmed', detail: 'On the Bitcoin network' },
+  { title: 'Bitcoin in Arkade', detail: 'Collected while the app is open' },
+]);
+
 /** About how long `steps` more on-chain confirmations take on this network, in minutes. */
 export const makerMinutes = (steps: number, network: string): number => steps * (network === 'mainnet' ? 10 : 2);
 
@@ -142,6 +184,20 @@ export function makerSwapRows(
       costSat: into.costSat, tookMs: completed ? out.settledAt! - into.fundingStartedAt! : undefined,
       summary: `${formatSwapAmount(into.asset, into.amount)} → ${formatSwapAmount(out.asset, out.arrives ?? out.amount)}`,
       txid: out.settleTxid ?? into.settleTxid ?? into.lockTxid, error: out.lastError ?? into.lastError,
+    });
+  }
+  for (const swap of onchain) {
+    const startedAt = swap.paidAt ?? swap.fundingStartedAt;
+    if (!swap.arkade || swap.network !== network || !startedAt) continue;
+    const { step, ...progress } = arkadeSwapProgress(swap);
+    if (now - swap.createdAt >= DAY_MS && (progress.tone === 'done' || swap.closedAt)) continue;
+    const sides = arkadeSwapSides(swap);
+    const endedAt = swap.kind === 'reverse' ? swap.settledAt : swap.arkade.arrivedAt ?? swap.lockTakenAt;
+    rows.push({
+      ...progress, ...sides, id: swap.id, createdAt: swap.createdAt,
+      ...(step === undefined ? {} : { step, steps: arkadeSteps(swap), minutesLeft: makerMinutes(3 - step, network) }),
+      costSat: swap.costSat, tookMs: progress.completed && endedAt ? endedAt - startedAt : undefined,
+      summary: `${sides.pay.text} → ${sides.receive.text}`, txid: swap.settleTxid ?? (swap.kind === 'submarine' ? swap.lockTxid : undefined), error: swap.lastError,
     });
   }
   return rows.sort((a, b) => b.createdAt - a.createdAt);

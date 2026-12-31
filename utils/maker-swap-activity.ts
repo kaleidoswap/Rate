@@ -6,7 +6,7 @@ import type { ActivityItem, ActivityLayer, ActivityStatus } from '../services/Ac
 import { swapPhase } from '../services/makerSwaps/phase';
 import type { MakerSwap } from '../services/makerSwaps/store';
 import type { MakerV2SwapRecord } from '../services/makerV2';
-import { makerPairProgress, makerSwapProgress, type SwapSide } from './maker-swap-progress';
+import { arkadeSwapProgress, arkadeSwapSides, makerPairProgress, makerSwapProgress, type SwapSide } from './maker-swap-progress';
 import { formatSwapAmount } from './swap-amount';
 
 /** What an account did for a swap over Lightning. Its record has the invoice, not the account's own id. */
@@ -66,6 +66,20 @@ function pairRow(into: MakerSwap, out: MakerSwap): ActivityItem | null {
   });
 }
 
+function arkadeRow(swap: MakerSwap): ActivityItem | null {
+  const phase = swapPhase(swap);
+  if (phase === 'closed' && (swap.kind === 'submarine' || !swap.arkade!.returnedAt)) return null; // nothing left, or it comes back on its own
+  const progress = arkadeSwapProgress(swap);
+  const status: ActivityStatus = progress.completed ? 'confirmed' : progress.tone === 'done' ? 'failed' : 'pending';
+  const paidAt = swap.paidAt ?? swap.fundingStartedAt!;
+  return row(swap.id, paidAt, status, swap.settleTxid ?? swap.lockTxid, swap.network, {
+    ...arkadeSwapSides(swap), label: progress.label, detail: progress.detail, costSat: swap.costSat,
+    txids: present(swap.settleTxid, swap.kind === 'submarine' ? swap.lockTxid : undefined), needsMatch: swap.kind === 'reverse' && phase === 'waiting',
+    lightning: swap.kind === 'submarine' ? { type: 'receive', hash: swap.preimageHash! }
+      : { type: 'send', hash: swap.preimageHash, sats: swap.invoiceSat, from: paidAt - MINUTE, until: paidAt + 3 * MINUTE },
+  });
+}
+
 /** A swap paid over Lightning, from whichever account paid the invoice. */
 function paidByInvoiceRow(swap: MakerSwap): ActivityItem | null {
   const phase = swapPhase(swap);
@@ -111,6 +125,7 @@ export function makerSwapActivity({ onchain: swaps, bitcoin, network, invoiceOf 
     if (swap.network !== network) continue;
     const out = swap.kind === 'submarine' && swap.fundingStartedAt ? swaps.find(s => s.id === swap.pairedWith) : undefined;
     if (out) rows.push(pairRow(swap, out));
+    else if (swap.arkade && (swap.paidAt || swap.fundingStartedAt)) rows.push(arkadeRow(swap));
     else if (swap.kind === 'reverse' && swap.paidAt && !swap.pairedWith) rows.push(paidByInvoiceRow(swap));
   }
   for (const swap of bitcoin) {

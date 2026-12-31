@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { arkadeSideOpen, followArkadeSwaps } from '../services/arkadeSwaps';
 import { activeWalletSwaps, advanceOpenSwaps, needsWork } from '../services/makerSwaps';
 import { isMakerSwapOpen, lightningInvoiceSats, loadMakerV2Swaps } from '../services/makerV2';
 import { settleMakerSwapsNow } from '../services/makerV2SettlementLive';
@@ -34,7 +35,9 @@ export function useMakerSwaps(network: string, enabled: boolean, onMoved: () => 
         // Each kind on its own: one that cannot run now must not hold the other.
         const work: Promise<void>[] = [];
         if ((await loadMakerV2Swaps()).some(isMakerSwapOpen)) work.push(settleMakerSwapsNow());
-        if ((await activeWalletSwaps()).some(needsWork)) work.push(advanceOpenSwaps());
+        const onchain = await activeWalletSwaps();
+        if (onchain.some(needsWork)) work.push(advanceOpenSwaps());
+        if (onchain.some(arkadeSideOpen)) work.push(followArkadeSwaps());
         if (work.length) { await Promise.allSettled(work); await reload(); }
       } catch { /* the next pass tries again */ } finally { running = false; }
     };

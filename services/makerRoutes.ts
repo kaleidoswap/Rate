@@ -11,7 +11,7 @@ export interface MakerRoute {
   /** The part of it the maker takes from what it locks: sats, or units of an asset it delivers. */
   lockupFee: number;
   action?: 'send-arkade' | 'receive-arkade' | 'submarine-v2' | 'reverse-v2' | 'onchain-pair'; reason?: string;
-  /** The two swaps behind an 'onchain-pair'. */
+  /** The two halves of an 'onchain-pair'. */
   legs?: { into: MakerRoute; out: MakerRoute };
 }
 export interface MakerCatalog { url: string; network: Network; routes: MakerRoute[]; checkedAt: number; halted: boolean }
@@ -115,7 +115,7 @@ export function makerRouteUnit(route: MakerRoute): { unit: string; decimals: num
 }
 /** What a swap of the typed amount costs in sats: the maker's percentage and the network fees. */
 export function makerCostSat(route: MakerRoute, amount: number): { swap: number; network: number } {
-  const sats = route.kind === 'pair' && route.rawFrom !== 'BTC' ? amount * route.rate : amount;
+  const sats = route.kind === 'pair' && !bitcoinEnd(route.rawFrom) ? amount * route.rate : amount;
   return { swap: Math.round(sats * route.feePercent / 100), network: route.minerFee };
 }
 /** "Min 77,500 · Max 1,221,989 sats". */

@@ -1,5 +1,5 @@
 import type { ActivityItem, ActivityItemType } from '../services/ActivityService';
-import { LIGHTNING_PAYMENT_KIND, LIGHTNING_RECEIVE_KIND, LIGHTNING_REFUNDED_KIND } from './activity-story';
+import { LIGHTNING_PAYMENT_KIND, LIGHTNING_RECEIVE_KIND, LIGHTNING_REFUNDED_KIND, MOVE_KIND } from './activity-story';
 import { AGENT_ACTIVITY_KIND } from '../services/agentWallet/activity';
 import { rgbOnchainKindLabel } from './rgb-wallet';
 
@@ -39,6 +39,7 @@ export function activityToneColor(tone: ActivityIconTone, t: {
 /** One name per activity, in rows, widgets and detail sheets alike. */
 export function activityTypeLabel(item: ActivityItem): string {
   if (item.crossChain) return item.crossChain.direction === 'deposit' ? 'Deposit from another chain' : 'Sent to another chain';
+  if (item.kind === MOVE_KIND) return 'Moved';
   if (item.kind === 'unilateral_exit') return 'Exit to Bitcoin';
   if (item.kind === AGENT_ACTIVITY_KIND && item.assetName) return item.assetName;
   if (item.kind === LIGHTNING_PAYMENT_KIND) return 'Lightning payment';
@@ -58,16 +59,19 @@ export function activityTypeLabel(item: ActivityItem): string {
 }
 
 /** + for money in, − for money out; a swap shows both sides once it is done, and channel moves carry no sign. */
-export function activityAmountPrefix(item: Pick<ActivityItem, 'type' | 'status' | 'swap'>): string {
+export function activityAmountPrefix(item: Pick<ActivityItem, 'type' | 'status' | 'swap' | 'kind'>): string {
   if (activityAmountIsIncoming(item)) return '+';
   if (item.type === 'send') return '−';
   return '';
 }
 
 /** Whether the amount line reads as money in (green) or stays neutral. */
-export function activityAmountIsIncoming({ type, status, swap }: Pick<ActivityItem, 'type' | 'status' | 'swap'>): boolean {
-  return type === 'receive' || type === 'issuance' || (!!swap && status === 'confirmed');
+export function activityAmountIsIncoming({ type, status, swap, kind }: Pick<ActivityItem, 'type' | 'status' | 'swap' | 'kind'>): boolean {
+  return type === 'receive' || type === 'issuance' || (!!swap && kind !== MOVE_KIND && status === 'confirmed');
 }
+
+/** Under a swap's amount: what it cost to get. A move is neither earned nor spent, so it names its accounts. */
+export const activitySwapNote = (item: ActivityItem): string => (item.kind === MOVE_KIND ? item.assetName ?? '' : `−${item.swap?.pay.text ?? ''}`);
 
 /** One compact age everywhere rows are shown; the detail sheet shows the full date. */
 export function activityShortTime(ts: number | undefined, now = Date.now()): string {

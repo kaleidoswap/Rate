@@ -54,7 +54,7 @@ jest.mock('@arkade-os/swap/protocol', () => ({
 import {
   claimArkadeLightningReceive, createArkadeLightningReceive, estimateLightningReceive, forgetUnsupportedProviders, resultOfSwap,
   createArkadeIntentsSwap, createAsyncStorageArkadeSwapStore, estimateLightningSend, makerCorridorRoot,
-  registryNetwork, resultOfPhase,
+  isLightningReceiveMarket, isLightningSendMarket, registryNetwork, resultOfPhase,
   makerPartnerKey, withPartnerKey,
 } from './arkadeIntents';
 import type { Wallet } from '@arkade-os/sdk';
@@ -80,6 +80,14 @@ const adapter = {
   getBtcBalance: jest.fn(async () => ({ confirmed: 100_000 })),
 };
 const invoiceTarget = () => ({ kind: 'bolt11' as const, raw: 'lntb100u1x', invoice: 'lntb100u1x', networks: ['mutinynet' as const], amountSat: 10_000 });
+
+test('reads a market whose sides are named by asset id, as makers publish them now', () => {
+  const caip = (base: string, quote: string) => lnMarket({ base_asset: { id: base }, quote_asset: { id: quote }, quote_corridor: undefined });
+  expect(isLightningSendMarket(caip('arkade:mutinynet/slip44:1', 'bolt11:mutinynet/slip44:1'))).toBe(true);
+  expect(isLightningReceiveMarket(caip('bolt11:bitcoin/slip44:0', 'arkade:bitcoin/slip44:0'))).toBe(true);
+  expect(isLightningSendMarket(caip('arkade:mutinynet/slip44:1', 'bitcoin:mutinynet/slip44:1'))).toBe(false);
+  expect(isLightningSendMarket(caip(`arkade:mutinynet/asset:${'f'.repeat(68)}`, 'bolt11:mutinynet/slip44:1'))).toBe(false);
+});
 
 beforeEach(() => {
   mockStorage.clear();
