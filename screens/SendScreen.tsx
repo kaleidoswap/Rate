@@ -5,7 +5,7 @@ import { STATUS_POLL_LIMIT_MS, paymentPollingRemaining, awaitingOnchainConfirmat
 import { checkOnchainConfirmation } from '../services/kaleidoPay/onchainConfirmation';
 import { PaymentOutcome } from '../components/payments/PaymentOutcome';
 import { PaymentRecordMenu } from '../components/payments/PaymentRecordMenu';
-import { rgbInvoiceDisplay } from '../utils/rgb-invoice-display';
+import type { RgbInvoiceDisplay } from '../utils/rgb-invoice-display';
 // screens/SendScreen.tsx
 //
 // The one way to pay. Whatever is entered (Lightning invoice or address, BOLT12
@@ -153,6 +153,8 @@ export default function SendScreen({ navigation, route }: Props) {
   const [rgbChoices, setRgbChoices] = useState<RgbRequestAsset[]>([]);
   const [rgbReading, setRgbReading] = useState(false);
   const [rgbBitcoin, setRgbBitcoin] = useState<number>();
+  // As the wallet decoded it, kept with its invoice so it can't describe another one.
+  const [rgbDecoded, setRgbDecoded] = useState<{ invoice: string; display?: RgbInvoiceDisplay }>();
   const [rgbInspection, setRgbInspection] = useState(0);
   const [rgbAsset, setRgbAsset] = useState<RgbRequestAsset | null>(null);
   // A Spark address can be paid in bitcoin or in a Spark token the wallet holds (e.g. USDB).
@@ -264,12 +266,12 @@ export default function SendScreen({ navigation, route }: Props) {
   useEffect(() => { setRgbAsset(null); setAssetAmount(''); setSparkToken(null); }, [input]);
   useEffect(() => {
     let active = true;
-    setRgbChoices([]); setRgbBitcoin(undefined);
+    setRgbChoices([]); setRgbBitcoin(undefined); setRgbDecoded(undefined);
     if (target?.kind !== 'rgb') { setRgbReading(false); return; }
     setError('');
     setRgbReading(true);
     void inspectRgbRequest(target.rgbInvoice!).then(result => {
-      if (active) { setRgbAsset(result.asset); setRgbChoices(result.choices); setRgbBitcoin(result.bitcoinAvailable); if (!result.asset && !result.choices.length) setError('No spendable RGB assets in the connected wallet.'); }
+      if (active) { setRgbDecoded({ invoice: target.rgbInvoice!, display: result.display }); setRgbAsset(result.asset); setRgbChoices(result.choices); setRgbBitcoin(result.bitcoinAvailable); if (!result.asset && !result.choices.length) setError('No spendable RGB assets in the connected wallet.'); }
     }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setRgbReading(false); });
     return () => { active = false; };
   }, [input, rgbInspection]);
@@ -662,7 +664,7 @@ export default function SendScreen({ navigation, route }: Props) {
   const card = { padding: t.spacing[4], borderRadius: t.borderRadius.lg, backgroundColor: t.colors.surface.primary, borderWidth: 1, borderColor: t.colors.border.light, gap: t.spacing[3] };
   const row = (label: string, value: string) => <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: t.spacing[3] }}><Text style={muted}>{label}</Text><AmountText style={{ ...text, textAlign: 'right', flexShrink: 1 }}>{value}</AmountText></View>;
   const railIcon = (r: string) => ({ ln: 'lightning', btc: 'onchain', ark: 'arkade', spark: 'spark', rgb: 'rgb' } as Record<string, string>)[railOf(r)] ?? railOf(r);
-  const recipientName = preview?.code.label || contactName || target?.label || rgbInvoiceDisplay(target?.rgbInvoice)?.recipient || (input.trim().length > 52 ? `${input.trim().slice(0, 18)}…${input.trim().slice(-10)}` : input.trim()) || 'Recipient';
+  const recipientName = preview?.code.label || contactName || target?.label || (rgbDecoded && rgbDecoded.invoice === target?.rgbInvoice ? rgbDecoded.display?.recipient : undefined) || (input.trim().length > 52 ? `${input.trim().slice(0, 18)}…${input.trim().slice(-10)}` : input.trim()) || 'Recipient';
   const feeText = (fee: number, asset: Parameters<typeof displaySpend>[1]) => fee === 0 ? 'No fee' : `+${displaySpend(fee, asset)}`;
 
   // Pay from: the ways to pay grouped by the account they spend from.
@@ -999,7 +1001,7 @@ export default function SendScreen({ navigation, route }: Props) {
       const feeFiat = effectiveFeeSat ? fiatOfSats(effectiveFeeSat) : '';
       const assetFiat = fiatOfAttempt({ recipient: amountLabel } as PaymentAttempt);
       const rgbInvoice = preview.code.rgbInvoice ?? target?.rgbInvoice;
-      const invoiceDisplay = rgbInvoiceDisplay(rgbInvoice);
+      const invoiceDisplay = rgbDecoded?.invoice === rgbInvoice ? rgbDecoded?.display : undefined;
       const lowFeeBtc = effectiveFeeSat !== undefined && rgbBitcoin !== undefined && rgbBitcoin < effectiveFeeSat;
       const SPEED_ETA: Record<RgbFeeSpeed, string> = { slow: '~30 min', normal: '~10 min', fast: 'Next block' };
       return <View style={{ gap: t.spacing[4] }}>

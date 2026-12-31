@@ -625,7 +625,7 @@ test('an old RGB receipt keeps transfer guidance and refuses verification on ano
 test('RGB has a visible balance and amount, accepts decimal comma and reviews a direct transfer', async () => {
   const { inspectRgbRequest, prepareRgbRequest } = require('../services/kaleidoPay/connect');
   const asset = { id: 'rgb-usd', ticker: 'USD', precision: 2, available: 500 };
-  inspectRgbRequest.mockResolvedValue({ asset, choices: [], bitcoinAvailable: 2500 });
+  inspectRgbRequest.mockResolvedValue({ asset, choices: [], bitcoinAvailable: 2500, display: { recipient: 'BYk5Naaa…aRQkJAQ', expiresAt: 1798677169000 } });
   prepareRgbRequest.mockResolvedValue(asset);
   const rgbPreview = { ...mockPreview, code: { kind: 'rgb', raw: 'rgb:any' }, request: { ...mockPreview.request, asset: { ...asset, amount: 125 } } };
   (previewInput as jest.Mock).mockResolvedValueOnce(rgbPreview);
@@ -643,6 +643,8 @@ test('RGB has a visible balance and amount, accepts decimal comma and reviews a 
   await act(async () => { await new Promise(r => setTimeout(r, 100)); });
   expect(previewInput).toHaveBeenCalledWith('rgb:any', undefined, expect.any(String), { asset: { id: 'rgb-usd', ticker: 'USD', precision: 2, amount: 125 } });
   expect(screen.getByText('Review RGB transfer')).toBeTruthy();
+  expect(screen.getAllByText(/BYk5Naaa…aRQkJAQ/).length).toBeGreaterThan(0);
+  expect(screen.getByText('Invoice expires')).toBeTruthy();
   expect(screen.queryByText(/quote valid|Best price|Compare all|Refresh quotes/)).toBeNull();
 });
 
