@@ -11,3 +11,19 @@ index 44837c0..195b931 100644
  
    s.platforms    = { :ios => min_ios_version_supported }
    s.source       = { :git => "https://github.com/kaleidoswap/swap-sdk.git", :tag => "#{s.version}" }
+diff --git a/react-native.config.js b/react-native.config.js
+--- a/react-native.config.js
++++ b/react-native.config.js
+@@ -1,11 +1,7 @@
+ module.exports = {
+   dependency: {
+     platforms: {
+-      android: {
+-        // Must match codegenConfig.outputDir.android's default
+-        // (`android/generated`) so React Native finds its generated JNI glue.
+-        cmakeListsPath: "generated/jni/CMakeLists.txt",
+-      },
++      android: {},
+     },
+   },
+ };
