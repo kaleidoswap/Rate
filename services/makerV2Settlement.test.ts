@@ -36,13 +36,13 @@ function submarineRecord(over: Partial<MakerV2SubmarineQuote> = {}): MakerV2Subm
 }
 
 /** An Esplora with one lockup. */
-function chain(opts: { address: string; amount?: number; lockHeight?: number; tip?: number; spent?: boolean; funded?: boolean; confirmedTxs?: string[]; knownTxs?: string[]; utxos?: { txid: string; vout: number; value: number }[]; refuses?: boolean }) {
+function chain(opts: { address: string; amount?: number; lockHeight?: number; tip?: number; spent?: boolean; funded?: boolean; confirmedTxs?: string[]; knownTxs?: string[]; utxos?: { txid: string; vout: number; value: number; status: { confirmed: boolean } }[]; refuses?: boolean }) {
   const sent: string[] = [];
   const tip = opts.tip ?? 3_717_900;
   const fetcher = jest.fn(async (url: string, init?: any) => {
     const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => String(body) });
     if (init?.method === 'POST') { sent.push(init.body); return opts.refuses ? { ok: false, status: 400, json: async () => ({}), text: async () => 'refused' } : ok('txid'); }
-    if (url.endsWith(`/address/${opts.address}/utxo`)) return ok(opts.utxos ?? (opts.funded === false || opts.spent ? [] : [{ txid: 'ee'.repeat(32), vout: 1, value: opts.amount ?? 7_300 }]));
+    if (url.endsWith(`/address/${opts.address}/utxo`)) return ok(opts.utxos ?? (opts.funded === false || opts.spent ? [] : [{ txid: 'ee'.repeat(32), vout: 1, value: opts.amount ?? 7_300, status: { confirmed: true } }]));
     if (url.endsWith('/blocks/tip/height')) return ok(tip);
     if (url.includes(`/address/${opts.address}/txs`)) {
       return ok(opts.funded === false ? [] : [{ txid: 'ee'.repeat(32), status: opts.lockHeight ? { confirmed: true, block_height: opts.lockHeight } : { confirmed: false }, vout: [{ scriptpubkey_address: 'tb1qchange', value: 5 }, { scriptpubkey_address: opts.address, value: opts.amount ?? 7_300 }] }]);
@@ -51,7 +51,7 @@ function chain(opts: { address: string; amount?: number; lockHeight?: number; ti
     if (url.endsWith('/fee-estimates')) return ok({ 2: 1.2 });
     const status = url.match(/\/tx\/([0-9a-f]+)\/status$/);
     if (status) return ok({ confirmed: (opts.confirmedTxs ?? []).includes(status[1]) });
-    if ((opts.knownTxs ?? []).some(id => url.endsWith(`/tx/${id}`))) return ok({});
+    if ([...(opts.knownTxs ?? []), ...(opts.confirmedTxs ?? [])].some(id => url.endsWith(`/tx/${id}`))) return ok({});
     return { ok: false, status: 404, json: async () => ({}), text: async () => 'not found' };
   });
   return { fetcher: fetcher as unknown as typeof fetch, sent };
@@ -120,27 +120,28 @@ describe('claiming a swap out of Lightning', () => {
   test('a saved claim that was never sent is not sent too close to the timeout; one already public is', async () => {
     const claimTxid = 'ab'.repeat(32);
     const late = { lockHeight: 3_717_890, tip: TIMEOUT - 1 };
-    const unsent = reverseRecord({ claimTxid, claimHex: '0200aa', claimBroadcastAt: null });
+    const unsent = reverseRecord({ claimTxid, claimHex: '0200aa'});
     const c = chain({ address: unsent.lockupAddress, ...late });
     expect(await settleMakerV2Swap(unsent, deps(c.fetcher))).toMatchObject({ state: 'blocked' });
     expect(c.sent).toEqual([]);
-    // Sent before, or saved by a version that did not note it: possibly public, so it goes out again.
-    for (const claimBroadcastAt of [1, undefined]) {
-      const again = chain({ address: unsent.lockupAddress, ...late });
-      expect(await settleMakerV2Swap({ ...unsent, claimBroadcastAt }, deps(again.fetcher))).toMatchObject({ state: 'claimed' });
-      expect(again.sent).toEqual(['0200aa']);
-    }
+    const seen = chain({ address: unsent.lockupAddress, ...late, knownTxs: [claimTxid] });
+    expect(await settleMakerV2Swap(unsent, deps(seen.fetcher))).toMatchObject({ state: 'claimed' });
+    const again = chain({ address: unsent.lockupAddress, ...late });
+    expect(await settleMakerV2Swap({ ...unsent, claimBroadcastAt: 1 }, deps(again.fetcher))).toMatchObject({ state: 'claimed' });
+    expect([seen.sent, again.sent]).toEqual([['0200aa'], ['0200aa']]);
   });
 
-  test('a claim the network refused still counts as secret; one it may have taken does not', async () => {
+  test('a claim counts as public only once the network has it', async () => {
     const record = reverseRecord();
     await saveMakerV2Swap(record);
     const refused = chain({ address: record.lockupAddress, lockHeight: 3_717_890, refuses: true });
     expect(await settleMakerV2Swap(record, deps(refused.fetcher))).toMatchObject({ state: 'blocked' });
     const saved = (await loadMakerV2Swaps())[0] as MakerV2ReverseQuote;
-    expect(saved).toMatchObject({ claimTxid: expect.any(String), claimBroadcastAt: null });
-    const taken = chain({ address: record.lockupAddress, lockHeight: 3_717_890, refuses: true, knownTxs: [saved.claimTxid!] });
-    await settleMakerV2Swap(saved, deps(taken.fetcher));
+    expect(saved.claimTxid).toEqual(expect.any(String));
+    expect(saved.claimBroadcastAt).toBeUndefined();
+    const taken = chain({ address: record.lockupAddress, lockHeight: 3_717_890 });
+    expect(await settleMakerV2Swap(saved, deps(taken.fetcher))).toMatchObject({ state: 'claimed' });
+    expect(taken.sent).toEqual([saved.claimHex]);
     expect((await loadMakerV2Swaps())[0]).toMatchObject({ claimBroadcastAt: expect.any(Number) });
   });
 
@@ -191,14 +192,15 @@ describe('taking back a swap into Lightning', () => {
   });
 
   test('an address paid twice is taken back in full, the larger amount first', async () => {
-    const dust = { txid: '11'.repeat(32), vout: 0, value: 1_000 };
-    const ours = { txid: '22'.repeat(32), vout: 1, value: 81_325 };
+    const dust = { txid: '11'.repeat(32), vout: 0, value: 1_000, status: { confirmed: true } };
+    const ours = { txid: '22'.repeat(32), vout: 1, value: 81_325, status: { confirmed: true } };
+    const replaceable = { txid: '33'.repeat(32), vout: 0, value: 900_000, status: { confirmed: false } };
     const record = submarineRecord();
     await saveMakerV2Swap(record);
-    const both = chain({ address: record.address, tip: TIMEOUT, utxos: [dust, ours] });
+    const both = chain({ address: record.address, tip: TIMEOUT, utxos: [replaceable, dust, ours] });
     expect(await settleMakerV2Swap(record, deps(both.fetcher))).toMatchObject({ state: 'refunded', broadcast: true });
     const first = (await loadMakerV2Swaps())[0] as MakerV2SubmarineQuote;
-    expect(Number(btc.Transaction.fromRaw(hexToBytes(both.sent[0]), { allowUnknownOutputs: true, allowUnknownInputs: true }).getOutput(0).amount)).toBeGreaterThan(80_000);
+    expect(Number(btc.Transaction.fromRaw(hexToBytes(both.sent[0]), { allowUnknownOutputs: true, allowUnknownInputs: true }).getOutput(0).amount)).toBe(81_325 - Math.ceil(3 * 125));
     const rest = chain({ address: record.address, tip: TIMEOUT, utxos: [dust], confirmedTxs: [first.refundTxid!] });
     expect(await settleMakerV2Swap(first, deps(rest.fetcher))).toMatchObject({ state: 'refunded', broadcast: true });
     expect(rest.sent).toHaveLength(1);

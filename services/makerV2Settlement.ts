@@ -52,7 +52,7 @@ interface Chain {
   tip: () => Promise<number>;
   lockup: (address: string) => Promise<{ txid: string; vout: number; amountSat: number; confirmations: number; spent: boolean } | null>;
   /** Every output still unspent at an address, the largest first. */
-  unspent: (address: string) => Promise<{ txid: string; vout: number; amountSat: number }[]>;
+  unspent: (address: string) => Promise<{ txid: string; vout: number; amountSat: number; confirmed: boolean }[]>;
   confirmed: (txid: string) => Promise<boolean>;
   /** In a block or waiting for one. */
   known: (txid: string) => Promise<boolean>;
@@ -88,7 +88,7 @@ function chainOf(network: Network, fetcher: typeof fetch): Chain {
     },
     async unspent(address) {
       const outputs: any[] = await (await get(`/address/${address}/utxo`)).json();
-      return outputs.map(o => ({ txid: String(o.txid), vout: Number(o.vout), amountSat: Number(o.value) })).sort((a, b) => b.amountSat - a.amountSat);
+      return outputs.map(o => ({ txid: String(o.txid), vout: Number(o.vout), amountSat: Number(o.value), confirmed: !!o.status?.confirmed })).sort((a, b) => b.amountSat - a.amountSat);
     },
     async confirmed(txid) {
       const res = await fetcher(`${base}/tx/${txid}/status`);
@@ -133,15 +133,14 @@ async function rebroadcast(chain: Chain, txid: string, hex: string | undefined):
   return true;
 }
 
-/** Sends a claim. Its preimage counts as public from before the attempt, unless the network plainly never took it. */
+/** Sends a claim, and notes it as public only once the network has it. */
 async function sendClaim(chain: Chain, id: string, txid: string, hex: string): Promise<void> {
-  await patchMakerV2Swap(id, { claimBroadcastAt: Date.now() });
   try {
     await chain.broadcast(hex);
   } catch (error) {
-    if (!(await chain.known(txid).catch(() => true))) await patchMakerV2Swap(id, { claimBroadcastAt: null });
-    throw error;
+    if (!(await chain.known(txid))) throw error;
   }
+  await patchMakerV2Swap(id, { claimBroadcastAt: Date.now() });
 }
 
 const TOO_LATE = 'There was not enough time left to claim this swap. Your Lightning payment comes back by itself.';
@@ -149,8 +148,8 @@ const TOO_LATE = 'There was not enough time left to claim this swap. Your Lightn
 async function claimReverse(record: MakerV2ReverseQuote, network: Network, deps: SettleDeps, chain: Chain): Promise<SettleOutcome> {
   const tooLate = async () => record.timeoutBlockHeight - (await chain.tip()) < CLAIM_MARGIN_BLOCKS;
   if (record.claimTxid) {
-    // Saved but never sent: its preimage is still secret, so the time limit still applies.
-    if (record.claimBroadcastAt === null && record.claimHex) {
+    // Only a claim the network has seen is past the time limit: until then its preimage is secret.
+    if (!record.claimBroadcastAt && record.claimHex && !(await chain.known(record.claimTxid))) {
       if (await tooLate()) return { state: 'blocked', detail: TOO_LATE };
       await sendClaim(chain, record.id, record.claimTxid, record.claimHex);
       return { state: 'claimed', txid: record.claimTxid, broadcast: true };
@@ -177,7 +176,7 @@ async function claimReverse(record: MakerV2ReverseQuote, network: Network, deps:
     destination, feeSat: feeFor(await chain.feeRate(), CLAIM_VSIZE, lockup.amountSat), network: btcNetworkOf(network),
   });
   // Saved first: after this point the same transaction is sent again, never a second one.
-  await patchMakerV2Swap(record.id, { claimTxid: claim.txid, claimHex: claim.hex, claimBroadcastAt: null, settleError: undefined });
+  await patchMakerV2Swap(record.id, { claimTxid: claim.txid, claimHex: claim.hex, settleError: undefined });
   await sendClaim(chain, record.id, claim.txid, claim.hex);
   return { state: 'claimed', txid: claim.txid, broadcast: true };
 }
@@ -186,10 +185,13 @@ async function refundSubmarine(record: MakerV2SubmarineQuote, network: Network, 
   if (record.refundTxid) {
     const pending = await rebroadcast(chain, record.refundTxid, record.refundHex);
     // The address may have been paid more than once: go on until nothing is left there.
-    if (pending || !(await chain.unspent(record.address)).length) return { state: 'refunded', txid: record.refundTxid, broadcast: pending };
+    if (pending || !(await chain.unspent(record.address)).some(o => o.confirmed)) return { state: 'refunded', txid: record.refundTxid, broadcast: pending };
   }
   const phase = classifyMakerV2Status('submarine', record.status);
-  const [lockup] = await chain.unspent(record.address);
+  const outputs = await chain.unspent(record.address);
+  // An unconfirmed output can be replaced, and a refund of it would then block the rest.
+  const lockup = outputs.find(o => o.confirmed);
+  if (!lockup && outputs.length) return phase === 'refundable' ? { state: 'waiting', detail: 'Waiting for your payment to confirm.' } : { state: 'idle' };
   if (!lockup) {
     // Never funded, or this wallet's own payment is not on the explorer yet: nothing to conclude.
     if (!(await chain.lockup(record.address)) || (record.txid && !(await chain.known(record.txid)))) return { state: 'idle' };
