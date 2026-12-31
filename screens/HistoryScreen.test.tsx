@@ -98,7 +98,7 @@ test('hides in-progress RGB payments until they settle and keeps failures and un
 });
 
 test('a payment needing a check is removed from Activity by a long press, only after confirming', async () => {
-  mockPending = [{ id: 'payment-attempt-p1', kind: 'payment-attempt', type: 'send', source: 'payment', asset: 'BTC', assetName: 'bob', assetTicker: '', assetPrecision: 0, amount: '2,000 sats', txid: '', status: 'unknown', layer: 'RGB-LN', timestamp: Date.now() }];
+  mockPending = [{ id: 'payment-attempt-p1', kind: 'payment-attempt', type: 'send', source: 'payment', asset: 'BTC', assetName: 'bob', assetTicker: '', assetPrecision: 0, amount: '2,000 sats', txid: '', status: 'unknown', layer: 'RGB-LN', timestamp: Date.now() - 11 * 60_000 }];
   const alert = jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});
   const ui = render(<HistoryScreen />); await act(async () => {});
   expect(ui.getAllByText('Needs checking').length).toBeGreaterThan(0);
@@ -113,6 +113,20 @@ test('a payment needing a check is removed from Activity by a long press, only a
   alert.mockClear();
   fireEvent(ui.getByLabelText(/5,000 sats.*Open details/), 'longPress');
   expect(alert).not.toHaveBeenCalled();
+  alert.mockRestore();
+  mockPending = [];
+});
+
+test('a payment still being checked explains why it cannot be removed yet', async () => {
+  mockDismissPending.mockClear();
+  mockPending = [{ id: 'payment-attempt-p2', kind: 'payment-attempt', type: 'send', source: 'payment', asset: 'BTC', assetName: 'bob', assetTicker: '', assetPrecision: 0, amount: '3,000 sats', txid: '', status: 'unknown', layer: 'RGB-LN', timestamp: Date.now() }];
+  const alert = jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});
+  const ui = render(<HistoryScreen />); await act(async () => {});
+  fireEvent(ui.getByLabelText(/3,000 sats.*Open details/), 'longPress');
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(alert.mock.calls[0][0]).toBe('Still checking this payment');
+  expect(alert.mock.calls[0][2]).toBeUndefined();
+  expect(mockDismissPending).not.toHaveBeenCalled();
   alert.mockRestore();
   mockPending = [];
 });

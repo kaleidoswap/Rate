@@ -93,13 +93,26 @@ describe('balance disclosure', () => {
   });
 });
 
-test('writes nothing under the balance until the details are opened', () => {
+test('shows unavailable funds, test funds and a stale balance without opening the details', () => {
   const ui = render(<BalanceCard {...props} availableBtc={1000} stale testBtc={200} />);
-  expect(ui.queryByText('Not yet available')).toBeNull();
-  expect(ui.queryByText('Balance may be incomplete')).toBeNull();
-  expect(ui.queryByText(/Test funds/)).toBeNull();
-  fireEvent.press(ui.getByLabelText('Show network balances'));
-  expect(ui.getByText(/Test funds/)).toBeTruthy();
+  expect(ui.getByText('500 sats not available yet')).toBeTruthy();
+  expect(ui.getByText('200 sats in test funds, not in the total')).toBeTruthy();
+  expect(ui.getByText('Balance may be incomplete')).toBeTruthy();
+  ui.rerender(<BalanceCard {...props} pendingBtc={0} availableBtc={1500} />);
+  expect(ui.queryByText(/not available yet|test funds|incomplete/)).toBeNull();
+});
+test('marks a wallet on test networks, naming only the accounts it has', () => {
+  const ui = render(<BalanceCard {...props} testOnly testBtc={1500} testNetworks={{ SPARK: 'Mutinynet', BARK: 'Signet' }} />);
+  expect(ui.getByText('Test network · Mutinynet')).toBeTruthy();
+  expect(ui.queryByText(/not in the total/)).toBeNull();
+  ui.rerender(<BalanceCard {...props} testNetworks={{ SPARK: 'Mutinynet' }} />);
+  expect(ui.queryByText(/Test network/)).toBeNull();
+});
+test('keeps the visible lines private when balances are hidden', () => {
+  const ui = render(<BalanceCard {...props} hideAmounts primaryText="••••" testBtc={200} />);
+  expect(ui.getByText('Some funds are not available yet')).toBeTruthy();
+  expect(ui.getByText('Test funds are not in the total')).toBeTruthy();
+  expect(ui.queryByText(/500|200/)).toBeNull();
 });
 test('shows the Lightning row only while a node is connected', () => {
   const rgb = { RGB: { confirmed: 300, unconfirmed: 0, total: 300 } };
@@ -126,8 +139,9 @@ test('hides available and unavailable amounts, including accessibility text', ()
   expect(ui.queryByLabelText(/1000|500 sats/)).toBeNull();
 });
 
-test('keeps fresh availability and timestamp in the expandable details', () => {
-  const ui = render(<BalanceCard {...props} pendingBtc={0} availableBtc={1500} lastUpdatedAt={123456789} />);
+test('says how old the balance is, with availability and the exact time in the details', () => {
+  const ui = render(<BalanceCard {...props} pendingBtc={0} availableBtc={1500} lastUpdatedAt={Date.now() - 125_000} />);
+  expect(ui.getByText('Updated 2 min ago')).toBeTruthy();
   expect(ui.queryByText('Available bitcoin')).toBeNull();
   expect(ui.queryByText(/Updated ·/)).toBeNull();
   fireEvent.press(ui.getByLabelText('Show network balances'));

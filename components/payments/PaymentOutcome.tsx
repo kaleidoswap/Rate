@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { View, Text, ActivityIndicator } from 'react-native';
 import Animated, { ZoomIn, FadeInDown } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { motion } from '../../theme';
 import { AmountText } from '../AmountText';
-import { awaitingOnchainConfirmation, paymentPresentation } from '../../utils/payment-presentation';
+import { useForegroundClock } from '../../hooks/useForegroundClock';
+import { activityShortTime } from '../../utils/activity-presentation';
+import { awaitingOnchainConfirmation, feeLabel, paymentPresentation } from '../../utils/payment-presentation';
 import { unresolvedAttempt, type PaymentAttempt } from '../../services/kaleidoPay/attempts';
 
 /** A pulsing ring around the status icon while the payment is being checked. */
@@ -36,9 +38,11 @@ function InfoRow({ label, value, mono }: { label: string; value: string; mono?: 
 }
 
 /** Shared receipt presentation. No wallet access, polling or payment execution. */
-export function PaymentOutcome({ attempt: a, fiatLabel, busy = false, statusChecking = false, statusTimedOut = false, error = '', demo = false, expanded, onExpandedChange }: {
+export function PaymentOutcome({ attempt: a, fiatLabel, busy = false, statusChecking = false, statusTimedOut = false, error = '', demo = false, expanded, onExpandedChange, nextCheckAt }: {
   attempt: PaymentAttempt; fiatLabel?: string; busy?: boolean; statusChecking?: boolean; statusTimedOut?: boolean; error?: string; demo?: boolean;
   expanded?: boolean; onExpandedChange?: (value: boolean) => void;
+  /** When the next automatic check runs. */
+  nextCheckAt?: number;
 }) {
   const t = useAppTheme();
   const done = a.status === 'completed';
@@ -51,24 +55,18 @@ export function PaymentOutcome({ attempt: a, fiatLabel, busy = false, statusChec
 
   const tone = (done && !chainWaiting) || refunded ? t.colors.primary[500] : failed ? t.colors.error[500] : t.colors.warning[500];
   const iconName = done && !chainWaiting ? 'checkmark' : refunded ? 'return-down-back-outline' : failed ? 'close' : chainWaiting ? 'cube-outline' : 'arrow-up';
-  const title = done ? presentation.title : failed ? presentation.title : busy && !statusChecking ? 'Sending' : statusTimedOut && a.sourceId !== 'rgb-asset' ? 'Taking longer' : presentation.title;
+  const now = useForegroundClock(unresolvedAttempt(a));
+  const checkedAgo = a.lastCheckedAt ? Math.max(0, Math.floor((now - a.lastCheckedAt) / 1000)) : undefined;
+  const nextIn = nextCheckAt ? Math.ceil((nextCheckAt - now) / 1000) : 0;
+  const title = done ? presentation.title : failed ? presentation.title : busy && !statusChecking ? 'Sending' : statusTimedOut && a.sourceId !== 'rgb-asset' ? 'Taking longer'
+    : statusTimedOut && a.status === 'unknown' ? 'Not confirmed yet' : presentation.title;
 
   // Show the key info rows (always visible, not behind a toggle).
   const rows: Array<{ label: string; value: string; mono?: boolean }> = [];
   if (a.recipientName) rows.push({ label: 'To', value: a.recipientName });
   if (a.accountName || a.provider) rows.push({ label: 'From', value: a.accountName || a.provider });
-  if (a.feeDisplay) rows.push({ label: 'Fee', value: a.feeDisplay });
+  if (a.feeDisplay) rows.push({ label: feeLabel(a), value: a.feeDisplay });
   if (a.total) rows.push({ label: 'Total', value: a.total });
-
-  // A small elapsed timer while pending.
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    if (!pending) return;
-    const start = Date.now();
-    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1);
-    return () => clearInterval(timer);
-  }, [pending, a.id]);
-  const elapsedText = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m`;
 
   return <View style={{ gap: t.spacing[5], paddingTop: t.spacing[4] }}>
     {/* Status hero: animated icon, pulse ring, title, amount, recipient. */}
@@ -103,24 +101,25 @@ export function PaymentOutcome({ attempt: a, fiatLabel, busy = false, statusChec
           {a.recipientName}
         </Text>
       )}
-      {pending && (
-        <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs, fontVariant: ['tabular-nums'] }}>
-          {elapsedText}
-        </Text>
-      )}
     </View>
 
-    {/* Status detail: one sentence, animated in. */}
     {/* Status detail: one sentence, animated in. */}
     <Text
       accessibilityLiveRegion="polite"
       style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.sm, textAlign: 'center', paddingHorizontal: t.spacing[4] }}>
       {presentation.detail}
     </Text>
-    {statusTimedOut && a.sourceId === 'rgb-asset' && unresolvedAttempt(a) && (
-      <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs, textAlign: 'center' }}>
-        Automatic checks paused. Tap Verify payment to check again.
-      </Text>
+    {unresolvedAttempt(a) && (checkedAgo !== undefined || statusTimedOut) && (
+      <View style={{ gap: t.spacing[1], padding: t.spacing[4], borderRadius: t.borderRadius.lg, backgroundColor: t.colors.surface.primary, borderWidth: 1, borderColor: t.colors.border.light }}>
+        {checkedAgo !== undefined && <Text accessibilityLiveRegion="polite" style={{ color: t.colors.text.primary, fontSize: t.typography.fontSize.sm, fontWeight: '600' }}>
+          {checkedAgo < 60 ? 'Checked just now' : `Last checked ${activityShortTime(a.lastCheckedAt, now)} ago`}
+        </Text>}
+        <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.sm }}>
+          {[checkedAgo === undefined ? '' : a.awaitingRecipient ? 'The recipient hasn’t accepted it yet.' : a.reference ? 'No final confirmation yet.' : 'No confirmation found yet.',
+            statusTimedOut ? 'Automatic checks have stopped. You can still check it yourself.'
+              : statusChecking ? 'Checking again…' : nextIn > 0 ? `Next check in ${nextIn}s.` : ''].filter(Boolean).join(' ')}
+        </Text>
+      </View>
     )}
 
     {demo && done && <Text style={{ color: t.colors.warning[500], fontSize: t.typography.fontSize.sm, textAlign: 'center' }}>Simulated in this demo build. No funds moved.</Text>}

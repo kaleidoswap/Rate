@@ -11,6 +11,7 @@ import { connectRgbPayAccounts, type RgbPayAdapter } from './rgbPay';
 import { createRgbUtxos, DEFAULT_RGB_FEE_RATES, rgbFeeRates, type RgbFeeRates } from '../rgbWallet';
 import { createUtxosEstimate } from '../../utils/rgb-wallet';
 import { describeRgbError, recordRgbDiagnostic } from '../protocols/rgbDiagnostics';
+import { RGB_ONCHAIN_VBYTES } from './rgbPay';
 
 const FEE_RATE_MAX_AGE_MS = 10 * 60_000;
 
@@ -48,11 +49,15 @@ export interface RgbFeeOption { speed: RgbFeeSpeed; rate: number; feeSat: number
  */
 export const RGB_L1_ONCHAIN_VBYTES = 160;
 
-/** Slow, Normal and Fast with their estimated fee, while RGB on this phone is Send's RGB wallet; else null. */
-export function rgbL1FeeOptions(): RgbFeeOption[] | null {
+/**
+ * Slow, Normal and Fast with their estimated fee, while RGB on this phone is Send's RGB wallet; else null.
+ * An asset transfer usually spends two inputs (about 255 vB), so it takes the larger size its quote uses.
+ */
+export function rgbL1FeeOptions(kind: 'bitcoin' | 'asset' = 'bitcoin'): RgbFeeOption[] | null {
   if (!connected) return null;
+  const vbytes = kind === 'asset' ? RGB_ONCHAIN_VBYTES : RGB_L1_ONCHAIN_VBYTES;
   const rates = connected.rates() ?? DEFAULT_RGB_FEE_RATES;
-  return RGB_FEE_SPEEDS.map((s) => ({ speed: s, rate: rates[s], feeSat: Math.ceil(rates[s] * RGB_L1_ONCHAIN_VBYTES), live: rates.live }));
+  return RGB_FEE_SPEEDS.map((s) => ({ speed: s, rate: rates[s], feeSat: Math.ceil(rates[s] * vbytes), live: rates.live }));
 }
 
 export interface RgbSlotPlan { num: number; size: number; feeSat: number; feeRate: number }
@@ -200,7 +205,7 @@ export function connectRgbL1PayAccounts(l1: any, network: Network): () => void {
  * the signed transaction; Bitcoin history alone cannot advance this handshake.
  * Read transfers again after refresh, including after restarting the app.
  */
-export async function rgbL1TransferStatus(l1: any, txid: string): Promise<PaymentResult> {
+export async function rgbL1TransferStatus(l1: any, txid: string): Promise<PaymentResult & { awaitingRecipient?: boolean }> {
   await l1.account.refreshTransfers();
   const assets = await l1.listAssets();
   for (const asset of assets.filter((a: { id: string }) => a.id !== 'BTC')) {
@@ -209,11 +214,11 @@ export async function rgbL1TransferStatus(l1: any, txid: string): Promise<Paymen
     if (!transfer) continue;
     const status = String(transfer.status).replace(/[_-]/g, '').toLowerCase();
     if (status === 'settled') return { status: 'completed', reference: txid, detail: 'The recipient accepted your RGB transfer and it is confirmed on-chain.' };
-    if (status === 'failed') return { status: 'failed', reference: txid, detail: 'The RGB transfer failed. Review the transfer in Activity before trying again.' };
-    if (status === 'waitingcounterparty') return { status: 'pending', reference: txid, detail: 'Waiting for the recipient to accept the RGB transfer. Ask them to open and sync their wallet. Keep this wallet open to complete the transfer. Don’t pay this twice.' };
-    if (status === 'waitingsafeheight') return { status: 'pending', reference: txid, detail: 'Waiting for the Bitcoin safety height before broadcasting the RGB transfer. Keep this wallet open. Don’t pay this twice.' };
-    if (status === 'waitingbroadcast') return { status: 'pending', reference: txid, detail: 'RGB transfer accepted; waiting for the Bitcoin transaction to be broadcast. Keep this wallet open. Don’t pay this twice.' };
-    if (status === 'waitingconfirmations') return { status: 'pending', reference: txid, detail: 'The recipient accepted the RGB transfer. Waiting for Bitcoin confirmations. Don’t pay this twice.' };
+    if (status === 'failed') return { status: 'failed', reference: txid, detail: 'The transfer didn’t go through. Nothing left your wallet.' };
+    if (status === 'waitingcounterparty') return { status: 'pending', awaitingRecipient: true, reference: txid, detail: 'Waiting for the recipient to accept the RGB transfer. Ask them to open and sync their wallet. Keep this wallet open to complete the transfer. Don’t pay this twice.' };
+    if (status === 'waitingsafeheight') return { status: 'pending', awaitingRecipient: false, reference: txid, detail: 'Waiting for the Bitcoin safety height before broadcasting the RGB transfer. Keep this wallet open. Don’t pay this twice.' };
+    if (status === 'waitingbroadcast') return { status: 'pending', awaitingRecipient: false, reference: txid, detail: 'RGB transfer accepted; waiting for the Bitcoin transaction to be broadcast. Keep this wallet open. Don’t pay this twice.' };
+    if (status === 'waitingconfirmations') return { status: 'pending', awaitingRecipient: false, reference: txid, detail: 'The recipient accepted the RGB transfer. Waiting for Bitcoin confirmations. Don’t pay this twice.' };
   }
   return { status: 'pending', reference: txid, detail: 'RGB transfer status is not available yet. Check again later. Don’t pay this twice.' };
 }

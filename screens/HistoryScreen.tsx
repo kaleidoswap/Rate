@@ -14,7 +14,9 @@ import {
     RefreshControl,
     StatusBar,
     ActivityIndicator,
+    Alert,
 } from 'react-native';
+import { paymentRecordRemovable } from '../utils/payment-presentation';
 import { PressableScale } from '../components/PressableScale';
 import { feedback } from '../utils/feedback';
 import { useAppSelector } from '../store/hooks';
@@ -257,6 +259,10 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
     const removePayment = (item: ActivityItem) => {
         const attemptId = paymentAttemptIdOf(item);
         if (walletId == null || !attemptId || (item.status !== 'pending' && item.status !== 'unknown')) return;
+        if (!paymentRecordRemovable(item.timestamp)) {
+            Alert.alert('Still checking this payment', 'You can remove it once its outcome is known or automatic checks have stopped.');
+            return;
+        }
         confirmRemovePayment(async () => {
             await dismissPendingPayment(walletId, attemptId).catch(() => false);
             setPendingPayment((list) => list.filter((it) => it.id !== item.id));
@@ -269,7 +275,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
         const vColor = activityToneColor(v.tone, theme);
         const st = statusVisual[item.status];
         const pendingRgb = item.status === 'pending' ? item.rgbTransfer : undefined;
-        const progressLabel = pendingRgb ? rgbTransferProgressLabel(pendingRgb) : st.label;
+        const progressLabel = item.rgbTransfer && item.status !== 'confirmed' ? rgbTransferProgressLabel(item.rgbTransfer) : st.label;
         const chip = layerChipColors(item.layer, theme);
         const hasAmount = item.amount !== '';
         const fiat = hasAmount && item.rawSats != null && usdRate ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';

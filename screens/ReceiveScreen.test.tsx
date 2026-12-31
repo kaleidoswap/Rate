@@ -77,15 +77,6 @@ jest.mock('../components/receive/ReceiveQr', () => ({
     return <Text testID="receive-qr">{value}</Text>;
   },
 }));
-jest.mock('../components/receive/ReceiveRoutePicker', () => ({
-  ReceiveRoutePicker: ({ onLightningDestination, onMethod }: { onLightningDestination: (account: string) => void; onMethod: (method: string) => void }) => {
-    const { Text } = require('react-native');
-    return <>
-      <Text onPress={() => onLightningDestination('ARKADE')}>Choose Arkade Lightning</Text>
-      <Text onPress={() => onMethod('lightning')}>Choose RGB Lightning</Text>
-    </>;
-  },
-}));
 jest.mock('../components/rgb/RgbUtxoSheet', () => ({ RgbUtxoSheet: () => null }));
 jest.mock('../components/NostrContactsSelector', () => () => null);
 jest.mock('../components/DepositSuccessOverlay', () => (props: object) => { mockDepositOverlay(props); return null; });
@@ -143,7 +134,7 @@ test('switches from a generated Any RGB QR to an exact held asset on the same sc
   mockConnected.RGB = true;
   mockAssets = [{ ...rgbToken, ...tokenBalance }, { ...sparkToken, ...tokenBalance }];
   const ui = render(<ReceiveScreen navigation={navigation} />);
-  fireEvent.press(ui.getByLabelText('Choose an RGB asset'));
+  fireEvent.press(ui.getByLabelText('Receive Bitcoin. Change asset'));
   fireEvent.press(ui.getByRole('radio', { name: /Any RGB asset/ }));
   await generate();
   expect(mockRgbInvoice.mock.calls[0][0]).not.toHaveProperty('asset_id');
@@ -152,15 +143,15 @@ test('switches from a generated Any RGB QR to an exact held asset on the same sc
   expect(ui.queryByPlaceholderText('Any amount')).toBeNull();
   expect(ui.getByText('Any amount')).toBeTruthy();
 
-  fireEvent.press(ui.getByLabelText('Change RGB asset, Any RGB asset'));
+  fireEvent.press(ui.getByLabelText('Receive Any RGB asset. Change asset'));
   expect(ui.getByRole('radio', { name: /Any RGB asset/, checked: true })).toBeTruthy();
   fireEvent.press(ui.getByRole('radio', { name: /USD.*USD RGB/ }));
   expect(ui.queryByText(mockRgbCode)).toBeNull();
   expect(ui.queryByLabelText('Share RGB invoice')).toBeNull();
   await generate();
   expect(mockRgbInvoice).toHaveBeenLastCalledWith(expect.objectContaining({ asset_id: rgbToken.asset_id }));
-  expect(ui.getByLabelText('Change RGB asset, USD RGB')).toBeTruthy();
-  expect(ui.getByLabelText('Amount (USD)')).toBeTruthy();
+  expect(ui.getByLabelText('Receive USD RGB · RGB. Change asset')).toBeTruthy();
+  expect(ui.getByLabelText('Add amount in USD')).toBeTruthy();
 });
 
 test('applies the exact RGB amount and inline settings together, clearing stale QR and actions first', async () => {
@@ -171,15 +162,16 @@ test('applies the exact RGB amount and inline settings together, clearing stale 
   const ui = render(<ReceiveScreen navigation={navigation} route={{ params: { selectedAsset: rgbToken } }} />);
   await generate();
   expect(ui.getByLabelText('Copy RGB invoice')).toBeTruthy();
-  expect(ui.getByRole('button', { name: 'Invoice options, Standard, 1 hour, 1 confirmation', expanded: false })).toBeTruthy();
+  expect(ui.getByRole('button', { name: 'Options, On-chain · 1 hour · Standard', expanded: false })).toBeTruthy();
   expect(ui.getAllByLabelText('Payment network: Mutinynet')).toHaveLength(1);
 
   const viewOrder = JSON.stringify(ui.toJSON());
-  const elementPositions = ['Change RGB asset, USD RGB', 'Payment network: Mutinynet', 'Amount (USD)', 'receive-qr',
-    'Share RGB invoice', 'Copy RGB invoice', 'Invoice options'].map(label => viewOrder.indexOf(label));
+  const elementPositions = ['Receive USD RGB · RGB. Change asset', 'Add amount in USD', 'Payment network: Mutinynet', 'receive-qr',
+    'Waiting for USD', 'Share RGB invoice', 'Copy RGB invoice', 'Options, On-chain'].map(label => viewOrder.indexOf(label));
   expect(elementPositions.every(position => position >= 0)).toBe(true);
   expect(elementPositions).toEqual([...elementPositions].sort((a, b) => a - b));
 
+  fireEvent.press(ui.getByLabelText('Add amount in USD'));
   const input = ui.getByLabelText('Amount (USD)');
   fireEvent.changeText(input, '1.0000001');
   expect(ui.queryByTestId('receive-qr')).toBeNull();
@@ -190,7 +182,7 @@ test('applies the exact RGB amount and inline settings together, clearing stale 
   expect(mockRgbInvoice).toHaveBeenCalledTimes(1);
 
   fireEvent.changeText(input, '1,250001');
-  fireEvent.press(ui.getByRole('button', { name: /Invoice options/ }));
+  fireEvent.press(ui.getByRole('button', { name: /^Options/ }));
   fireEvent.press(ui.getByLabelText('Private'));
   fireEvent.press(ui.getByLabelText('1 day'));
   fireEvent.press(ui.getByLabelText('3 blocks'));
@@ -199,7 +191,11 @@ test('applies the exact RGB amount and inline settings together, clearing stale 
   expect(mockRgbInvoice).toHaveBeenLastCalledWith({ asset_id: rgbToken.asset_id,
     amount: 1_250_001, witness: false, duration_seconds: 86_400, min_confirmations: 3 });
   expect(ui.getByText(updated)).toBeTruthy();
-  expect(ui.getByText('Private · 1 day · 3 confirmations')).toBeTruthy();
+  expect(ui.getByText('On-chain · 1 day · Private · 3 confirmations')).toBeTruthy();
+  expect(ui.queryByLabelText('Amount (USD)')).toBeNull();
+  expect(ui.getByLabelText('Edit amount, 1,250001 USD')).toBeTruthy();
+  expect(ui.getByText('Waiting for 1,250001 USD')).toBeTruthy();
+  expect(ui.getByText(/^Keep Rate open: your phone has to accept this transfer/)).toBeTruthy();
 });
 
 test('a late RGB invoice never replaces a different asset request', async () => {
@@ -211,7 +207,7 @@ test('a late RGB invoice never replaces a different asset request', async () => 
   await generate();
   expect(mockRgbInvoice).toHaveBeenLastCalledWith(expect.objectContaining({ asset_id: rgbToken.asset_id }));
 
-  fireEvent.press(ui.getByLabelText('Change RGB asset, USD RGB'));
+  fireEvent.press(ui.getByLabelText('Receive USD RGB · RGB. Change asset'));
   fireEvent.press(ui.getByRole('radio', { name: /Any RGB asset/ }));
   await generate();
   await act(async () => { finishOldInvoice({ invoice: 'rgb:stale-invoice-from-old-asset' }); });
@@ -225,18 +221,64 @@ test('an RGB Lightning request uses asset units and keeps expiry inline without 
   mockAssets = [{ ...rgbToken, ...tokenBalance }];
   const ui = render(<ReceiveScreen navigation={navigation} route={{ params: { selectedAsset: rgbToken } }} />);
   await generate();
-  fireEvent.press(ui.getByLabelText(/Change receive network/));
-  fireEvent.press(ui.getByText('Choose RGB Lightning'));
+  fireEvent.press(ui.getByRole('button', { name: /^Options/ }));
+  fireEvent.press(ui.getByLabelText('The sender pays with: On-chain. Change'));
+  fireEvent.press(ui.getByRole('radio', { name: 'Lightning' }));
   await generate();
-  expect(ui.getByRole('button', { name: 'Invoice options, 1 hour', expanded: false })).toBeTruthy();
-  fireEvent.press(ui.getByRole('button', { name: /Invoice options/ }));
+  expect(ui.getByRole('button', { name: 'Options, Lightning · 1 hour' })).toBeTruthy();
+  fireEvent.press(ui.getByRole('button', { name: /^Options/ }));
   expect(ui.queryByText('Invoice type')).toBeNull();
   expect(ui.queryByText('Confirmations')).toBeNull();
+  fireEvent.press(ui.getByLabelText('Add amount in USD'));
   fireEvent.changeText(ui.getByLabelText('Amount (USD)'), '0.000001');
   fireEvent.press(ui.getByLabelText('10 min'));
   fireEvent.press(ui.getByLabelText('Update invoice'));
   await generate();
   expect(mockRgbLightningInvoice).toHaveBeenLastCalledWith({ asset: rgbToken.asset_id, assetAmount: 1, expirySeconds: 600, description: 'Receive USD' });
+});
+
+test('leaving the amount field unchanged keeps the current invoice', async () => {
+  mockConnected.RGB = true;
+  mockAssets = [{ ...rgbToken, ...tokenBalance }];
+  const ui = render(<ReceiveScreen navigation={navigation} route={{ params: { selectedAsset: rgbToken } }} />);
+  await generate();
+  fireEvent.press(ui.getByLabelText('Add amount in USD'));
+  fireEvent(ui.getByLabelText('Amount (USD)'), 'blur');
+  expect(ui.queryByLabelText('Amount (USD)')).toBeNull();
+  expect(ui.getByText(mockRgbCode)).toBeTruthy();
+  expect(mockRgbInvoice).toHaveBeenCalledTimes(1);
+});
+
+test('goes back to bitcoin from the same selector', async () => {
+  mockConnected.RGB = true;
+  mockConnected.SPARK = true;
+  mockAssets = [{ ...rgbToken, ...tokenBalance }];
+  const ui = render(<ReceiveScreen navigation={navigation} route={{ params: { selectedAsset: rgbToken } }} />);
+  await generate();
+  fireEvent.press(ui.getByLabelText('Receive USD RGB · RGB. Change asset'));
+  fireEvent.press(ui.getByRole('radio', { name: /^Bitcoin/ }));
+  expect(ui.queryByText(mockRgbCode)).toBeNull();
+  await generate();
+  expect(ui.getByLabelText('Receive Bitcoin. Change asset')).toBeTruthy();
+  expect(ui.getByLabelText('Share Payment request')).toBeTruthy();
+  expect(ui.getByLabelText('Add requested amount')).toBeTruthy();
+});
+
+test('without RGB there is no asset to choose', async () => {
+  mockConnected.SPARK = true;
+  const ui = render(<ReceiveScreen navigation={navigation} />);
+  await generate();
+  expect(ui.getByLabelText('Receive Bitcoin')).toBeTruthy();
+  expect(ui.queryByLabelText(/Change asset/)).toBeNull();
+});
+
+test('a new code is created from the options', async () => {
+  mockConnected.RGB = true;
+  const ui = render(<ReceiveScreen navigation={navigation} route={{ params: { selectedAsset: rgbToken } }} />);
+  await generate();
+  fireEvent.press(ui.getByRole('button', { name: /^Options/ }));
+  await act(async () => { fireEvent.press(ui.getByText('Create a new code')); });
+  expect(mockRgbInvoice).toHaveBeenCalledTimes(2);
 });
 
 test('hides an expired RGB QR and its copy/share actions using the returned deadline', async () => {
@@ -254,8 +296,9 @@ test('hides an expired RGB QR and its copy/share actions using the returned dead
 async function openArkadeRequest() {
   mockConnected.ARKADE = true;
   const ui = render(<ReceiveScreen navigation={navigation} route={{ params: { prefilledAmountSat: 10_000 } }} />);
-  fireEvent.press(ui.getByLabelText(/Change receive options/));
-  fireEvent.press(ui.getByText('Choose Arkade Lightning'));
+  fireEvent.press(ui.getByRole('button', { name: /^Options/ }));
+  fireEvent.press(ui.getByLabelText(/^You receive Lightning in/));
+  fireEvent.press(ui.getByRole('radio', { name: /^Arkade/ }));
   await generate();
   return ui;
 }

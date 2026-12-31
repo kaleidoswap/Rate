@@ -103,7 +103,7 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
         const v = activityIcon(item.type);
         const vColor = activityToneColor(v.tone, theme);
         const st = ACTIVITY_STATUS_VISUAL[item.status];
-        const progressLabel = item.status === 'pending' && item.rgbTransfer
+        const progressLabel = item.status !== 'confirmed' && item.rgbTransfer
             ? rgbTransferProgressLabel(item.rgbTransfer) : st.label;
         const hasAmount = item.amount !== '';
         const label = activityTypeLabel(item);

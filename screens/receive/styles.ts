@@ -92,39 +92,31 @@ export const createReceiveStyles = (theme: ThemeType) => StyleSheet.create({
   },
 
   // QR Section
-  assetTabs: {
+  assetSelector: {
+    alignSelf: 'center',
+    maxWidth: '100%',
     flexDirection: 'row',
-    gap: theme.spacing[2],
-    marginBottom: theme.spacing[2.5],
-    zIndex: 20,
-    elevation: 20,
-  },
-  assetTab: {
-    flex: 1,
-    flexDirection: 'row',
+    alignItems: 'center',
     gap: theme.spacing[2],
     minHeight: 44,
-    paddingVertical: theme.spacing[2],
-    paddingHorizontal: theme.spacing[3],
+    paddingHorizontal: theme.spacing[4],
+    marginBottom: theme.spacing[2],
     borderRadius: theme.borderRadius.full,
     borderWidth: 1,
     borderColor: theme.colors.border.light,
     backgroundColor: theme.colors.surface.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  assetTabText: {
+  assetSelectorText: {
+    flexShrink: 1,
     fontSize: theme.typography.fontSize.base,
     fontWeight: '600',
-    color: theme.colors.text.secondary,
-    flexShrink: 1,
+    color: theme.colors.text.primary,
   },
-  btcAlternativeTab: {
-    flex: 0,
-    flexGrow: 0,
-    flexShrink: 0,
-    flexBasis: 'auto',
-    paddingHorizontal: theme.spacing[3.5],
+  assetSelectorNote: {
+    textAlign: 'center',
+    fontSize: theme.typography.fontSize.xs,
+    color: theme.colors.text.secondary,
+    marginBottom: theme.spacing[2],
   },
   qrSection: {
     backgroundColor: 'transparent',
@@ -143,26 +135,6 @@ export const createReceiveStyles = (theme: ThemeType) => StyleSheet.create({
     marginBottom: 0,
   },
 
-  // Top bar above the QR (title on the left, small refresh on the right)
-  qrTopBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    width: '100%',
-    gap: theme.spacing[2],
-    marginBottom: theme.spacing[3],
-    minHeight: 42,
-  },
-  qrRefreshBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: theme.borderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.surface.secondary,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border.light,
-  },
   qrStreamHint: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -186,12 +158,6 @@ export const createReceiveStyles = (theme: ThemeType) => StyleSheet.create({
   rgbAmount: {
     marginTop: theme.spacing[2],
     marginBottom: theme.spacing[3],
-  },
-  rgbOpenAmount: {
-    color: theme.colors.text.secondary,
-    fontSize: theme.typography.fontSize.sm,
-    textAlign: 'center',
-    marginTop: theme.spacing[2],
   },
   rgbInvoiceDraft: {
     flexDirection: 'row',
@@ -230,54 +196,31 @@ export const createReceiveStyles = (theme: ThemeType) => StyleSheet.create({
     fontWeight: '500',
     color: theme.colors.text.secondary,
   },
-  // Options pill above the QR, and the sheet it opens.
-  optionsPill: {
+  addAmount: {
     alignSelf: 'center',
     maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing[1.5],
+    gap: theme.spacing[2],
     minHeight: 40,
     paddingHorizontal: theme.spacing[4],
-    marginBottom: theme.spacing[2],
+    marginBottom: theme.spacing[1],
     borderRadius: theme.borderRadius.full,
-    backgroundColor: theme.colors.surface.primary,
     borderWidth: 1,
     borderColor: theme.colors.border.light,
+    backgroundColor: theme.colors.surface.primary,
   },
-  optionsPillAsset: {
-    fontSize: theme.typography.fontSize.sm,
-    fontWeight: '700',
-    color: theme.colors.text.primary,
-  },
-  optionsPillSummary: {
-    flexShrink: 1,
-    fontSize: theme.typography.fontSize.sm,
-    color: theme.colors.text.secondary,
-  },
-  optionsCaption: {
-    fontSize: theme.typography.fontSize.xs,
-    fontWeight: '700',
-    color: theme.colors.text.tertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
+  networkLabel: {
     marginBottom: theme.spacing[2],
-    marginTop: theme.spacing[2],
   },
-  optionsDone: {
-    minHeight: 48,
-    marginTop: theme.spacing[4],
+  amountHeadlineRow: {
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: theme.borderRadius.lg,
-    backgroundColor: theme.colors.primary[500],
-  },
-  optionsDoneText: {
-    fontSize: theme.typography.fontSize.base,
-    fontWeight: '700',
-    color: theme.colors.text.inverse,
+    marginBottom: theme.spacing[1],
   },
   amountHeadline: {
+    flexShrink: 1,
     fontSize: theme.typography.fontSize['3xl'],
     fontWeight: '700',
     color: theme.colors.text.primary,

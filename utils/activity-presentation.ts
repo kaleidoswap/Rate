@@ -47,7 +47,7 @@ export function activityTypeLabel(item: ActivityItem): string {
   const onchainKind = item.source === 'onchain' ? rgbOnchainKindLabel(item.kind) : null;
   if (onchainKind) return onchainKind;
   switch (item.type) {
-    case 'receive': return 'Received';
+    case 'receive': return item.rgbTransfer && item.status === 'failed' ? 'Incoming transfer' : 'Received';
     case 'send': return 'Payment';
     case 'swap': return 'Swap';
     case 'issuance': return item.kind === 'Inflation' ? 'Inflation' : 'Issuance';

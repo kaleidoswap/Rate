@@ -92,6 +92,9 @@ describe('transfers', () => {
     expect(isExpiredRgbInvoice({ status: 'failed', direction: 'incoming', txid: undefined })).toBe(true);
     expect(isExpiredRgbInvoice({ status: 'failed', direction: 'outgoing', txid: undefined })).toBe(false);
     expect(isExpiredRgbInvoice({ status: 'failed', direction: 'incoming', txid: 'tx' })).toBe(false);
+    // Refused before its expiry, as a phone that can't take the asset does.
+    expect(isExpiredRgbInvoice({ status: 'failed', direction: 'incoming', updatedAt: 100, expiration: 200 })).toBe(false);
+    expect(isExpiredRgbInvoice({ status: 'failed', direction: 'incoming', updatedAt: 201, expiration: 200 })).toBe(true);
   });
 });
 

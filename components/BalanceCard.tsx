@@ -9,6 +9,8 @@ import { NetworkIcon } from './NetworkIcon';
 import { AmountText } from './AmountText';
 import { Skeleton } from './Skeleton';
 import { formatUsd, type BreakdownAssetRow } from '../utils/portfolio';
+import { useForegroundClock } from '../hooks/useForegroundClock';
+import { updatedLabel } from '../utils/updated-label';
 
 interface ProtocolBalance {
     confirmed: number;
@@ -27,6 +29,8 @@ interface BalanceCardProps {
     lastUpdatedAt?: number;
     /** Sats on test networks: no value, never part of the total. */
     testBtc?: number;
+    /** Everything shown is on test networks: the figure above is test money. */
+    testOnly?: boolean;
     /** Accounts on a test network, with the network's name. */
     testNetworks?: Partial<Record<'RGB' | 'SPARK' | 'ARKADE' | 'BARK', string>>;
     /** Other assets, listed under the bitcoin rows (see breakdownAssetRows). */
@@ -69,6 +73,11 @@ interface BalanceCardProps {
 }
 
 
+/** Its own component, so the clock redraws this line and not the whole card. */
+const UpdatedLine: React.FC<{ at: number; style: any }> = ({ at, style }) => (
+    <Text style={style}>{updatedLabel(at, useForegroundClock())}</Text>
+);
+
 const CONTROL_HIT_SLOP = { top: 7, bottom: 7, left: 7, right: 7 };
 
 const PROTOCOL_DISPLAY: Array<{ key: string; label: string; color: string }> = [
@@ -87,6 +96,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     stale = false,
     lastUpdatedAt,
     testBtc = 0,
+    testOnly = false,
     testNetworks = {},
     assetRows = [],
     holdingBalance = false,
@@ -140,6 +150,9 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
         return () => animation.stop?.();
     }, [primaryText, reduceMotion, amountOpacity]);
     const useDenominated = primaryText !== undefined;
+    const testNames = Array.from(new Set(Object.entries(testNetworks)
+        .filter(([account, name]) => !!name && (account === 'LN' || !!byProtocol?.[account as keyof typeof byProtocol]))
+        .map(([, name]) => name))).join(', ');
     // Filter to only protocols with balance data
     const activeProtocols = byProtocol
         ? PROTOCOL_DISPLAY.filter(p => byProtocol[p.key as keyof typeof byProtocol])
@@ -238,6 +251,12 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                     {buttonBusy && <ActivityIndicator size="small" accessibilityLabel="Updating balance" color={theme.colors.text.secondary} />}
                 </View>
             </View>
+            {testOnly && !loading && (
+                <View style={styles.testBadge}>
+                    <Ionicons name="flask-outline" size={12} color={theme.colors.warning[500]} />
+                    <Text style={styles.testBadgeText}>{testNames ? `Test network · ${testNames}` : 'Test network'}</Text>
+                </View>
+            )}
             <Animated.View style={[styles.totalBalanceContainer, { opacity: amountOpacity }]}>
                 {loading ? (
                     <>
@@ -278,6 +297,14 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                         </AmountText>
                     </>
                 )}
+                {!loading && pendingBtc > 0 && <Text style={styles.subLine}>
+                    {hideAmounts ? 'Some funds are not available yet' : `${formatSatoshis(pendingBtc)} ${bitcoinUnit} not available yet`}
+                </Text>}
+                {!loading && !testOnly && testBtc > 0 && <Text style={styles.subLine}>
+                    {hideAmounts ? 'Test funds are not in the total' : `${formatSatoshis(testBtc)} ${bitcoinUnit} in test funds, not in the total`}
+                </Text>}
+                {!loading && !syncing && stale ? <Text accessibilityLiveRegion="polite" style={[styles.subLine, { color: theme.colors.warning[500] }]}>Balance may be incomplete</Text>
+                    : !loading && !!lastUpdatedAt && <UpdatedLine at={lastUpdatedAt} style={styles.subLine} />}
                 {/* The details toggle reads as words, not a twin of the refresh
                     button: one control per corner job. */}
                 {hasBreakdown && (
@@ -296,8 +323,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                         />
                     </TouchableOpacity>
                 )}
-                {/* Only the figure (and its equivalent) under the balance; status, pending and
-                    test funds are in the details. Slow accounts are named there. */}
+                {/* Slow accounts are named in the details only. */}
                 {showBreakdown && syncing && slow && <Text accessibilityLiveRegion="polite" style={styles.subLine}>
                     Still syncing{pendingAccounts.length ? ` · ${pendingAccounts.join(', ')}` : ''}
                 </Text>}
@@ -314,14 +340,9 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                         {pendingBtc > 0 && <Text style={styles.subLine}>Some funds are still confirming.</Text>}
                     </View>
                 )}
-                {showBreakdown && !loading && !syncing && (stale || lastUpdatedAt) && <Text accessibilityLiveRegion="polite" style={[styles.subLine, stale && { color: theme.colors.warning[500] }]}>
-                    {stale ? 'Balance may be incomplete' : 'Updated'}{lastUpdatedAt ? ` · ${new Date(lastUpdatedAt).toLocaleString()}` : ''}
+                {showBreakdown && !loading && !syncing && !!lastUpdatedAt && <Text style={styles.subLine}>
+                    {`Updated · ${new Date(lastUpdatedAt).toLocaleString()}`}
                 </Text>}
-                {showBreakdown && !loading && testBtc > 0 && (
-                    <Text style={styles.subLine}>
-                        Test funds · {hideAmounts ? '••••' : `${formatSatoshis(testBtc)} ${bitcoinUnit}`}
-                    </Text>
-                )}
             </Animated.View>
 
             {/* Per-network breakdown — vertical row list, collapsed behind the
@@ -437,6 +458,16 @@ const makeStyles = (theme: typeof import('../theme').theme) => StyleSheet.create
         alignItems: 'center', paddingTop: theme.spacing[2], paddingBottom: theme.spacing[3],
     },
     primaryBalance: { width: '100%', minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+    testBadge: {
+        flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: theme.spacing[1.5],
+        paddingHorizontal: theme.spacing[2.5], paddingVertical: theme.spacing[1], marginTop: theme.spacing[2],
+        borderRadius: theme.borderRadius.full, backgroundColor: theme.colors.warning[500] + '22',
+    },
+    testBadgeText: {
+        fontSize: theme.typography.fontSize.xs,
+        fontWeight: theme.typography.fontWeight.semibold,
+        color: theme.colors.text.primary,
+    },
     subLine: {
         fontSize: theme.typography.fontSize.xs,
         color: theme.colors.text.secondary,

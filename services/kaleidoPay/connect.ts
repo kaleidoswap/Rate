@@ -3,6 +3,7 @@
  * network, so every account offers only what it can actually pay. Synced before every
  * review (see syncPayAccounts). Also tells Receive which chain each account is on.
  */
+import { rgbInvoiceDisplay, type RgbInvoiceDisplay } from '../../utils/rgb-invoice-display';
 import { useEffect } from 'react';
 import { protocolManager, rgbAccountProtocol } from '../protocols';
 import { MobileSparkAdapter } from '../protocols/MobileSparkAdapter';
@@ -167,10 +168,11 @@ export function arkadeReceiveOptions(): ArkadeLightningReceiveOptions | null {
 }
 
 /** Read the request before the user enters review; blank-asset invoices need an explicit choice. */
-export async function inspectRgbRequest(invoice: string): Promise<{ asset: RgbRequestAsset | null; choices: RgbRequestAsset[]; bitcoinAvailable?: number }> {
+export async function inspectRgbRequest(invoice: string): Promise<{ asset: RgbRequestAsset | null; choices: RgbRequestAsset[]; bitcoinAvailable?: number; display: RgbInvoiceDisplay }> {
   const adapter = rgbInvoiceWallet();
   if (!adapter?.decodeRgbInvoice) throw new Error('Connect your RGB wallet to read this invoice.');
   const decoded = await adapter.decodeRgbInvoice({ invoice });
+  const display = rgbInvoiceDisplay(decoded);
   let bitcoinAvailable: number | undefined;
   try {
     const balance = await adapter.getBtcBalance();
@@ -183,10 +185,10 @@ export async function inspectRgbRequest(invoice: string): Promise<{ asset: RgbRe
       return Number.isSafeInteger(available) && available >= 0 ? { ...asset, available } : asset;
     } catch { return asset; } // Unknown must not look like a zero balance.
   };
-  if (decoded?.asset_id) return { asset: await withBalance(await prepareRgbRequest(invoice)), choices: [], bitcoinAvailable };
+  if (decoded?.asset_id) return { asset: await withBalance(await prepareRgbRequest(invoice)), choices: [], bitcoinAvailable, display };
   const assets = await adapter.listAssets?.() ?? [];
   const choices = assets.filter(a => a.id !== 'BTC' && Number(a.balance?.available ?? a.balance?.spendable ?? 0) > 0)
     .map(a => ({ id: a.id, ticker: a.ticker || 'RGB', precision: a.precision ?? 0,
       ...(decoded?.assignment?.type === 'Fungible' && Number(decoded.assignment.value) > 0 ? { amount: Number(decoded.assignment.value) } : {}) }));
-  return { asset: null, choices: await Promise.all(choices.map(withBalance)), bitcoinAvailable };
+  return { asset: null, choices: await Promise.all(choices.map(withBalance)), bitcoinAvailable, display };
 }

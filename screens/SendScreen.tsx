@@ -1,9 +1,11 @@
 import { makerSendOffers, makerRoot, loadMakerCatalog } from '../services/makerRoutes';
 import { arkadeReceiveOptions } from '../services/kaleidoPay/connect';
 import { rgbAmountUnits } from '../utils/rgb-amount';
-import { paymentPollingRemaining, awaitingOnchainConfirmation, paymentPresentation } from '../utils/payment-presentation';
+import { STATUS_POLL_LIMIT_MS, paymentPollingRemaining, awaitingOnchainConfirmation, ESTIMATED_FEE_LABEL, feeLabel, paymentPresentation } from '../utils/payment-presentation';
 import { checkOnchainConfirmation } from '../services/kaleidoPay/onchainConfirmation';
 import { PaymentOutcome } from '../components/payments/PaymentOutcome';
+import { PaymentRecordMenu } from '../components/payments/PaymentRecordMenu';
+import type { RgbInvoiceDisplay } from '../utils/rgb-invoice-display';
 // screens/SendScreen.tsx
 //
 // The one way to pay. Whatever is entered (Lightning invoice or address, BOLT12
@@ -68,7 +70,6 @@ interface ReviewedPrice { offerId: string; assetId: string; total: number; netwo
 
 // Re-checks of an unresolved payment: quick at first, then every 15 s, for at most 10 minutes.
 const STATUS_POLL_DELAYS_MS = [3_000, 5_000, 10_000, 15_000];
-const STATUS_POLL_LIMIT_MS = 10 * 60_000;
 
 /** How long before a price expires the review starts counting down. */
 const PRICE_WARNING_MS = 15_000;
@@ -152,6 +153,8 @@ export default function SendScreen({ navigation, route }: Props) {
   const [rgbChoices, setRgbChoices] = useState<RgbRequestAsset[]>([]);
   const [rgbReading, setRgbReading] = useState(false);
   const [rgbBitcoin, setRgbBitcoin] = useState<number>();
+  // As the wallet decoded it, kept with its invoice so it can't describe another one.
+  const [rgbDecoded, setRgbDecoded] = useState<{ invoice: string; display?: RgbInvoiceDisplay }>();
   const [rgbInspection, setRgbInspection] = useState(0);
   const [rgbAsset, setRgbAsset] = useState<RgbRequestAsset | null>(null);
   // A Spark address can be paid in bitcoin or in a Spark token the wallet holds (e.g. USDB).
@@ -173,6 +176,8 @@ export default function SendScreen({ navigation, route }: Props) {
   const [offerRevision, setOfferRevision] = useState(0);
   const [attempt, setAttempt] = useState<PaymentAttempt | null>(null);
   const [statusTimedOut, setStatusTimedOut] = useState(false);
+  const [nextCheckAt, setNextCheckAt] = useState<number>();
+  const [showInvoice, setShowInvoice] = useState(false);
   const [statusChecking, setStatusChecking] = useState(false);
   const [journalReady, setJournalReady] = useState(false);
   const [journalUnreadable, setJournalUnreadable] = useState(false);
@@ -261,12 +266,12 @@ export default function SendScreen({ navigation, route }: Props) {
   useEffect(() => { setRgbAsset(null); setAssetAmount(''); setSparkToken(null); }, [input]);
   useEffect(() => {
     let active = true;
-    setRgbChoices([]); setRgbBitcoin(undefined);
+    setRgbChoices([]); setRgbBitcoin(undefined); setRgbDecoded(undefined);
     if (target?.kind !== 'rgb') { setRgbReading(false); return; }
     setError('');
     setRgbReading(true);
     void inspectRgbRequest(target.rgbInvoice!).then(result => {
-      if (active) { setRgbAsset(result.asset); setRgbChoices(result.choices); setRgbBitcoin(result.bitcoinAvailable); if (!result.asset && !result.choices.length) setError('No spendable RGB assets in the connected wallet.'); }
+      if (active) { setRgbDecoded({ invoice: target.rgbInvoice!, display: result.display }); setRgbAsset(result.asset); setRgbChoices(result.choices); setRgbBitcoin(result.bitcoinAvailable); if (!result.asset && !result.choices.length) setError('No spendable RGB assets in the connected wallet.'); }
     }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setRgbReading(false); });
     return () => { active = false; };
   }, [input, rgbInspection]);
@@ -315,7 +320,9 @@ export default function SendScreen({ navigation, route }: Props) {
       await checkStatusRef.current(round > 0);
       if (!active) return;
       if (Date.now() >= until) { setStatusTimedOut(true); return; }
-      timer = setTimeout(() => void poll(round + 1), STATUS_POLL_DELAYS_MS[Math.min(round, STATUS_POLL_DELAYS_MS.length - 1)]);
+      const delay = STATUS_POLL_DELAYS_MS[Math.min(round, STATUS_POLL_DELAYS_MS.length - 1)];
+      setNextCheckAt(Date.now() + delay);
+      timer = setTimeout(() => void poll(round + 1), delay);
     };
     void prepareKaleidoPay().then(() => { if (active) void poll(0); }).catch(() => { if (active) void poll(0); });
     return () => { active = false; clearTimeout(timer); clearTimeout(deadlineTimer); };
@@ -324,7 +331,8 @@ export default function SendScreen({ navigation, route }: Props) {
 
   const selected = offers.find(o => o.id === selectedId);
   const quote = selected?.quote;
-  const feeOptions = selected && RGB_ONCHAIN_SOURCES.has(selected.route.sourceId) ? rgbL1FeeOptions() : null;
+  const feeOptions = selected && RGB_ONCHAIN_SOURCES.has(selected.route.sourceId)
+    ? rgbL1FeeOptions(selected.route.sourceId === 'rgb-asset' ? 'asset' : 'bitcoin') : null;
   const zeroRgbFeeBalance = selected?.route.sourceId === 'rgb-asset' && rgbBitcoin === 0
     && (quote?.feeSat ?? 0) > 0 && !!feeOptions;
   const spend = quote ? quoteSpend(quote) : null;
@@ -508,7 +516,7 @@ export default function SendScreen({ navigation, route }: Props) {
       || unresolvedAttempt(attempt) || !isCurrent()) return;
     paying.current = true; setBusy(true); setError('');
     const recipient = preview.request.asset ? formatSpend(preview.request.asset.amount, preview.request.asset) : formatSats(preview.request.amountSat);
-    const next: PaymentAttempt = { destinationRail: selected.route.to, network: paymentAccountNetwork(selected.route.sourceId) ?? preview.request.network, recipientName, feeDisplay: spend ? (selected.route.sourceId === 'rgb-asset' ? `~${selected.quote?.feeSat ?? 0} sats (BTC)` : displaySpend(spend.fee, spend.asset)) : undefined, accountName: selected.accountName || selected.provider, id: Crypto.randomUUID(), sourceId: selected.route.sourceId, provider: selected.provider, total, recipient, createdAt: Date.now(), status: 'pending' };
+    const next: PaymentAttempt = { destinationRail: selected.route.to, network: paymentAccountNetwork(selected.route.sourceId) ?? preview.request.network, recipientName, feeDisplay: spend ? (selected.route.sourceId === 'rgb-asset' ? `~${formatSats(selected.quote?.feeSat ?? 0)}` : displaySpend(spend.fee, spend.asset)) : undefined, accountName: selected.accountName || selected.provider, id: Crypto.randomUUID(), sourceId: selected.route.sourceId, provider: selected.provider, total, recipient, createdAt: Date.now(), status: 'pending' };
     try {
       await beginPaymentAttempt(walletId, next); // No send unless the recovery record is durable.
     } catch {
@@ -543,7 +551,7 @@ export default function SendScreen({ navigation, route }: Props) {
     } catch (e) {
       const notSent = e instanceof PaymentNotSentError;
       const detail = notSent ? `${e.message}${/Nothing was sent\.$/.test(e.message) ? '' : ' Nothing was sent.'}` : 'Payment status needs checking. Don’t pay this twice.';
-      const updated: PaymentAttempt = { ...next, status: notSent ? 'failed' : 'unknown', detail, ...(notSent && e.recovery ? { recovery: e.recovery } : {}) };
+      const updated: PaymentAttempt = { ...next, status: notSent ? 'failed' : 'unknown', detail, ...(notSent ? { notSent: true } : {}), ...(notSent && e.recovery ? { recovery: e.recovery } : {}) };
       if (sameWallet()) { setAttempt(updated); resultCue(updated.status); setError(detail); }
       logForContact(updated.status, updated.reference);
       try { await updatePaymentAttempt(walletId, updated); } catch { /* The durable pending record forces a status check on reopen. */ }
@@ -579,7 +587,6 @@ export default function SendScreen({ navigation, route }: Props) {
       const result = await checkOnchainConfirmation({ ...attempt, ...(attempt.status === 'completed' ? {} : providerResult) });
       // A background result is dropped when nothing changed, or the record changed meanwhile (checked, dismissed).
       if (attemptRef.current !== attempt) return;
-      if (!quiet && result.status === 'unknown') setError(result.detail || 'No payment receipt is available yet. Check Activity; don\'t pay this twice.');
       const updated = { ...attempt, ...result, lastCheckedAt: Date.now(), checkFailed: false };
       if (!await updatePaymentAttempt(walletId, updated)) return;
       if (attemptRef.current !== attempt) return;
@@ -674,7 +681,7 @@ export default function SendScreen({ navigation, route }: Props) {
   const card = { padding: t.spacing[4], borderRadius: t.borderRadius.lg, backgroundColor: t.colors.surface.primary, borderWidth: 1, borderColor: t.colors.border.light, gap: t.spacing[3] };
   const row = (label: string, value: string) => <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: t.spacing[3] }}><Text style={muted}>{label}</Text><AmountText style={{ ...text, textAlign: 'right', flexShrink: 1 }}>{value}</AmountText></View>;
   const railIcon = (r: string) => ({ ln: 'lightning', btc: 'onchain', ark: 'arkade', spark: 'spark', rgb: 'rgb' } as Record<string, string>)[railOf(r)] ?? railOf(r);
-  const recipientName = preview?.code.label || contactName || target?.label || (input.trim().length > 52 ? `${input.trim().slice(0, 18)}…${input.trim().slice(-10)}` : input.trim()) || 'Recipient';
+  const recipientName = preview?.code.label || contactName || target?.label || (rgbDecoded && rgbDecoded.invoice === target?.rgbInvoice ? rgbDecoded.display?.recipient : undefined) || (input.trim().length > 52 ? `${input.trim().slice(0, 18)}…${input.trim().slice(-10)}` : input.trim()) || 'Recipient';
   const feeText = (fee: number, asset: Parameters<typeof displaySpend>[1]) => fee === 0 ? 'No fee' : `+${displaySpend(fee, asset)}`;
 
   // Pay from: the ways to pay grouped by the account they spend from.
@@ -1010,6 +1017,8 @@ export default function SendScreen({ navigation, route }: Props) {
       const effectiveFeeSat = feeOption?.feeSat ?? quote?.feeSat;
       const feeFiat = effectiveFeeSat ? fiatOfSats(effectiveFeeSat) : '';
       const assetFiat = fiatOfAttempt({ recipient: amountLabel } as PaymentAttempt);
+      const rgbInvoice = preview.code.rgbInvoice ?? target?.rgbInvoice;
+      const invoiceDisplay = rgbDecoded?.invoice === rgbInvoice ? rgbDecoded?.display : undefined;
       const lowFeeBtc = effectiveFeeSat !== undefined && rgbBitcoin !== undefined && rgbBitcoin < effectiveFeeSat;
       const SPEED_ETA: Record<RgbFeeSpeed, string> = { slow: '~30 min', normal: '~10 min', fast: 'Next block' };
       return <View style={{ gap: t.spacing[4] }}>
@@ -1041,6 +1050,19 @@ export default function SendScreen({ navigation, route }: Props) {
           </View>
         </View>
 
+        {rgbInvoice && <View style={[card, { gap: t.spacing[2.5] }]}>
+          {!!invoiceDisplay?.expiresAt && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: t.spacing[3] }}>
+            <Text style={small}>Invoice expires</Text>
+            <Text style={{ ...text, fontSize: t.typography.fontSize.sm, fontWeight: '600' }}>{new Date(invoiceDisplay.expiresAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</Text>
+          </View>}
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: showInvoice }} hitSlop={8} onPress={() => setShowInvoice(v => !v)}
+            style={{ flexDirection: 'row', justifyContent: 'space-between', gap: t.spacing[3] }}>
+            <Text style={small}>Full invoice</Text>
+            <Text style={{ color: t.colors.primary[500], fontSize: t.typography.fontSize.sm, fontWeight: '600' }}>{showInvoice ? 'Hide' : 'Show'}</Text>
+          </TouchableOpacity>
+          {showInvoice && <Text selectable style={{ ...small, color: t.colors.text.secondary, fontFamily: t.typography.fontFamily.mono }}>{rgbInvoice}</Text>}
+        </View>}
+
         {/* Structured key-value summary card */}
         <View style={[card, { gap: t.spacing[2.5], padding: t.spacing[4] }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[3] }}>
@@ -1060,7 +1082,7 @@ export default function SendScreen({ navigation, route }: Props) {
           </View>
           <View style={{ height: 1, backgroundColor: t.colors.border.light, marginVertical: t.spacing[0.5] }} />
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing[3] }}>
-            <Text style={small}>Bitcoin network fee</Text>
+            <Text style={small}>{ESTIMATED_FEE_LABEL}</Text>
             <AmountText style={{ ...text, fontSize: t.typography.fontSize.sm, fontWeight: '600' }}>
               {effectiveFeeSat !== undefined ? `~${formatSats(effectiveFeeSat)}${feeFiat ? ` (${feeFiat})` : ''}` : 'Not available'}
             </AmountText>
@@ -1234,41 +1256,19 @@ export default function SendScreen({ navigation, route }: Props) {
     </>;
   };
 
-  const shareReceipt = (a: PaymentAttempt) => {
-    void Share.share({ message: [paymentPresentation(a).title, paymentPresentation(a).detail, `Amount ${a.recipient}`, `Recipient ${a.recipientName || 'Not recorded'}`, `Quoted fees ${a.feeDisplay ?? 'Not recorded'}`, `Quoted total ${a.total}`, `From ${a.accountName || a.provider}`, `Requested ${new Date(a.createdAt).toLocaleString()}`, a.reference && `Reference ${a.reference}`].filter(Boolean).join('\n') });
-  };
+  const receiptText = (a: PaymentAttempt) => [paymentPresentation(a).title, paymentPresentation(a).detail, `Amount ${a.recipient}`, `Recipient ${a.recipientName || 'Not recorded'}`, `Quoted fees ${a.feeDisplay ?? 'Not recorded'}`, `Quoted total ${a.total}`, `From ${a.accountName || a.provider}`, `Requested ${new Date(a.createdAt).toLocaleString()}`, a.reference && `Reference ${a.reference}`].filter(Boolean).join('\n');
+  const shareReceipt = (a: PaymentAttempt) => { void Share.share({ message: receiptText(a) }); };
 
   const renderResult = (a: PaymentAttempt) => {
     const done = a.status === 'completed';
     const chainWaiting = awaitingOnchainConfirmation(a);
     const failed = a.status === 'failed';
     const showVerify = (unresolvedAttempt(a) || chainWaiting) && !busy && !statusChecking;
-    const showRemove = unresolvedAttempt(a) && !busy;
     return <View style={{ gap: t.spacing[4] }}>
-      <PaymentOutcome attempt={a} fiatLabel={fiatOfAttempt(a)} busy={busy} statusChecking={statusChecking} statusTimedOut={statusTimedOut} error={error} demo={KALEIDOPAY_DEMO} expanded={receiptExpanded} onExpandedChange={setReceiptExpanded} />
+      <PaymentOutcome attempt={a} fiatLabel={fiatOfAttempt(a)} busy={busy} statusChecking={statusChecking} statusTimedOut={statusTimedOut} error={error} nextCheckAt={nextCheckAt} demo={KALEIDOPAY_DEMO} expanded={receiptExpanded} onExpandedChange={setReceiptExpanded} />
       <View style={{ gap: t.spacing[2.5] }}>
-        {(showVerify || showRemove) && (
-          <View style={{ flexDirection: 'row', gap: t.spacing[2.5] }}>
-            {showVerify && (
-              <Button
-                title={chainWaiting ? 'Check confirmation' : 'Verify payment'}
-                variant="secondary"
-                size="sm"
-                style={{ flex: 1 }}
-                onPress={() => void checkStatus()}
-              />
-            )}
-            {showRemove && (
-              <Button
-                title="Remove from Activity"
-                variant="secondary"
-                size="sm"
-                style={{ flex: 1 }}
-                onPress={removeFromActivity}
-              />
-            )}
-          </View>
-        )}
+        {showVerify && <Button title={chainWaiting ? 'Check confirmation' : a.lastCheckedAt ? 'Check again' : 'Verify payment'}
+          variant="secondary" fullWidth onPress={() => void checkStatus()} />}
         {done && receiptExpanded && <Button title="Share receipt" variant="ghost" onPress={() => shareReceipt(a)} />}
         {failed ? <Button
           title={a.recovery === 'replace-invoice' ? 'Replace invoice'
@@ -1286,7 +1286,9 @@ export default function SendScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.colors.background.primary }} edges={['left', 'right', 'bottom']}>
-      <ScreenHeader title={headerTitle} onBack={onBack} />
+      <ScreenHeader title={headerTitle} onBack={onBack}
+        rightAction={attempt && unresolvedAttempt(attempt) && !busy ? <PaymentRecordMenu text={receiptText(attempt)} removable={statusTimedOut}
+          onShare={() => shareReceipt(attempt)} onRemove={removeFromActivity} /> : undefined} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {crossChain && !attempt && !preview ? (
           <CrossChainSendPanel key={JSON.stringify([walletId, crossChain.normalized])} address={crossChain.normalized} family={crossChain.family} walletId={walletId} bitcoinUnit={bitcoinUnit}
@@ -1353,7 +1355,7 @@ export default function SendScreen({ navigation, route }: Props) {
             rows={celebrateAttempt ? [
               { label: 'From', value: celebrateAttempt.accountName || celebrateAttempt.provider || '' },
               { label: 'Total', value: celebrateAttempt.total },
-              ...(celebrateAttempt.feeDisplay ? [{ label: 'Fee', value: celebrateAttempt.feeDisplay }] : []),
+              ...(celebrateAttempt.feeDisplay ? [{ label: feeLabel(celebrateAttempt), value: celebrateAttempt.feeDisplay }] : []),
             ] : []}
             onDone={() => { setCelebrateAttempt(null); navigation.goBack(); }}
             secondary={{ label: 'See receipt', onPress: () => { setCelebrateAttempt(null); setReceiptExpanded(true); } }}

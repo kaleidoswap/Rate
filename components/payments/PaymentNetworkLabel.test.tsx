@@ -10,3 +10,7 @@ it('keeps ambiguous external addresses ambiguous', () => {
   const view = render(<PaymentNetworkLabel request="tb1qexample" />);
   expect(view.getByLabelText('Payment network: Testnet / Signet')).toBeTruthy();
 });
+it('names a test network and says nothing on mainnet', () => {
+  expect(render(<PaymentNetworkLabel request="" network="mutinynet" />).getByText('Test network · Mutinynet')).toBeTruthy();
+  expect(render(<PaymentNetworkLabel request="" network="mainnet" />).toJSON()).toBeNull();
+});
