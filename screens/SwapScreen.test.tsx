@@ -46,11 +46,16 @@ jest.mock('../components/HoldToConfirm', () => ({
 }));
 jest.mock('../components/mind/ExplainSheet', () => ({ ExplainButton: () => null }));
 jest.mock('../components/payments/ProviderSheet', () => ({ ProviderSheet: () => null }));
+jest.mock('../components/AssetCoin', () => ({ AssetCoin: () => null }));
+jest.mock('../components/Sheet', () => {
+  const { View, Text } = require('react-native');
+  return { Sheet: ({ visible, title, children }: { visible: boolean; title?: string; children: React.ReactNode }) => visible ? <View><Text>{title}</Text>{children}</View> : null };
+});
 jest.mock('../components/NetworkIcon', () => ({ NetworkIcon: () => null, networkIconForLabel: () => null }));
 jest.mock('../components', () => {
   const { View, Text, TouchableOpacity } = require('react-native');
   return {
-    Card: View, Input: View, MainHeader: () => null, AssetIcon: () => null, AssetSelector: () => null,
+    Card: View, Input: View, MainHeader: () => null, AssetIcon: () => null,
     PressableScale: TouchableOpacity,
     Sheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? <View>{children}</View> : null,
     AmountText: Text,
@@ -59,6 +64,8 @@ jest.mock('../components', () => {
   };
 });
 beforeEach(() => {
+  global.requestAnimationFrame = callback => setTimeout(() => callback(Date.now()), 16) as unknown as number;
+  global.cancelAnimationFrame = id => clearTimeout(id);
   jest.clearAllMocks();
   mockLoadMakerCatalog.mockReset().mockRejectedValue(new Error('no maker in this test'));
   mockUseFlashnet = false;
@@ -80,19 +87,18 @@ describe('the KaleidoSwap maker\'s routes', () => {
   test('fill the same two cards, with the amounts the swap takes instead of a list of routes', async () => {
     const navigate = jest.fn();
     const view = render(<SwapScreen navigation={{ navigate }} />);
-    await waitFor(() => expect(view.getByText('Min 10,000 · Max 1,900,000 sats')).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(view.getByText('You can swap from 10,000 sats to 1,900,000 sats')).toBeTruthy(), { timeout: 3000 });
     expect(view.queryByText('KaleidoSwap Routes')).toBeNull();
-    // Fees and the estimate are a section of their own, apart from the two amounts.
-    expect(view.getByText('Fees')).toBeTruthy();
-    expect(view.getByText('0.4%')).toBeTruthy();
-    expect(view.getByText('2,280 sats')).toBeTruthy();
     expect(view.getByText('Enter amount')).toBeTruthy();
 
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '20000');
     expect(view.getByText(/≈ 17,640/)).toBeTruthy(); // 20,000 − 0.4% − 2,280
-    expect(view.getByText('0.4% · 80 sats')).toBeTruthy();
+    expect(view.getByText('2,360 sats ($1.18)')).toBeTruthy(); // the maker's 80 and the network's 2,280
+    expect(view.getByText('about 20 min')).toBeTruthy();
     fireEvent.press(view.getByText('Review swap'));
     expect(view.getByText('Swap ≈ 17,640 sats')).toBeTruthy();
+    expect(view.getByText('Swap fee, 0.4%')).toBeTruthy();
+    expect(view.getByText('2,280 sats')).toBeTruthy();
   });
 
   test('a swap into Lightning without Spark on the network lands in Arkade and is funded from the on-chain wallet', async () => {
@@ -111,7 +117,7 @@ describe('the KaleidoSwap maker\'s routes', () => {
       await waitFor(() => expect(view.getByLabelText('Amount to receive in sats')).toBeTruthy(), { timeout: 3000 });
       fireEvent.changeText(view.getByLabelText('Amount to receive in sats'), '80000');
       fireEvent.press(view.getByText('Review swap'));
-      expect(view.getByText('You receive · Arkade')).toBeTruthy();
+      expect(view.getByText('Arkade')).toBeTruthy();
       await act(async () => { fireEvent.press(view.getByText(/^Swap 80,000/)); });
       expect(mockArkadeInvoice).toHaveBeenCalledWith(expect.objectContaining({ network: 'mainnet' }), 80_000);
       expect(mockCreateSubmarine).toHaveBeenCalledWith(expect.objectContaining({ invoice: 'lnbc800u1arkade', expected: 81_250, mnemonic: 'seed words', network: 'mainnet' }));
@@ -121,7 +127,8 @@ describe('the KaleidoSwap maker\'s routes', () => {
       await act(async () => { fireEvent.press(view.getByText(/^Swap 80,000/)); });
       expect(mockCreateSubmarine).toHaveBeenCalledTimes(1);
       expect(sendBtcOnchain).toHaveBeenCalledWith({ address: 'bc1plockup', amount: 81_350 });
-      expect(view.getByText('Swap started')).toBeTruthy();
+      // The sheet goes on with the swap itself.
+      expect(view.getAllByText('Sent, waiting for the network').length).toBeGreaterThan(0);
     } finally { arkade.mockRestore(); mockOnchainWallet = null; }
   });
 
@@ -141,13 +148,16 @@ describe('the KaleidoSwap maker\'s routes', () => {
     try {
       const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
       await waitFor(() => expect(view.getByLabelText('Amount to pay in USDT')).toBeTruthy(), { timeout: 3000 });
-      expect(view.getByText('Available: 25.00 USDT')).toBeTruthy();
+      expect(view.getByText('Available 25.00 USDT')).toBeTruthy();
+      fireEvent.press(view.getByLabelText('Set swap amount to MAX'));
+      await waitFor(() => expect(view.getByLabelText('Amount to pay in USDT').props.value).toBe('25'));
       fireEvent.changeText(view.getByLabelText('Amount to pay in USDT'), '30');
-      expect(view.getByText(/You have 25.00 USDT here/)).toBeTruthy();
+      expect(view.getByText('You have 25.00 USDT. This swap needs about 30.00 USDT.')).toBeTruthy();
+      expect(view.getByText('Not enough USDT')).toBeTruthy();
       fireEvent.changeText(view.getByLabelText('Amount to pay in USDT'), '20,5');
       fireEvent.press(view.getByText('Review swap'));
       await act(async () => { fireEvent.press(view.getByText(/^Swap ≈/)); });
-      expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ amount: 20_500_000, makerUrl: 'https://maker.example' }));
+      expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ amount: 20_500_000, makerUrl: 'https://maker.example', costSat: expect.any(Number) }));
       expect(pay).not.toHaveBeenCalled();
       expect(view.getByText('The final amounts are 20.50 USDT for 36,000 sats. Confirm to continue.')).toBeTruthy();
       await act(async () => { fireEvent.press(view.getByText('Swap 36,000 sats')); });
@@ -157,7 +167,7 @@ describe('the KaleidoSwap maker\'s routes', () => {
     } finally { [blocked, prepare, pay].forEach(spy => spy.mockRestore()); mockInventory.pop(); mockOnchainWallet = null; }
   });
 
-  test('a missing account is said before the review, not after the slide', async () => {
+  test('a missing account is said before the review, not after the hold', async () => {
     jest.spyOn(require('../services/kaleidoPay/connect'), 'receiveAccountChain').mockImplementation(account => (account === 'SPARK' ? 'mainnet' : undefined));
     const navigate = jest.fn();
     const view = render(<SwapScreen navigation={{ navigate }} />);
@@ -186,12 +196,23 @@ describe('the KaleidoSwap maker\'s routes', () => {
     const view = render(<SwapScreen navigation={{ navigate }} />);
     await waitFor(() => expect(view.getByLabelText('Amount to pay in sats')).toBeTruthy(), { timeout: 3000 });
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '5000');
-    expect(view.getByText('The smallest amount for this swap is 10,000 sats.')).toBeTruthy();
-    fireEvent.press(view.getByText('Review swap'));
+    fireEvent.press(view.getByText('The smallest swap is 10,000 sats'));
     fireEvent.changeText(view.getByLabelText('Amount to pay in sats'), '2000000');
-    expect(view.getByText('The largest amount for this swap is 1,900,000 sats.')).toBeTruthy();
+    fireEvent.press(view.getByText('The largest swap is 1,900,000 sats'));
+    expect(view.queryByText('Review swap')).toBeNull();
     expect(navigate).not.toHaveBeenCalled();
   });
+});
+
+test('a maker with nothing on sale is said by the button alone', async () => {
+  process.env.EXPO_PUBLIC_MAKER_URL = 'https://maker.example';
+  mockPairs.mockResolvedValue([]);
+  mockLoadMakerCatalog.mockResolvedValue({ url: 'https://maker.example', network: 'mainnet', halted: true, checkedAt: 0, routes: [] });
+  try {
+    const view = render(<SwapScreen navigation={{ navigate: jest.fn() }} />);
+    await waitFor(() => expect(view.getByText('Swaps unavailable')).toBeTruthy(), { timeout: 3000 });
+    expect(view.queryByText('Try again')).toBeNull();
+  } finally { delete process.env.EXPO_PUBLIC_MAKER_URL; }
 });
 
 test('MAX does not offer the wallet balance when Lightning capacity is zero', async () => {
@@ -327,14 +348,15 @@ test.each([
     expect(mockExecuteSwap).toHaveBeenCalledTimes(1);
     if (status === 'failed') {
       expect(view.getByText('Swap rejected')).toBeTruthy();
-      expect(view.queryByText('Swap complete')).toBeNull();
+      expect(view.queryByText('Swap completed')).toBeNull();
     } else if (status === 'pending') {
       expect(view.getByText('Not confirmed yet')).toBeTruthy();
-      expect(view.queryByText('Swap complete')).toBeNull();
+      expect(view.queryByText('Swap completed')).toBeNull();
       expect(view.queryByText('Try again')).toBeNull();
     } else {
-      expect(view.getByText('Swap complete')).toBeTruthy();
-      expect(view.getByText(`0.00001 BTC → ${display}`)).toBeTruthy();
+      expect(view.getByText('Swap completed')).toBeTruthy();
+      expect(view.getByText("0.00001 BTC")).toBeTruthy();
+      expect(view.getByText(display!)).toBeTruthy();
     }
     expect(mockState.swap.swapHistory[0]).toMatchObject({
       from_asset: 'BTC', to_asset: 'USDB', from_amount: 1000, to_amount: stored,

@@ -43,6 +43,8 @@ export interface MakerSwap {
   status: string
   /** The other half of an on-chain to on-chain swap. */
   pairedWith?: string
+  /** The half that is paid: what the whole swap costs, in sats, as shown when it was reviewed. */
+  costSat?: number
   /** reverse: this wallet was asked to pay the invoice. */
   paidAt?: number
   /** submarine: the lock send started; without `lockTxid` its outcome is unknown. */

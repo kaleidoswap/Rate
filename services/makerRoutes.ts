@@ -119,6 +119,11 @@ export function makerFeeText(route: MakerRoute, amount: number): string {
   const fee = Math.round(amount * route.feePercent / 100) / 10 ** decimals;
   return `${fee.toLocaleString('en-US', { maximumFractionDigits: decimals ? 4 : 0 })} ${unit}`;
 }
+/** What a swap of the typed amount costs in sats: the maker's percentage and the network fees. */
+export function makerCostSat(route: MakerRoute, amount: number): { swap: number; network: number } {
+  const sats = route.kind === 'pair' && route.rawFrom !== 'BTC' ? amount * route.rate : amount;
+  return { swap: Math.round(sats * route.feePercent / 100), network: route.minerFee };
+}
 /** "Min 77,500 · Max 1,221,989 sats". */
 export function makerRouteRange(route: MakerRoute): string {
   const { min, max } = makerRouteAmount(route);

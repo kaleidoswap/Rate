@@ -4,8 +4,20 @@ import type { MakerSwap } from '../services/makerSwaps/store';
 import { formatSwapAmount } from './swap-amount';
 
 export interface MakerSwapProgress { label: string; detail?: string; tone: 'active' | 'done' | 'attention' }
-/** One swap as "Your swaps" shows it. */
-export interface MakerSwapRow extends MakerSwapProgress { id: string; summary: string; createdAt: number; txid?: string; error?: string }
+export interface SwapSide { ticker: string; network: string; text: string }
+/** One swap as "Your swaps" and its own screen show it. */
+export interface MakerSwapRow extends MakerSwapProgress {
+  id: string; summary: string; createdAt: number; txid?: string; error?: string
+  pay: SwapSide; receive: SwapSide
+  /** The swap delivered, rather than ending in a refund. */
+  completed?: boolean
+  /** The way to the end while it is running, and which step it is on. */
+  steps?: { title: string; detail?: string }[]
+  step?: number
+  minutesLeft?: number
+  tookMs?: number
+  costSat?: number
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const sats = (n: number) => n.toLocaleString('en-US');
@@ -52,6 +64,29 @@ export function makerPairProgress(into: MakerSwap, out: MakerSwap): MakerSwapPro
   return { label: 'Waiting for the maker', detail: `It sends your ${arrives} once your payment is confirmed.`, tone: 'active' };
 }
 
+/** Which of the four steps a running on-chain to on-chain swap is on; undefined once it stopped or finished. */
+export function makerPairStep(into: MakerSwap, out: MakerSwap): number | undefined {
+  if (makerPairProgress(into, out).tone !== 'active') return undefined;
+  if (swapPhase(out) === 'claiming') return 3;
+  return into.lockConfirmations || out.lockTxid ? 2 : 1;
+}
+
+function pairSteps(out: MakerSwap): { title: string; detail?: string }[] {
+  const arrives = out.asset === 'BTC' ? 'bitcoin' : 'USDT';
+  return [
+    { title: 'Payment sent', detail: 'From your wallet' },
+    { title: 'Payment confirmed', detail: 'On the Bitcoin network' },
+    { title: `KaleidoSwap is sending your ${arrives}`, detail: 'Usually the longest step' },
+    { title: `${out.asset === 'BTC' ? 'Bitcoin' : 'USDT'} in your wallet`, detail: 'Collected while the app is open' },
+  ];
+}
+
+/** About how long `steps` more on-chain confirmations take on this network, in minutes. */
+export const makerMinutes = (steps: number, network: string): number => steps * (network === 'mainnet' ? 10 : 2);
+
+const onchainSide = (asset: MakerSwap['asset'], amount: number): SwapSide =>
+  ({ ticker: asset === 'BTC' ? 'BTC' : 'USDT', network: asset === 'BTC' ? 'On-chain' : 'RGB', text: formatSwapAmount(asset, amount) });
+
 /** The swaps worth showing: paid ones on this network, still open or from the last day. */
 export function visibleMakerSwaps(swaps: MakerV2SwapRecord[], network: string, now: number): MakerV2SwapRecord[] {
   return swaps.filter(swap => {
@@ -66,13 +101,20 @@ export function makerSwapSummary(swap: MakerV2SwapRecord, lightningSats?: number
   return `${sats(swap.expectedAmount)} sats on-chain → ${lightningSats ? `${sats(lightningSats)} sats over ` : ''}Lightning`;
 }
 
+function lightningSides(swap: MakerV2SwapRecord, lightningSats: number | null): { pay: SwapSide; receive: SwapSide } {
+  const side = (network: string, amount: number | null): SwapSide => ({ ticker: 'BTC', network, text: amount ? `${sats(amount)} sats` : 'Bitcoin' });
+  return swap.kind === 'reverse'
+    ? { pay: side('Lightning', swap.invoiceAmount), receive: side('On-chain', swap.onchainAmount) }
+    : { pay: side('On-chain', swap.expectedAmount), receive: side('Lightning', lightningSats) };
+}
+
 /** Everything "Your swaps" lists on this network, newest first. */
 export function makerSwapRows(
   { lightning, onchain, network, now, lightningSatsOf }:
   { lightning: MakerV2SwapRecord[]; onchain: MakerSwap[]; network: string; now: number; lightningSatsOf: (swap: MakerV2SwapRecord) => number | null },
 ): MakerSwapRow[] {
   const rows: MakerSwapRow[] = visibleMakerSwaps(lightning, network, now).map(swap => ({
-    ...makerSwapProgress(swap), id: swap.id, summary: makerSwapSummary(swap, lightningSatsOf(swap)), createdAt: swap.createdAt,
+    ...makerSwapProgress(swap), ...lightningSides(swap, lightningSatsOf(swap)), completed: makerSwapProgress(swap).label === 'Completed', id: swap.id, summary: makerSwapSummary(swap, lightningSatsOf(swap)), createdAt: swap.createdAt,
     txid: swap.kind === 'reverse' ? swap.claimTxid : swap.refundTxid ?? swap.txid, error: swap.settleError,
   }));
   for (const into of onchain) {
@@ -80,8 +122,13 @@ export function makerSwapRows(
     if (!out) continue;
     const progress = makerPairProgress(into, out);
     if (now - into.createdAt >= DAY_MS && (progress.tone === 'done' || into.closedAt)) continue;
+    const step = makerPairStep(into, out);
+    const completed = swapPhase(out) === 'received';
     rows.push({
-      ...progress, id: into.id, createdAt: into.createdAt,
+      ...progress, id: into.id, createdAt: into.createdAt, completed,
+      pay: onchainSide(into.asset, into.amount), receive: onchainSide(out.asset, out.arrives ?? out.amount),
+      ...(step === undefined ? {} : { step, steps: pairSteps(out), minutesLeft: makerMinutes(4 - step, network) }),
+      costSat: into.costSat, tookMs: completed ? out.settledAt! - into.fundingStartedAt! : undefined,
       summary: `${formatSwapAmount(into.asset, into.amount)} → ${formatSwapAmount(out.asset, out.arrives ?? out.amount)}`,
       txid: out.settleTxid ?? into.settleTxid ?? into.lockTxid, error: out.lastError ?? into.lastError,
     });

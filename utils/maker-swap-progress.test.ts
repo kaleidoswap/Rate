@@ -42,6 +42,20 @@ describe('on-chain to on-chain', () => {
     [lock({ lockTxid: undefined, closedAt: 1 }), gain({ status: 'swap.expired' }), 'Not completed'],
   ])('%#: says where the swap is', (into, out, label) => { expect(makerPairProgress(into, out).label).toBe(label); });
 
+  test('says which step it is on, how long is left and, at the end, the whole swap', () => {
+    const row = (a: object, b: object) => makerSwapRows({ lightning: [], onchain: [lock({ costSat: 8_205, ...a }), gain(b)], network: 'mutinynet', now: NOW, lightningSatsOf: () => null })[0];
+    expect(row({}, {})).toMatchObject({ step: 1, minutesLeft: 6 });
+    expect(row({ lockConfirmations: 1 }, {})).toMatchObject({ step: 2, minutesLeft: 4 });
+    expect(row({ lockConfirmations: 1 }, { lockTxid: 'bb', settleTxid: 'cc' })).toMatchObject({ step: 3, minutesLeft: 2, completed: false });
+    expect(row({}, {}).steps!.map(s => s.title)).toEqual(['Payment sent', 'Payment confirmed', 'KaleidoSwap is sending your USDT', 'USDT in your wallet']);
+    const done = row({ lockTakenAt: 1 }, { settledAt: NOW + 348_000 });
+    expect(done).toMatchObject({ completed: true, tookMs: 348_000, costSat: 8_205, pay: { ticker: 'BTC', network: 'On-chain', text: '90,000 sats' }, receive: { ticker: 'USDT', network: 'RGB', text: '41.34 USDT' } });
+    expect(done.steps).toBeUndefined();
+    // A refund is over too, but nothing was swapped.
+    expect(row({ settledAt: 1 }, { status: 'swap.expired' })).toMatchObject({ tone: 'done', completed: false });
+    expect(row({ settledAt: 1 }, { status: 'swap.expired' }).steps).toBeUndefined();
+  });
+
   test('is one entry, listed once it was paid', () => {
     const list = (onchain: any[], network = 'mutinynet') => makerSwapRows({ lightning: [into({ id: 'ln', createdAt: NOW - 1, kind: 'submarine', expectedAmount: 26_160 })], onchain, network, now: NOW, lightningSatsOf: () => 25_000 });
     expect(list([lock(), gain()]).map(r => r.summary)).toEqual(['90,000 sats → 41.34 USDT', '26,160 sats on-chain → 25,000 sats over Lightning']);

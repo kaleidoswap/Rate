@@ -12,15 +12,15 @@ export interface SwapPair {
 }
 
 /** Agrees both halves with the maker and saves them. Nothing is paid. */
-export async function createPair(ctx: SwapContext, params: { makerUrl: string; from: SwapAsset; to: SwapAsset; sats: number }): Promise<SwapPair> {
+export async function createPair(ctx: SwapContext, params: { makerUrl: string; from: SwapAsset; to: SwapAsset; sats: number; costSat?: number }): Promise<SwapPair> {
   if (params.from === params.to) throw new Error('Choose two different assets.')
-  const { makerUrl, from, to, sats } = params
+  const { makerUrl, from, to, sats, costSat } = params
   const out = await createReverse(ctx, { makerUrl, asset: to, sats })
   // The maker is paid only with the preimage this wallet shows when it takes its side.
   const into = await createSubmarine(ctx, { makerUrl, asset: from, invoice: out.invoice })
   if (into.preimageHash !== out.preimageHash) throw new Error('The two halves of this swap do not match. Nothing was paid.')
   return {
-    into: await updateSwap(ctx.walletId, into.id, { pairedWith: out.id }),
+    into: await updateSwap(ctx.walletId, into.id, { pairedWith: out.id, costSat }),
     out: await updateSwap(ctx.walletId, out.id, { pairedWith: into.id }),
   }
 }

@@ -1,30 +1,17 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  LayoutChangeEvent,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, AppState, LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   Easing,
-  Extrapolation,
-  cancelAnimation,
+  ReduceMotion,
   interpolate,
   runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withRepeat,
-  withSequence,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { motion } from '../theme';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { useSafeAppLanguage } from '../localization/useSafeAppLanguage';
 import { feedback } from '../utils/feedback';
@@ -37,7 +24,6 @@ export interface HoldToConfirmProps {
   loading?: boolean;
   /** Identity of the reviewed transaction, including the quote and account. */
   confirmationKey?: string | number;
-  /** Optional testID on the interactive slider container. */
   testID?: string;
   /** Optional label shown while busy (defaults to localized "Processing…"). */
   busyLabel?: string;
@@ -49,20 +35,19 @@ export interface HoldToConfirmProps {
   directAccessibilityConfirm?: boolean;
 }
 
-export type SlideToConfirmProps = HoldToConfirmProps;
+export const HOLD_MS = 850;
+const RELEASE_MS = 220;
+const HEIGHT = 60;
+/** How far the finger may drift before the hold is dropped. */
+const MAX_DRIFT = 40;
 
-const TRACK_HEIGHT = 58;
-const TRACK_PADDING = 4;
-const THUMB_SIZE = TRACK_HEIGHT - TRACK_PADDING * 2;
-const CONFIRM_THRESHOLD = 0.78;
-const UNARM_THRESHOLD = 0.7;
-
-function formatSlideLabel(label: string, language: string): string {
+function formatHoldLabel(label: string, language: string): string {
   const lowered = label.length > 0 ? `${label.charAt(0).toLowerCase()}${label.slice(1)}` : label;
-  return language === 'it' ? `Scorri per ${lowered}` : `Slide to ${lowered}`;
+  return language === 'it' ? `Tieni premuto per ${lowered}` : `Hold to ${lowered}`;
 }
 
-export function SlideToConfirm({
+/** The button that sends money: it fills while pressed and confirms only when full. */
+export function HoldToConfirm({
   label,
   onConfirm,
   disabled,
@@ -73,8 +58,11 @@ export function SlideToConfirm({
   directAccessibilityConfirm = false,
 }: HoldToConfirmProps) {
   const t = useAppTheme();
+  const styles = useMemo(() => createStyles(t), [t]);
   const { language, t: tr } = useSafeAppLanguage();
   const reduceMotion = useReducedMotion();
+  const [width, setWidth] = useState(0);
+  const [holding, setHolding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [needsStatusCheck, setNeedsStatusCheck] = useState(false);
 
@@ -84,27 +72,15 @@ export function SlideToConfirm({
   const busy = !!loading || submitting;
   const inactive = !!disabled || busy || needsStatusCheck;
 
-  const maxTravel = useSharedValue(0);
-  const translateX = useSharedValue(0);
-  const isDragging = useSharedValue(false);
-  const armed = useSharedValue(false);
-  const gestureValid = useSharedValue(true);
-  const chevronPulse = useSharedValue(0);
-
-  const resetThumb = useCallback(
-    (animate: boolean) => {
-      gestureValid.value = false;
-      isDragging.value = false;
-      armed.value = false;
-      translateX.value = animate && !reduceMotion ? withSpring(0, motion.spring) : 0;
-    },
-    [armed, gestureValid, isDragging, reduceMotion, translateX],
-  );
+  const progress = useSharedValue(0);
+  const holdValid = useSharedValue(false);
 
   const invalidate = useCallback(() => {
-    resetThumb(false);
+    holdValid.value = false;
+    progress.value = 0;
     prompt.current = null;
-  }, [resetThumb]);
+    setHolding(false);
+  }, [holdValid, progress]);
 
   // A refresh, new route or disabled state invalidates both confirmation paths.
   useLayoutEffect(() => invalidate, [confirmationKey, label, inactive, invalidate]);
@@ -120,36 +96,11 @@ export function SlideToConfirm({
     };
   }, [invalidate]);
 
-  // Subtle directional chevron hint when idle and active.
-  useEffect(() => {
-    if (inactive || reduceMotion) {
-      cancelAnimation(chevronPulse);
-      chevronPulse.value = 0;
-      return;
-    }
-    chevronPulse.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
-      ),
-      -1,
-      false,
-    );
-    return () => cancelAnimation(chevronPulse);
-  }, [inactive, reduceMotion, chevronPulse]);
-
-  const triggerPickupHaptic = useCallback(() => {
-    void haptic.light?.()?.catch?.(() => {});
-  }, []);
-
-  const triggerArmedHaptic = useCallback(() => {
-    void haptic.medium?.()?.catch?.(() => {});
-  }, []);
-
   const confirm = useCallback(async () => {
     if (inactive || committed.current) return;
     committed.current = true;
     prompt.current = null;
+    setHolding(false);
     setSubmitting(true);
     feedback.tap();
     try {
@@ -159,12 +110,22 @@ export function SlideToConfirm({
       // An unexpected rejection does not prove that the payment was unsent.
       if (mounted.current) setNeedsStatusCheck(true);
     } finally {
-      if (mounted.current) {
-        setSubmitting(false);
-        resetThumb(true);
-      }
+      if (mounted.current) setSubmitting(false);
     }
-  }, [inactive, onConfirm, resetThumb]);
+  }, [inactive, onConfirm]);
+
+  // The gesture outlives renders (a quote countdown re-renders every second), so it calls the latest confirm.
+  const latestConfirm = useRef(confirm);
+  useLayoutEffect(() => { latestConfirm.current = confirm; }, [confirm]);
+  const confirmHeld = useCallback(() => {
+    void haptic.medium?.()?.catch?.(() => {});
+    void latestConfirm.current();
+  }, []);
+  const beginHold = useCallback(() => {
+    setHolding(true);
+    void haptic.light?.()?.catch?.(() => {});
+  }, []);
+  const endHold = useCallback(() => setHolding(false), []);
 
   const openConfirmation = useCallback(() => {
     if (inactive || committed.current || prompt.current) return;
@@ -172,7 +133,6 @@ export function SlideToConfirm({
       void confirm();
       return;
     }
-    resetThumb(false);
     const token = Symbol();
     prompt.current = token;
     const close = () => {
@@ -192,296 +152,130 @@ export function SlideToConfirm({
       ],
       { cancelable: true, onDismiss: close },
     );
-  }, [confirm, directAccessibilityConfirm, inactive, label, resetThumb, tr]);
+  }, [confirm, directAccessibilityConfirm, inactive, label, tr]);
 
-  const handleLayout = useCallback(
-    (e: LayoutChangeEvent) => {
-      const width = e.nativeEvent.layout.width;
-      const travel = Math.max(0, width - TRACK_PADDING * 2 - THUMB_SIZE);
-      maxTravel.value = travel;
-      if (translateX.value > travel) {
-        translateX.value = travel;
-      }
-    },
-    [maxTravel, translateX],
-  );
-
-  const pan = useMemo(
+  const hold = useMemo(
     () =>
-      Gesture.Pan()
+      Gesture.LongPress()
         .enabled(!inactive)
-        .activeOffsetX([-6, 6])
-        .failOffsetY([-24, 24])
+        .minDuration(HOLD_MS)
+        .maxDistance(MAX_DRIFT)
+        .onBegin(() => {
+          holdValid.value = true;
+          // The fill is the feedback for the hold itself, so it runs under Reduce Motion too.
+          progress.value = withTiming(1, { duration: HOLD_MS, easing: Easing.linear, reduceMotion: ReduceMotion.Never });
+          runOnJS(beginHold)();
+        })
         .onStart(() => {
-          gestureValid.value = true;
-          isDragging.value = true;
-          armed.value = false;
-          runOnJS(triggerPickupHaptic)();
-        })
-        .onUpdate(e => {
-          if (!gestureValid.value || maxTravel.value <= 0) return;
-          const clamped = Math.max(0, Math.min(e.translationX, maxTravel.value));
-          translateX.value = clamped;
-          const ratio = clamped / maxTravel.value;
-          if (ratio >= CONFIRM_THRESHOLD && !armed.value) {
-            armed.value = true;
-            runOnJS(triggerArmedHaptic)();
-          } else if (ratio < UNARM_THRESHOLD && armed.value) {
-            armed.value = false;
-          }
-        })
-        .onEnd(() => {
-          isDragging.value = false;
-          const canCommit =
-            gestureValid.value &&
-            maxTravel.value > 0 &&
-            translateX.value / maxTravel.value >= CONFIRM_THRESHOLD;
-          if (canCommit) {
-            translateX.value = reduceMotion
-              ? maxTravel.value
-              : withSpring(maxTravel.value, motion.springSnappy);
-            runOnJS(confirm)();
-          } else {
-            armed.value = false;
-            translateX.value = reduceMotion ? 0 : withSpring(0, motion.spring);
-          }
+          if (!holdValid.value) return;
+          holdValid.value = false;
+          progress.value = 1;
+          runOnJS(confirmHeld)();
         })
         .onFinalize(() => {
-          isDragging.value = false;
+          holdValid.value = false;
+          progress.value = withTiming(0, { duration: RELEASE_MS });
+          runOnJS(endHold)();
         }),
-    [
-      armed,
-      confirm,
-      gestureValid,
-      inactive,
-      isDragging,
-      maxTravel,
-      reduceMotion,
-      translateX,
-      triggerArmedHaptic,
-      triggerPickupHaptic,
-    ],
+    [beginHold, confirmHeld, endHold, holdValid, inactive, progress],
   );
 
-  const thumbStyle = useAnimatedStyle(() => {
-    const scale = reduceMotion
-      ? 1
-      : withSpring(isDragging.value ? 1.05 : 1, motion.springSnappy);
-    return {
-      transform: [{ translateX: translateX.value }, { scale }],
-    };
-  });
+  const fillStyle = useAnimatedStyle(() => ({ width: progress.value * width }));
+  const pressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: reduceMotion ? 1 : interpolate(progress.value, [0, 1], [1, 0.97]) }],
+  }));
 
-  const fillStyle = useAnimatedStyle(() => {
-    const ratio = maxTravel.value > 0 ? translateX.value / maxTravel.value : 0;
-    const opacity = interpolate(ratio, [0, 0.08, 0.78, 1], [0, 0.22, 0.42, 0.55], Extrapolation.CLAMP);
-    return {
-      width: THUMB_SIZE + translateX.value,
-      opacity,
-    };
-  });
-
-  const labelStyle = useAnimatedStyle(() => {
-    const ratio = maxTravel.value > 0 ? translateX.value / maxTravel.value : 0;
-    return {
-      opacity: interpolate(ratio, [0, 0.45], [1, 0], Extrapolation.CLAMP),
-      transform: [{ translateX: interpolate(ratio, [0, 0.45], [0, 10], Extrapolation.CLAMP) }],
-    };
-  });
-
-  const releaseLabelStyle = useAnimatedStyle(() => {
-    const ratio = maxTravel.value > 0 ? translateX.value / maxTravel.value : 0;
-    return {
-      opacity: isDragging.value
-        ? interpolate(ratio, [0.65, 0.82], [0, 1], Extrapolation.CLAMP)
-        : 0,
-    };
-  });
-
-  const chevronsStyle = useAnimatedStyle(() => {
-    const ratio = maxTravel.value > 0 ? translateX.value / maxTravel.value : 0;
-    const dragFade = interpolate(ratio, [0, 0.2], [1, 0], Extrapolation.CLAMP);
-    return {
-      opacity: dragFade * (0.35 + chevronPulse.value * 0.45),
-      transform: [{ translateX: chevronPulse.value * 4 }],
-    };
-  });
-
-  const styles = useMemo(() => createStyles(t), [t]);
-  const primaryText = busy
+  const text = busy
     ? busyLabel || tr('Processing…')
     : needsStatusCheck
       ? tr('Check Activity before trying again.')
-      : formatSlideLabel(label, language);
-  const releaseText = language === 'it' ? 'Rilascia per confermare' : 'Release to confirm';
+      : holding
+        ? (language === 'it' ? 'Continua a premere' : 'Keep holding')
+        : formatHoldLabel(label, language);
+  const face = (color: string) => (
+    <View style={[styles.face, width > 0 && { width }]}>
+      {busy && !reduceMotion ? (
+        <ActivityIndicator size="small" color={color} />
+      ) : (
+        <Ionicons
+          name={busy ? 'hourglass-outline' : needsStatusCheck ? 'alert-circle-outline' : 'finger-print'}
+          size={22}
+          color={color}
+        />
+      )}
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.label, { color }]}>{text}</Text>
+    </View>
+  );
 
   return (
-    <GestureDetector gesture={pan}>
-      <View
+    <GestureDetector gesture={hold}>
+      <Animated.View
         testID={testID}
-        onLayout={handleLayout}
+        onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
         accessible
         accessibilityRole="button"
         accessibilityLabel={needsStatusCheck ? tr('Check Activity before trying again.') : label}
-        accessibilityHint={
-          language === 'it'
-            ? 'Scorri verso destra per confermare, oppure attiva per confermare.'
-            : 'Slide right to confirm, or activate to confirm.'
-        }
+        accessibilityHint={language === 'it' ? 'Tieni premuto per confermare, oppure attiva per confermare.' : 'Hold to confirm, or activate to confirm.'}
         accessibilityState={{ disabled: inactive, busy }}
         accessibilityActions={[{ name: 'activate', label: tr('Confirm') }]}
         onAccessibilityTap={openConfirmation}
         onAccessibilityAction={({ nativeEvent }) => {
           if (nativeEvent.actionName === 'activate') openConfirmation();
         }}
-        style={[
-          styles.track,
-          inactive ? styles.trackInactive : styles.trackActive,
-        ]}
+        style={[styles.track, inactive && styles.trackInactive, pressStyle]}
       >
-        {/* Sliding tinted trail behind the thumb */}
+        {face(inactive && !busy ? t.colors.text.tertiary : t.colors.text.primary)}
+        {/* The same face in dark on the fill, so the text stays readable as the colour passes under it. */}
         <Animated.View
           pointerEvents="none"
-          style={[styles.fill, { backgroundColor: t.colors.primary[500] }, fillStyle]}
-        />
-
-        {/* Centered idle / status label */}
-        <Animated.View pointerEvents="none" style={[styles.labelLayer, labelStyle]}>
-          <Text
-            numberOfLines={1}
-            ellipsizeMode="tail"
-            style={[
-              styles.labelText,
-              { color: inactive && !busy ? t.colors.text.tertiary : t.colors.text.primary },
-            ]}
-          >
-            {primaryText}
-          </Text>
-        </Animated.View>
-
-        {/* Armed state prompt when dragged past threshold */}
-        {!inactive && (
-          <Animated.View pointerEvents="none" style={[styles.releaseLayer, releaseLabelStyle]}>
-            <Text numberOfLines={1} style={[styles.releaseText, { color: t.colors.primary[300] }]}>
-              {releaseText}
-            </Text>
-          </Animated.View>
-        )}
-
-        {/* Right directional affordance chevrons */}
-        {!inactive && (
-          <Animated.View pointerEvents="none" style={[styles.chevrons, chevronsStyle]}>
-            <Ionicons name="chevron-forward" size={14} color={t.colors.primary[400]} />
-            <Ionicons
-              name="chevron-forward"
-              size={14}
-              color={t.colors.primary[400]}
-              style={styles.secondChevron}
-            />
-          </Animated.View>
-        )}
-
-        {/* Draggable circular thumb */}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.thumb,
-            {
-              backgroundColor:
-                inactive && !busy ? t.colors.surface.tertiary : t.colors.primary[500],
-            },
-            thumbStyle,
-          ]}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.fill, submitting ? styles.fillFull : fillStyle]}
         >
-          {busy && !reduceMotion ? (
-            <ActivityIndicator size="small" color={t.colors.text.inverse} />
-          ) : (
-            <Ionicons
-              name={
-                busy
-                  ? 'hourglass-outline'
-                  : needsStatusCheck
-                    ? 'alert-circle-outline'
-                    : 'arrow-forward'
-              }
-              size={22}
-              color={inactive && !busy ? t.colors.text.tertiary : t.colors.text.inverse}
-            />
-          )}
+          {(holding || submitting) && face(t.colors.text.inverse)}
         </Animated.View>
-      </View>
+        <View pointerEvents="none" style={[styles.ring, inactive && !submitting && styles.ringInactive]} />
+      </Animated.View>
     </GestureDetector>
   );
 }
 
-/** Backwards-compatible export for screens importing HoldToConfirm. */
-export const HoldToConfirm = SlideToConfirm;
-
 const createStyles = (theme: ReturnType<typeof useAppTheme>) =>
   StyleSheet.create({
     track: {
-      height: TRACK_HEIGHT,
+      height: HEIGHT,
       borderRadius: theme.borderRadius.full,
-      borderWidth: 1,
-      padding: TRACK_PADDING,
-      justifyContent: 'center',
-      overflow: 'hidden',
-      position: 'relative',
-    },
-    trackActive: {
       backgroundColor: theme.colors.surface.elevated,
-      borderColor: theme.colors.primary[600],
+      overflow: 'hidden',
     },
-    trackInactive: {
-      backgroundColor: theme.colors.surface.secondary,
-      borderColor: theme.colors.border.light,
+    trackInactive: { backgroundColor: theme.colors.surface.secondary },
+    ring: {
+      ...StyleSheet.absoluteFillObject,
+      borderRadius: theme.borderRadius.full,
+      borderWidth: 1.5,
+      borderColor: theme.colors.primary[500],
     },
+    ringInactive: { borderColor: theme.colors.border.light },
     fill: {
       position: 'absolute',
-      left: TRACK_PADDING,
-      top: TRACK_PADDING,
-      height: THUMB_SIZE,
-      borderRadius: THUMB_SIZE / 2,
+      left: 0,
+      top: 0,
+      height: HEIGHT,
+      overflow: 'hidden',
+      backgroundColor: theme.colors.primary[500],
     },
-    labelLayer: {
-      position: 'absolute',
-      left: THUMB_SIZE + TRACK_PADDING + 10,
-      right: 34,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    labelText: {
-      fontSize: theme.typography.fontSize.base,
-      fontWeight: theme.typography.fontWeight.bold,
-      textAlign: 'center',
-    },
-    releaseLayer: {
-      position: 'absolute',
-      left: 20,
-      right: THUMB_SIZE + TRACK_PADDING + 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    releaseText: {
-      fontSize: theme.typography.fontSize.sm,
-      fontWeight: theme.typography.fontWeight.bold,
-      textAlign: 'center',
-    },
-    chevrons: {
-      position: 'absolute',
-      right: 16,
+    fillFull: { width: '100%' },
+    face: {
+      height: HEIGHT,
       flexDirection: 'row',
       alignItems: 'center',
-    },
-    secondChevron: {
-      marginLeft: -6,
-    },
-    thumb: {
-      width: THUMB_SIZE,
-      height: THUMB_SIZE,
-      borderRadius: THUMB_SIZE / 2,
-      alignItems: 'center',
       justifyContent: 'center',
-      ...theme.shadows.sm,
+      gap: theme.spacing[2],
+      paddingHorizontal: theme.spacing[5],
+    },
+    label: {
+      flexShrink: 1,
+      fontSize: theme.typography.fontSize.base,
+      fontWeight: theme.typography.fontWeight.bold,
     },
   });

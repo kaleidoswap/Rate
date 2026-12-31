@@ -176,11 +176,11 @@ export async function payMakerSwap(id: string, network: Network): Promise<MakerP
 }
 
 /** Agrees an on-chain to on-chain swap that pays about `amount`, in the paid asset's smallest unit. Nothing is paid. */
-export async function prepareMakerPair({ route, amount, makerUrl }: { route: MakerRoute; amount: number; makerUrl: string }): Promise<SwapPair> {
+export async function prepareMakerPair({ route, amount, makerUrl, costSat }: { route: MakerRoute; amount: number; makerUrl: string; costSat?: number }): Promise<SwapPair> {
   if (!isPairRoute(route)) throw new Error('This swap is not available here.');
   const [from, to] = [route.rawFrom as SwapAsset, route.rawTo as SwapAsset];
   try {
-    return await createPair(await swapContext(), { makerUrl, from, to, sats: pairInvoiceSats(route, amount) });
+    return await createPair(await swapContext(), { makerUrl, from, to, sats: pairInvoiceSats(route, amount), costSat });
   } catch (error) { throw new Error(swapErrorText(error), { cause: error }); }
 }
 
@@ -191,10 +191,19 @@ export function makerPairNeedsReview(pair: SwapPair, route: MakerRoute, amount: 
   return !isPairRoute(route) || pair.into.amount > amount * (1 + PAIR_TOLERANCE) || swapReceives(pair.out) < pairOutput(route, amount) * (1 - PAIR_TOLERANCE);
 }
 
-/** What collecting bitcoin from a swap costs now, in sats; 0 while the on-chain wallet can't say. */
-export async function makerClaimFee(network: Network): Promise<number> {
-  if (!hasOnchainWallet(network)) return 0;
-  try { return btcClaimFee(await (await swapContext()).esplora.feeRate()); } catch { return 0; }
+/** A payment with two outputs, and each coin it spends, in vbytes. */
+const SEND_VBYTES = 97;
+const COIN_VBYTES = 58;
+
+/** What the on-chain wallet pays the network now, in sats: to collect bitcoin from a swap, and to send all of its own. Zeros while it can't say. */
+export async function makerWalletFees(network: Network): Promise<{ claim: number; send: number }> {
+  if (!hasOnchainWallet(network)) return { claim: 0, send: 0 };
+  try {
+    const { esplora, rgb } = await swapContext();
+    const [feeRate, unspents] = await Promise.all([esplora.feeRate(), rgb.listUnspents()]);
+    const coins = Math.max(1, unspents.filter(u => !u.utxo.colorable).length);
+    return { claim: btcClaimFee(feeRate), send: Math.ceil(feeRate * (SEND_VBYTES + coins * COIN_VBYTES)) };
+  } catch { return { claim: 0, send: 0 }; }
 }
 
 /** The on-chain wallet's bitcoin, read again after a swap; null when it can't say. */
