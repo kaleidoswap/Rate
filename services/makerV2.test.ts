@@ -209,4 +209,12 @@ describe('makerV2 service', () => {
     expect(resumed[0].status).toBe('transaction.confirmed');
     expect(resumed[0].txid).toBe('lock_tx_42');
   });
+  it('keeps the txid of a payment this wallet sent, whatever the maker reports', async () => {
+    await AsyncStorage.clear();
+    const sent = { id: 'sub', kind: 'submarine', makerUrl: 'https://maker.signet.kaleidoswap.com', status: 'transaction.mempool', txid: 'mine', createdAt: 1 };
+    await saveMakerV2Swap(sent as any);
+    const answer = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ status: 'transaction.confirmed', transaction: { id: 'other' } }) });
+    expect((await resumePendingMakerV2Swaps(answer as any))[0]).toMatchObject({ status: 'transaction.confirmed', txid: 'mine' });
+    expect((await loadMakerV2Swaps())[0]).toMatchObject({ status: 'transaction.confirmed', txid: 'mine' });
+  });
 });

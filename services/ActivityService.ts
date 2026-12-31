@@ -14,7 +14,8 @@
 //   3. Spark / Arkade unified transactions   — adapter `listTransactions()`
 //   4. KaleidoSwap atomic swaps              — provided from Redux swap history
 //   5. Electrum swap payments (on-chain)     — provided from KaleidoPay attempts
-//   6. Cross-chain orders (bridge deposits, sends to other chains) — kept per wallet
+//   6. Swaps with the KaleidoSwap maker      — kept per wallet; each replaces the rows it moved
+//   7. Cross-chain orders (bridge deposits, sends to other chains) — kept per wallet
 //
 // Every source is fetched on its own, with a timeout: a slow or failing one
 // never blocks the rest (see streamActivity).
@@ -24,6 +25,10 @@ import { loadCrossChainHistory, refreshCrossChainHistory } from './crosschainHis
 import { arkadeSwapHistory } from './kaleidoPay/arkadeIntents';
 import { arkadeReceiveOptions } from './kaleidoPay/connect';
 import { tellArkadeSwaps } from '../utils/activity-story';
+import { foldMakerSwaps, makerSwapActivity, type ActivitySwap } from '../utils/maker-swap-activity';
+import { mempoolNetworkFor } from '../utils/explorer';
+import { listSwaps } from './makerSwaps/store';
+import { lightningInvoice, loadMakerV2Swaps } from './makerV2';
 import {
   activityStatusOf,
   formatRecordAmount,
@@ -70,6 +75,8 @@ export interface ActivityItem {
   account?: string;
   network?: string;
   paymentHash?: string;
+  /** The Lightning invoice behind an Arkade transaction, whose own id is `txid`. */
+  lightningHash?: string;
   kind?: string;
   /** KaleidoPay/Electrum swap attempt behind this item. */
   swapAttemptId?: string;
@@ -79,6 +86,8 @@ export interface ActivityItem {
   requestId?: string;
   /** Bridge deposit or send to another chain. */
   crossChain?: CrossChainRecord;
+  /** Both sides of a swap with the maker. */
+  swap?: ActivitySwap;
   /** An RGB on-chain transfer's own progress (status is only pending/confirmed/failed). */
   rgbTransfer?: Pick<RgbTransfer, 'status' | 'direction' | 'batchTransferIdx' | 'recipientId'>;
 }
@@ -306,7 +315,7 @@ export interface ActivityProgress extends ActivityResult {
 
 type ActivitySource =
   | 'payments' | 'transfers' | 'SPARK' | 'ARKADE' | 'BARK'
-  | 'swaps' | 'swapAttempts' | 'crosschain' | 'onchain';
+  | 'swaps' | 'swapAttempts' | 'crosschain' | 'onchain' | 'makerSwaps';
 
 export type ActivityParts = Partial<Record<ActivitySource, ActivityItem[]>>;
 
@@ -319,9 +328,10 @@ export const ACTIVITY_SOURCE_TIMEOUT_MS = 20_000;
  * BTC goes last, so a txid another source already lists is not shown twice.
  */
 export function mergeActivity(parts: ActivityParts): ActivityItem[] {
-  const items = MERGE_ORDER.flatMap((source) => parts[source] ?? []);
-  const listed = new Set(items.map((i) => i.txid).filter(Boolean));
-  items.push(...(parts.onchain ?? []).filter((i) => !listed.has(i.txid)));
+  const listedItems = MERGE_ORDER.flatMap((source) => parts[source] ?? []);
+  const listed = new Set(listedItems.map((i) => i.txid).filter(Boolean));
+  listedItems.push(...(parts.onchain ?? []).filter((i) => !listed.has(i.txid)));
+  const items = foldMakerSwaps(listedItems, parts.makerSwaps ?? []);
   // Newest first; undated items sink to the bottom.
   items.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
   return items;
@@ -662,7 +672,23 @@ export function streamActivity(
     } else {
       parts.onchain = [];
     }
+    if (onDevice && walletId != null) {
+      tasks.push({
+        source: 'makerSwaps',
+        counted: false,
+        label: 'maker swaps',
+        load: async () => {
+          const network = mempoolNetworkFor(await rgbNetwork(), true);
+          if (!network) return [];
+          const [onchain, bitcoin] = await Promise.all([listSwaps(walletId), loadMakerV2Swaps()]);
+          return makerSwapActivity({ onchain, bitcoin, network, invoiceOf: lightningInvoice });
+        },
+      });
+    } else {
+      parts.makerSwaps = [];
+    }
   } else {
+    parts.makerSwaps = [];
     parts.payments = [];
     parts.transfers = [];
     parts.onchain = [];

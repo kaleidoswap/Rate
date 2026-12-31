@@ -87,7 +87,7 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
 
     const items = useMemo(() => {
         const list = assetId
-            ? feed.items.filter(item => item.asset === assetId || (!!assetTicker && item.type === 'swap' && item.asset === assetTicker))
+            ? feed.items.filter(item => item.asset === assetId || (!!assetTicker && item.type === 'swap' && (item.asset === assetTicker || item.swap?.pay.ticker === assetTicker)))
             : feed.items.filter(item => !isRgbPaymentInProgress(item))
                 .sort((a, b) => Number(['pending', 'unknown'].includes(b.status)) - Number(['pending', 'unknown'].includes(a.status)));
         return list.slice(0, limit ?? (assetId ? 25 : MAX_ITEMS));
@@ -104,7 +104,7 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
         const vColor = activityToneColor(v.tone, theme);
         const st = ACTIVITY_STATUS_VISUAL[item.status];
         const progressLabel = item.status === 'pending' && item.rgbTransfer
-            ? rgbTransferProgressLabel(item.rgbTransfer) : st.label;
+            ? rgbTransferProgressLabel(item.rgbTransfer) : item.swap?.label ?? st.label;
         const hasAmount = item.amount !== '';
         const label = activityTypeLabel(item);
         const fiat = hasAmount && item.rawSats != null && usdRate ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
@@ -115,7 +115,7 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
                 activeOpacity={0.7}
                 style={styles.row}
                 accessibilityRole="button"
-                accessibilityLabel={`${label}${item.contactName ? ` · ${item.contactName}` : ''}, ${item.amount} ${item.assetTicker}${fiat ? `, ${fiat}` : ''}, ${progressLabel}. Open details`}
+                accessibilityLabel={`${label}${item.contactName ? ` · ${item.contactName}` : ''}, ${item.swap ? item.assetName : `${item.amount} ${item.assetTicker}`}${fiat ? `, ${fiat}` : ''}, ${progressLabel}. Open details`}
                 onPress={() => item.kind === PAYMENT_ATTEMPT_KIND && onOpenPaymentAttempt ? onOpenPaymentAttempt(item.id.replace('payment-attempt-', '')) : setSelected(item)}
             >
                 <View style={[styles.iconWrap, { backgroundColor: vColor + '1A' }]}>
@@ -136,13 +136,14 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
                         <Text
                             style={[
                                 styles.rowAmount,
-                                { color: activityAmountIsIncoming(item.type) ? theme.colors.tx.receive : theme.colors.text.primary },
+                                { color: activityAmountIsIncoming(item) ? theme.colors.tx.receive : theme.colors.text.primary },
                             ]}
                             numberOfLines={1}
                         >
-                            {item.status === 'failed' ? '' : activityAmountPrefix(item.type)}{item.amount} {item.assetTicker}
+                            {item.status === 'failed' ? '' : activityAmountPrefix(item)}{item.amount} {item.assetTicker}
                         </Text>
                         {!!fiat && <Text style={styles.fiatText} numberOfLines={1}>{fiat}</Text>}
+                        {!!item.swap && item.status !== 'failed' && <Text style={styles.fiatText} numberOfLines={1}>−{item.swap.pay.text}</Text>}
                     </View>
                 )}
             </TouchableOpacity>

@@ -21,6 +21,8 @@ export interface ArkadeSwapSummary {
   takeSats: number;
   outcome: string;
   fundingTxid?: string;
+  /** Of the Lightning invoice behind the swap. */
+  paymentHash?: string;
   /** Unix seconds. */
   createdAt: number;
   updatedAt: number;
@@ -51,6 +53,7 @@ export function tellArkadeSwaps(items: ActivityItem[], swaps: ArkadeSwapSummary[
       if (!paid) continue;
       used.add(paid);
       paid.kind = LIGHTNING_PAYMENT_KIND;
+      paid.lightningHash = swap.paymentHash;
       if (swap.outcome !== 'refunded') continue;
       // The sats came back: one row that says so, in place of a payment and an unrelated receipt.
       paid.kind = LIGHTNING_REFUNDED_KIND;
@@ -62,6 +65,7 @@ export function tellArkadeSwaps(items: ActivityItem[], swaps: ArkadeSwapSummary[
       if (!landed) continue;
       used.add(landed);
       landed.kind = LIGHTNING_RECEIVE_KIND;
+      landed.lightningHash = swap.paymentHash;
     }
   }
   return out.filter(item => !gone.has(item));

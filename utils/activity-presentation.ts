@@ -57,16 +57,16 @@ export function activityTypeLabel(item: ActivityItem): string {
   }
 }
 
-/** + for money in, − for money out; swaps and channel moves carry no sign. */
-export function activityAmountPrefix(type: ActivityItemType): string {
-  if (type === 'receive' || type === 'issuance') return '+';
-  if (type === 'send') return '−';
+/** + for money in, − for money out; a swap shows both sides once it is done, and channel moves carry no sign. */
+export function activityAmountPrefix(item: Pick<ActivityItem, 'type' | 'status' | 'swap'>): string {
+  if (activityAmountIsIncoming(item)) return '+';
+  if (item.type === 'send') return '−';
   return '';
 }
 
 /** Whether the amount line reads as money in (green) or stays neutral. */
-export function activityAmountIsIncoming(type: ActivityItemType): boolean {
-  return type === 'receive' || type === 'issuance';
+export function activityAmountIsIncoming({ type, status, swap }: Pick<ActivityItem, 'type' | 'status' | 'swap'>): boolean {
+  return type === 'receive' || type === 'issuance' || (!!swap && status === 'confirmed');
 }
 
 /** One compact age everywhere rows are shown; the detail sheet shows the full date. */

@@ -197,11 +197,16 @@ function assertLockupAddress(tree: Parameters<typeof makerSwapTree>[0], address:
 }
 
 /** The whole-satoshi amount of a BOLT11 invoice, or null. */
-export function lightningInvoiceSats(invoice: string): number | null {
+export const lightningInvoiceSats = (invoice: string): number | null => lightningInvoice(invoice).sats;
+
+/** A Lightning invoice's amount in whole sats and its payment hash, as far as they can be read. */
+export function lightningInvoice(invoice: string): { sats: number | null; hash?: string } {
   try {
-    const msat = Number((decodeBolt11Raw(invoice) as any).sections?.find((x: any) => x.name === 'amount')?.value);
-    return Number.isSafeInteger(msat) && msat > 0 && msat % 1000 === 0 ? msat / 1000 : null;
-  } catch { return null; }
+    const sections: any[] = (decodeBolt11Raw(invoice) as any).sections ?? [];
+    const msat = Number(sections.find(x => x.name === 'amount')?.value);
+    const hash = sections.find(x => x.name === 'payment_hash')?.value;
+    return { sats: Number.isSafeInteger(msat) && msat > 0 && msat % 1000 === 0 ? msat / 1000 : null, hash: typeof hash === 'string' ? hash : undefined };
+  } catch { return { sats: null }; }
 }
 
 /** How far the maker's figure may be from its own published price: 1% plus 100 units. */
@@ -459,9 +464,13 @@ export function saveMakerV2Swap(record: MakerV2SwapRecord): Promise<void> {
     .filter((item, index) => index < MAX_FINISHED_SWAPS || isMakerSwapOpen(item)));
 }
 
+/** Saves the maker's answer. The payment this wallet sent keeps its own txid, whatever the maker reports. */
 export function updateMakerV2SwapStatus(id: string, status: string, txid?: string): Promise<void> {
-  return patchMakerV2Swap(id, { status, ...(txid ? { txid } : {}) });
+  return changeSwaps(current => current.map(item => (item.id === id ? withMakerStatus(item, status, txid) : item)));
 }
+
+const withMakerStatus = (swap: MakerV2SwapRecord, status: string, txid?: string): MakerV2SwapRecord =>
+  ({ ...swap, status, ...(txid && !(swap.kind === 'submarine' && swap.txid) ? { txid } : {}) });
 
 /**
  * Fetch the maker's lockup transaction hex for a reverse swap (needed to verify
@@ -648,7 +657,7 @@ export async function resumePendingMakerV2Swaps(fetcher: typeof fetch = fetch): 
     }
     try {
       const res = await fetchMakerV2SwapStatus(sw.makerUrl, sw.id, fetcher);
-      const next: MakerV2SwapRecord = { ...sw, status: res.status, ...(res.txid ? { txid: res.txid } : {}) };
+      const next = withMakerStatus(sw, res.status, res.txid);
       await updateMakerV2SwapStatus(sw.id, res.status, res.txid);
       updated.push(next);
     } catch {

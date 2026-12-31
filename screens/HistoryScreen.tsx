@@ -269,12 +269,12 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
         const vColor = activityToneColor(v.tone, theme);
         const st = statusVisual[item.status];
         const pendingRgb = item.status === 'pending' ? item.rgbTransfer : undefined;
-        const progressLabel = pendingRgb ? rgbTransferProgressLabel(pendingRgb) : st.label;
+        const progressLabel = pendingRgb ? rgbTransferProgressLabel(pendingRgb) : item.swap?.label ?? st.label;
         const chip = layerChipColors(item.layer, theme);
         const hasAmount = item.amount !== '';
         const fiat = hasAmount && item.rawSats != null && usdRate ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
         return (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${typeLabel(item)}${item.contactName ? ` · ${item.contactName}` : ''}, ${item.amount} ${item.assetTicker}${fiat ? `, ${fiat}` : ''}, ${progressLabel}. ${pendingRgb ? 'View status' : 'Open details'}`} activeOpacity={0.7} style={styles.row} onPress={() => item.kind === PAYMENT_ATTEMPT_KIND ? navigation.navigate('Send', { resumePayment: true, paymentAttemptId: item.id.replace('payment-attempt-', '') }) : setSelectedItem(item)}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${typeLabel(item)}${item.contactName ? ` · ${item.contactName}` : ''}, ${item.swap ? item.assetName : `${item.amount} ${item.assetTicker}`}${fiat ? `, ${fiat}` : ''}, ${progressLabel}. ${pendingRgb ? 'View status' : 'Open details'}`} activeOpacity={0.7} style={styles.row} onPress={() => item.kind === PAYMENT_ATTEMPT_KIND ? navigation.navigate('Send', { resumePayment: true, paymentAttemptId: item.id.replace('payment-attempt-', '') }) : setSelectedItem(item)}
                 onLongPress={paymentAttemptIdOf(item) ? () => removePayment(item) : undefined}
                 accessibilityActions={paymentAttemptIdOf(item) ? [{ name: 'longpress', label: 'Remove from Activity' }] : undefined}
                 onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'longpress') removePayment(item); }}>
@@ -290,13 +290,14 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
                                 <Text
                                     style={[
                                         styles.rowAmount,
-                                        { color: activityAmountIsIncoming(item.type) ? theme.colors.tx.receive : theme.colors.text.primary },
+                                        { color: activityAmountIsIncoming(item) ? theme.colors.tx.receive : theme.colors.text.primary },
                                     ]}
                                     numberOfLines={1}
                                 >
-                                    {item.status === 'failed' ? '' : activityAmountPrefix(item.type)}{item.amount} {item.assetTicker}
+                                    {item.status === 'failed' ? '' : activityAmountPrefix(item)}{item.amount} {item.assetTicker}
                                 </Text>
                                 {!!fiat && <Text style={styles.fiatText} numberOfLines={1}>{fiat}</Text>}
+                                {!!item.swap && item.status !== 'failed' && <Text style={styles.fiatText} numberOfLines={1}>−{item.swap.pay.text}</Text>}
                             </View>
                         )}
                     </View>

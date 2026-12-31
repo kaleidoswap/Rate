@@ -283,7 +283,7 @@ export async function resumeArkadeSwaps(opts: ArkadeSwapClientOptions): Promise<
 
 /** What the wallet's swaps were, for naming its Arkade history. Reading them starts nothing and moves nothing. */
 export async function arkadeSwapSummaries(opts: ArkadeSwapClientOptions): Promise<Array<{
-  id: string; direction: 'send' | 'receive'; giveSats: number; takeSats: number; outcome: string; fundingTxid?: string; createdAt: number; updatedAt: number;
+  id: string; direction: 'send' | 'receive'; giveSats: number; takeSats: number; outcome: string; fundingTxid?: string; paymentHash?: string; createdAt: number; updatedAt: number;
 }>> {
   const client = arkadeSwapClient(opts);
   await client.ready;
@@ -293,7 +293,8 @@ export async function arkadeSwapSummaries(opts: ArkadeSwapClientOptions): Promis
     if (!Number.isSafeInteger(give) || !Number.isSafeInteger(take) || lightningIn === lightningOut) return [];
     return [{
       id: String(swap.id), direction: lightningIn ? 'receive' as const : 'send' as const, giveSats: give, takeSats: take, outcome: String(swap.outcome),
-      ...(swap.fundingTxid ? { fundingTxid: String(swap.fundingTxid) } : {}), createdAt: Number(swap.createdAt), updatedAt: Number(swap.updatedAt),
+      ...(swap.fundingTxid ? { fundingTxid: String(swap.fundingTxid) } : {}),
+      ...(swap.lock?.hash ? { paymentHash: String(swap.lock.hash) } : {}), createdAt: Number(swap.createdAt), updatedAt: Number(swap.updatedAt),
     }];
   });
 }
