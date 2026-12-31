@@ -40,6 +40,7 @@ import { protocolManager, rgbAccountIsOnDevice } from '../services/protocols';
 import { arkadeReceiveOptions, kaleidoswapMakerUrl, receiveAccountChain } from '../services/kaleidoPay/connect';
 import { createArkadeLightningReceive } from '../services/kaleidoPay/arkadeIntents';
 import { getPayOptions } from '../services/kaleidoPay/payOptions';
+import { setRgbSlotApproval } from '../services/kaleidoPay/rgbL1Pay';
 import {
   findMakerRoute, loadMakerCatalog, makerFeeText, makerRouteAmount, makerRouteEnd, makerRouteOtherSide, makerRouteRange, makerRouteSats, makerRouteSources, makerRouteTargets, makerRouteUnit,
   type MakerCatalog, type MakerRoute,
@@ -47,7 +48,7 @@ import {
 import { resolveDefaultMakerV2Url, type MakerV2SwapRecord } from '../services/makerV2';
 import {
   hasOnchainWallet, lightningPayoutAccount, makerPairNeedsReview, makerRouteBlocked, makerRoutesInApp, makerSwapNeedsReview, makerSwapOtherSats,
-  payMakerPair, payMakerSwap, prepareMakerPair, prepareMakerSwap,
+  onchainWalletStarting, payMakerPair, payMakerSwap, prepareMakerPair, prepareMakerSwap,
 } from '../services/makerSwapRun';
 import type { SwapPair as MakerSwapPair } from '../services/makerSwaps';
 import { preinstalledRgbUsdtContract } from '../services/protocols/utexoUsdt';
@@ -120,12 +121,12 @@ function safeReceiveChain(account: 'SPARK' | 'RGB' | 'ARKADE'): string | undefin
 }
 
 /** True when all the bitcoin this wallet holds is on the test network, where alone it can be swapped. */
-function holdsOnlyTestBitcoin(balances: Record<string, { confirmed?: number } | undefined> | undefined): boolean {
+function holdsOnlyTestBitcoin(balances: Record<string, { confirmed?: number } | undefined> | undefined, starting: SwapNetworkChoice | null = null): boolean {
   let test = 0;
   for (const account of ['RGB', 'SPARK', 'ARKADE'] as const) {
     const held = balances?.[account]?.confirmed ?? 0;
     if (held <= 0) continue;
-    if (safeReceiveChain(account) !== 'mutinynet') return false;
+    if ((safeReceiveChain(account) ?? (account === 'RGB' ? starting : undefined)) !== 'mutinynet') return false;
     test += held;
   }
   return test > 0;
@@ -209,10 +210,40 @@ export default function SwapScreen({ navigation, route }: Props) {
   const [swapNetwork, showSwapNetwork] = useState<SwapNetworkChoice>(() => detectInitialSwapNetwork(heldBitcoin));
   const networkChosen = useRef(false);
   const setSwapNetwork = (network: SwapNetworkChoice) => { networkChosen.current = true; showSwapNetwork(network); };
-  // The balance can arrive after the screen opens.
+  // Set while the on-chain wallet is still connecting, as it is when the app has just opened.
+  const [startingChain, setStartingChain] = useState<SwapNetworkChoice | null>(null);
   useEffect(() => {
-    if (!networkChosen.current && holdsOnlyTestBitcoin(heldBitcoin)) showSwapNetwork('mutinynet');
-  }, [heldBitcoin]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let left = 90;
+    let stopped = false;
+    const check = async () => {
+      const starting = left > 0 ? await onchainWalletStarting() : null;
+      if (stopped) return;
+      setStartingChain(starting);
+      if (starting) { left -= 1; timer = setTimeout(check, 1000); }
+    };
+    void check();
+    return () => { stopped = true; if (timer) clearTimeout(timer); };
+  }, []);
+  // The balance and the accounts can arrive after the screen opens.
+  useEffect(() => {
+    if (!networkChosen.current && holdsOnlyTestBitcoin(heldBitcoin, startingChain)) showSwapNetwork('mutinynet');
+  }, [heldBitcoin, startingChain]);
+  // Swapping part of the USDT needs a slot for the rest: asked here, created, then the swap goes on.
+  useEffect(() => {
+    setRgbSlotApproval(({ num, size, feeSat }) => new Promise(resolve => {
+      Alert.alert(
+        'One quick step first',
+        `Your wallet sets aside ${(num * size).toLocaleString('en-US')} sats to hold the USDT you keep, plus about ${feeSat.toLocaleString('en-US')} sats in network fees. The sats set aside stay yours. Your swap starts right after.`,
+        [
+          { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Prepare and swap', onPress: () => resolve(true) },
+        ],
+        { cancelable: false },
+      );
+    }));
+    return () => setRgbSlotApproval(null);
+  }, []);
   const [showNetworkPicker, setShowNetworkPicker] = useState(false);
   const [makerCatalog, setMakerCatalog] = useState<MakerCatalog | null>(null);
   const [makerReviewOpen, setMakerReviewOpen] = useState(false);
@@ -1425,7 +1456,8 @@ export default function SwapScreen({ navigation, route }: Props) {
     const inRange = !!asked && sats !== null && sats >= asked.min && sats <= asked.max;
     const other = route && sats !== null ? makerRouteOtherSide(route, sats) : null;
     const back = route ? findMakerRoute(executableMakerRoutes, route.to, route.from) : undefined;
-    const blocked = route ? makerRouteBlocked(route, swapNetwork) : null;
+    const connecting = !!route && startingChain === swapNetwork && !hasOnchainWallet(swapNetwork);
+    const blocked = route && !connecting ? makerRouteBlocked(route, swapNetwork) : null;
     const held = route ? heldAt(makerRouteEnd(route, 'from')) : undefined;
     const paying = asked?.side === 'from' ? sats : other?.amount ?? null;
     const short = held !== undefined && inRange && paying !== null && paying > held;
@@ -1503,7 +1535,7 @@ export default function SwapScreen({ navigation, route }: Props) {
         {!!blocked && <Callout tone="info" message={blocked} style={{ marginTop: theme.spacing[3] }} />}
 
         <Button
-          title={blocked ? 'Open Settings' : !makerPick?.to ? 'Choose what you receive' : sats === null ? 'Enter amount' : 'Review swap'}
+          title={connecting ? 'Connecting your wallet…' : blocked ? 'Open Settings' : !makerPick?.to ? 'Choose what you receive' : sats === null ? 'Enter amount' : 'Review swap'}
           onPress={() => {
             if (blocked) { navigation.navigate('Settings'); return; }
             if (!route || sats === null || !inRange || short) return;
@@ -1519,7 +1551,7 @@ export default function SwapScreen({ navigation, route }: Props) {
             Keyboard.dismiss();
             setMakerReviewOpen(true);
           }}
-          disabled={!blocked && (!inRange || short)}
+          disabled={connecting || (!blocked && (!inRange || short))}
           variant="primary"
           fullWidth
           style={styles.getQuoteButton}

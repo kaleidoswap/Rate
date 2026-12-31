@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { MakerRoute } from './makerRoutes';
 import { loadMakerV2Swaps, saveMakerV2Swap } from './makerV2';
-import { makerRouteBlocked, makerRoutesInApp, makerSwapNeedsReview, payMakerSwap, prepareMakerSwap } from './makerSwapRun';
+import { makerRouteBlocked, makerRoutesInApp, makerSwapNeedsReview, onchainWalletStarting, payMakerPair, payMakerSwap, prepareMakerSwap } from './makerSwapRun';
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 let mockChains: Record<string, string | undefined>;
@@ -16,6 +16,10 @@ jest.mock('./protocols', () => ({
 }));
 jest.mock('./DatabaseService', () => ({ __esModule: true, default: { getInstance: () => ({ getActiveWallet: async () => ({ encrypted_mnemonic: 'seed words' }) }) } }));
 let mockAssets: string[] = [];
+let mockStored: string | null = null;
+jest.mock('./protocols/rgbL1', () => ({ loadRgbL1Network: async () => mockStored }));
+const mockSlots = jest.fn();
+jest.mock('./kaleidoPay/rgbL1Pay', () => ({ sendPreparingSlots: (...a: unknown[]) => mockSlots(...a) }));
 jest.mock('./makerSwaps', () => ({ createPair: jest.fn(), payPair: jest.fn(), swapContext: jest.fn(), swapErrorText: String }));
 jest.mock('./makerSwaps/context', () => ({ swapAssets: () => mockAssets }));
 const mockSubmarine = jest.fn();
@@ -159,4 +163,24 @@ test('offers only routes the accounts of the app can pay, and joins on-chain bit
   expect(makerRouteBlocked(pair, 'mutinynet')).toBeNull();
   mockChains.RGB = 'mainnet';
   expect(makerRouteBlocked(pair, 'mutinynet')).toContain('Turn on RGB on this phone');
+});
+
+test('tells an on-chain wallet that is still connecting from one that is off', async () => {
+  mockStored = 'mutinynet';
+  expect(await onchainWalletStarting()).toBeNull(); // connected
+  mockChains = {};
+  expect(await onchainWalletStarting()).toBe('mutinynet');
+  mockStored = null;
+  expect(await onchainWalletStarting()).toBeNull();
+});
+
+test('makes room for the USDT that stays behind, and only then', async () => {
+  const swaps = require('./makerSwaps');
+  swaps.swapContext.mockResolvedValue({ esplora: { feeRate: async () => 7 } });
+  swaps.payPair.mockResolvedValue('sent');
+  mockSlots.mockReset().mockImplementation((_adapter, send) => send());
+  expect(await payMakerPair({ into: { id: 'a' }, out: {} } as any)).toEqual({ state: 'sent' });
+  expect(mockSlots).not.toHaveBeenCalled();
+  await payMakerPair({ into: { id: 'b', rgb: {} }, out: {} } as any);
+  expect(mockSlots).toHaveBeenCalledWith(expect.anything(), expect.any(Function), 7);
 });

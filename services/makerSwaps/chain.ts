@@ -67,9 +67,9 @@ export class Esplora {
     return (await this.estimate('3').catch(() => null)) ?? 2
   }
 
-  /** The least a claim must pay to confirm in time. Fails rather than guess: a claim that can't confirm gives the secret away. */
-  async claimFloor(): Promise<number> {
-    const rate = await this.estimate('10')
+  /** The least a claim must pay to confirm with `blocksLeft` to go. Fails rather than guess: a claim that can't confirm gives the secret away. */
+  async claimFloor(blocksLeft: number): Promise<number> {
+    const rate = await this.estimate(blocksLeft > 20 ? '10' : '3')
     if (!rate) throw new Error('The Bitcoin indexer returned no fee estimate.')
     return rate
   }

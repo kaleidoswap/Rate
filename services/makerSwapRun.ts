@@ -7,6 +7,7 @@ import DatabaseService from './DatabaseService';
 import type { Network } from './kaleidoPay';
 import { createArkadeLightningReceive } from './kaleidoPay/arkadeIntents';
 import { arkadeReceiveOptions, receiveAccountChain } from './kaleidoPay/connect';
+import { sendPreparingSlots } from './kaleidoPay/rgbL1Pay';
 import { isPairRoute, makerPairRoutes, pairInvoiceSats, pairOutput } from './makerPairs';
 import { createPair, payPair, swapContext, swapErrorText, type SwapAsset, type SwapPair } from './makerSwaps';
 import { swapAssets } from './makerSwaps/context';
@@ -16,6 +17,7 @@ import {
 } from './makerV2';
 import { CLAIM_MARGIN_BLOCKS, LOCKUP_CONFIRMATIONS } from './makerV2Settlement';
 import { protocolManager, rgbAccountAdapter, rgbAccountIsOnDevice } from './protocols';
+import { loadRgbL1Network } from './protocols/rgbL1';
 
 /** How long to wait for Spark. A swap's payment stays open until this wallet claims the bitcoin. */
 const SPARK_WAIT_MS = 15_000;
@@ -37,6 +39,15 @@ export function lightningPayoutAccount(network: Network): 'Spark' | 'Arkade' | n
 }
 
 export const hasOnchainWallet = (network: Network): boolean => rgbAccountIsOnDevice() && chainOf('RGB') === network;
+
+/** The network of an on-chain wallet that is set up here but still connecting, or null. */
+export async function onchainWalletStarting(): Promise<'mainnet' | 'mutinynet' | null> {
+  if (chainOf('RGB')) return null;
+  const wallet = await DatabaseService.getInstance().getActiveWallet().catch(() => null);
+  const network = wallet?.encrypted_mnemonic ? await loadRgbL1Network(wallet.encrypted_mnemonic).catch(() => null) : null;
+  return !chainOf('RGB') && (network === 'mainnet' || network === 'mutinynet') ? network : null;
+}
+
 const sparkPays = (network: Network): boolean => chainOf('SPARK') === network;
 
 /** The routes the wallet's own accounts can pay and receive, or could once one is turned on. */
@@ -182,5 +193,9 @@ export function makerPairNeedsReview(pair: SwapPair, route: MakerRoute, amount: 
 
 /** Pays an agreed pair from the on-chain wallet, once. */
 export async function payMakerPair(pair: SwapPair): Promise<MakerPayment> {
-  return { state: await payPair(await swapContext(), pair.into.id) };
+  const ctx = await swapContext();
+  const pay = () => payPair(ctx, pair.into.id);
+  // USDT that stays behind needs a slot of its own; the user is asked before one is created.
+  const state = pair.into.rgb ? await sendPreparingSlots(rgbAccountAdapter(), pay, await ctx.esplora.feeRate()) : await pay();
+  return { state };
 }

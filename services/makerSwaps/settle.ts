@@ -175,10 +175,11 @@ async function claim(ctx: SwapContext, swap: MakerSwap, tip: number): Promise<vo
   const script = ctx.sdk.SwapScript.fromReverse(sdkChain(ctx), decodeResponse<SwapSdk.CreateReverseResponse>(swap.response), keys.public_())
   const outputAddress = await payoutAddress(ctx, swap)
   const common = { outputAddress, swapId: swap.id, chainClient: chainClient(ctx), boltzApi: client }
-  const networkRate = await ctx.esplora.feeRate()
+  const floor = await ctx.esplora.claimFloor(swap.timeoutHeight - tip)
+  const networkRate = Math.max(floor, await ctx.esplora.feeRate())
   const feeRate = swap.rgb ? claimFeeRate(swap.rgb, networkRate) : networkRate
   // An unclaimed swap is undone and costs nothing; a claim too cheap to confirm would show the preimage for nothing.
-  if (swap.rgb && feeRate < await ctx.esplora.claimFloor()) throw new Error('Network fees are too high to collect the USDT right now. Trying again soon.')
+  if (feeRate < floor) throw new Error('Network fees are too high to collect the USDT right now. Trying again soon.')
   if (swap.rgb) {
     const spend = await script.prepareRgbClaim({
       ...common, funding: ctx.sdk.RgbSpendFunding.HtlcValue.new({ feeRateSatVb: BigInt(feeRate) }),

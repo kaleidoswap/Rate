@@ -123,7 +123,7 @@ export async function createReverse(ctx: SwapContext, params: { makerUrl: string
   ctx.sdk.validateReverseTimeoutHeadroom({ ...created, swapAuth: undefined }, await ctx.esplora.tip(), MIN_CLAIM_BLOCKS)
   // The maker pays for this output, so its size is not this wallet's to cap. It pays the claim's fee, so it can be too small.
   const rgb = contract ? rgbTerms(created.rgb, contract, amount, Number.MAX_SAFE_INTEGER) : undefined
-  const floor = rgb ? await ctx.esplora.claimFloor() : 0
+  const floor = rgb ? await ctx.esplora.claimFloor(created.timeoutBlockHeight - await ctx.esplora.tip()) : 0
   if (rgb && claimFeeRate(rgb, floor) < floor) throw new Error('The maker left too little bitcoin to collect the USDT at today’s network fee. The swap was not started.')
   return save(ctx, {
     id: created.id, kind: 'reverse', asset: params.asset, network: ctx.network, makerUrl, invoice: created.invoice!, invoiceSat: sats,
