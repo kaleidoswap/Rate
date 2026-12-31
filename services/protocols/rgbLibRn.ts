@@ -173,6 +173,11 @@ export class RgbLibRnAccount {
     return this.refreshing
   }
 
+  /** The check of pending transfers under way, which holds every other call; null when idle. */
+  transferCheck(): Promise<unknown> | null {
+    return this.refreshing
+  }
+
   /** Advance pending transfers now (Receive and the asset screen poll this). True when one moved. */
   refreshTransfers(): Promise<boolean> {
     return this.refresh(true)

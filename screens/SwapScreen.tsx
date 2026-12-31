@@ -9,12 +9,12 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Alert,
   ActivityIndicator,
   Image,
   Keyboard,
   RefreshControl,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { Ionicons } from '@expo/vector-icons';
@@ -2259,7 +2259,8 @@ export default function SwapScreen({ navigation, route }: Props) {
           };
 
           return (
-            <View style={{ gap: theme.spacing[3] }}>
+            <View style={{ flexShrink: 1 }}>
+              <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: theme.spacing[3] }} showsVerticalScrollIndicator={false}>
               {!!makerExecError && <Callout tone="warning" message={makerExecError} />}
               <SwapSides
                 pay={{ ticker: payEnd.ticker, network: payEnd.network, text: payText }}
@@ -2285,7 +2286,8 @@ export default function SwapScreen({ navigation, route }: Props) {
                 {payEnd.network === 'Arkade' ? 'If the swap does not complete, your bitcoin comes back to Arkade.'
                   : `If the swap does not complete, your ${payEnd.ticker === 'BTC' ? 'bitcoin' : 'USDT'} comes back to this wallet after a waiting time. The app takes it back when it is open.`}
               </Text>
-              <View style={{ marginTop: theme.spacing[2] }}>
+              </ScrollView>
+              <View style={{ marginTop: theme.spacing[3] }}>
                 {makerCheck === 'refused' ? (
                   <Button title="Check again" variant="secondary" size="lg" fullWidth onPress={() => setMakerCheckTry(n => n + 1)} />
                 ) : makerCheck === 'asking' ? (

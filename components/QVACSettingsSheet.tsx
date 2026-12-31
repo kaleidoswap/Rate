@@ -11,9 +11,9 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   Share,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { leading, type Theme } from '../theme';

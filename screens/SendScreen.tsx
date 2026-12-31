@@ -15,7 +15,8 @@ import type { RgbInvoiceDisplay } from '../utils/rgb-invoice-display';
 // pays; the payment journal keeps an unresolved payment from being paid twice.
 // An EVM or Solana address opens the cross-chain send (USDC/USDT from Spark).
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, View, Text, TextInput, ScrollView, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform, Clipboard, Share } from 'react-native';
+import { View, Text, TextInput, ScrollView, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform, Clipboard, Share } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -34,6 +35,7 @@ import PaymentSuccessOverlay from '../components/PaymentSuccessOverlay';
 import { FlowVisual, resolvePaymentVisual } from '../components/FlowVisual';
 import { SendDestinationsHint } from '../components/payments/SendDestinationsHint';
 import { CrossChainSendPanel } from '../components/payments/CrossChainSendPanel';
+import { hasMarketValue } from '../utils/test-money';
 import { detectCrossChainAddress } from '../utils/crosschain';
 import { isUnresolved, unwrapCrossChainUri } from '../utils/crosschain-send';
 import { loadCrossChainSession } from '../services/crosschainSend';
@@ -122,31 +124,6 @@ export default function SendScreen({ navigation, route }: Props) {
     .slice(0, 8), [contacts]);
 
   const [input, setInput] = useState<string>(route.params?.prefilledAddress ?? route.params?.address ?? '');
-  const [clipboardHint, setClipboardHint] = useState<{ text: string; title: string; icon: string } | null>(null);
-  useEffect(() => {
-    const initial = route.params?.prefilledAddress ?? route.params?.address ?? '';
-    if (initial.trim()) return;
-    let active = true;
-    void Promise.resolve(Clipboard?.getString?.())
-      .then((raw) => {
-        if (!active || !raw) return;
-        const trimmed = raw.trim();
-        if (!trimmed || trimmed.length > 2048) return;
-        const decoded = decodeQuietly(trimmed);
-        if (decoded.target) {
-          const kind = decoded.target.kind;
-          const icon = ({ bolt11: 'lightning', lnurl: 'lightning', offer: 'lightning', bitcoin: 'onchain', spark: 'spark', ark: 'arkade', rgb: 'rgb' } as Record<string, string>)[kind] ?? 'spark';
-          setClipboardHint({ text: trimmed, title: KIND_LABEL[kind], icon });
-          return;
-        }
-        const cc = detectCrossChainAddress(unwrapCrossChainUri(trimmed));
-        if (cc) {
-          setClipboardHint({ text: trimmed, title: `${cc.family.toUpperCase()} address`, icon: cc.family === 'solana' ? 'solana' : 'ethereum' });
-        }
-      })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [route.params?.prefilledAddress, route.params?.address]);
   const [contactName, setContactName] = useState<string | undefined>(route.params?.contactName);
   const [amountSat, setAmountSat] = useState<number | undefined>(undefined);
   const [assetAmount, setAssetAmount] = useState('');
@@ -681,7 +658,7 @@ export default function SendScreen({ navigation, route }: Props) {
   const card = { padding: t.spacing[4], borderRadius: t.borderRadius.lg, backgroundColor: t.colors.surface.primary, borderWidth: 1, borderColor: t.colors.border.light, gap: t.spacing[3] };
   const row = (label: string, value: string) => <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: t.spacing[3] }}><Text style={muted}>{label}</Text><AmountText style={{ ...text, textAlign: 'right', flexShrink: 1 }}>{value}</AmountText></View>;
   const railIcon = (r: string) => ({ ln: 'lightning', btc: 'onchain', ark: 'arkade', spark: 'spark', rgb: 'rgb' } as Record<string, string>)[railOf(r)] ?? railOf(r);
-  const recipientName = preview?.code.label || contactName || target?.label || (rgbDecoded && rgbDecoded.invoice === target?.rgbInvoice ? rgbDecoded.display?.recipient : undefined) || (input.trim().length > 52 ? `${input.trim().slice(0, 18)}…${input.trim().slice(-10)}` : input.trim()) || 'Recipient';
+  const recipientName = preview?.code.label || contactName || target?.label || (rgbDecoded && rgbDecoded.invoice === target?.rgbInvoice ? rgbDecoded.display?.recipient : undefined) || (target?.kind === 'rgb' ? 'RGB invoice' : undefined) || (input.trim().length > 52 ? `${input.trim().slice(0, 18)}…${input.trim().slice(-10)}` : input.trim()) || 'Recipient';
   const feeText = (fee: number, asset: Parameters<typeof displaySpend>[1]) => fee === 0 ? 'No fee' : `+${displaySpend(fee, asset)}`;
 
   // Pay from: the ways to pay grouped by the account they spend from.
@@ -712,7 +689,9 @@ export default function SendScreen({ navigation, route }: Props) {
       preferred: !swap && !!preview && railOf(o.route.to) === railOf(preview.request.acceptedRails[0] ?? '') };
   });
   const shownSat = fixedSat ?? amountSat;
-  const fiatOfSats = (sats: number): string => {
+  const requestChain = targetNetwork ?? (target?.networks?.length && !target.networks.includes('mainnet') ? target.networks[0] : undefined);
+  const fiatOfSats = (sats: number, network: string | undefined = requestChain): string => {
+    if (!hasMarketValue(network)) return '';
     const pref = (preferredCurrency || 'USD').toLowerCase();
     const rate = rates[pref] || rates.usd;
     if (!rate || !Number.isFinite(sats) || sats <= 0) return '';
@@ -722,19 +701,20 @@ export default function SendScreen({ navigation, route }: Props) {
     const val = (sats / 1e8) * rate;
     return `≈ ${symbol}${val.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} ${code}`;
   };
-  const usdOf = (sats: number) => fiatOfSats(sats) || (usd ? `≈ $${formatSatoshisToUSD(sats, usd)}` : '');
+  const usdOf = (sats: number) => fiatOfSats(sats) || (usd && hasMarketValue(requestChain) ? `≈ $${formatSatoshisToUSD(sats, usd)}` : '');
   const fiatOfAttempt = (a: PaymentAttempt | null): string | undefined => {
-    if (!a?.recipient) return undefined;
+    const network = a?.network ?? requestChain;
+    if (!a?.recipient || !hasMarketValue(network)) return undefined;
     const text = a.recipient.trim();
     const satsMatch = text.match(/^([\d,]+)\s*sats?$/i);
     if (satsMatch) {
       const sats = Number(satsMatch[1].replace(/,/g, ''));
-      return fiatOfSats(sats) || undefined;
+      return fiatOfSats(sats, network) || undefined;
     }
     const btcMatch = text.match(/^([\d.,]+)\s*BTC$/i);
     if (btcMatch) {
       const btc = Number(btcMatch[1].replace(/,/g, ''));
-      return Number.isFinite(btc) ? (fiatOfSats(Math.round(btc * 1e8)) || undefined) : undefined;
+      return Number.isFinite(btc) ? (fiatOfSats(Math.round(btc * 1e8), network) || undefined) : undefined;
     }
     const stableMatch = text.match(/^([\d.,]+)\s*(USDT|USDB|USDC|USD|UTEXO USDT)$/i);
     if (stableMatch) {
@@ -826,48 +806,6 @@ export default function SendScreen({ navigation, route }: Props) {
   );
 
   const renderInput = () => <>
-    {!input.trim() && clipboardHint && (
-      <PressableScale
-        scaleTo={0.98}
-        accessibilityRole="button"
-        accessibilityLabel={`Use ${clipboardHint.title} from clipboard`}
-        onPress={() => {
-          feedback.select?.();
-          setInput(clipboardHint.text);
-          setContactName(undefined);
-          setClipboardHint(null);
-        }}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: t.spacing[3],
-          marginBottom: t.spacing[3],
-          padding: t.spacing[3],
-          borderRadius: t.borderRadius.lg,
-          backgroundColor: t.colors.surface.elevated,
-          borderWidth: 1,
-          borderColor: t.colors.primary[500] + '55',
-        }}
-      >
-        {iconChip(clipboardHint.icon, 34)}
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ ...small, color: t.colors.primary[500], fontWeight: '600' }}>
-            Clipboard · {clipboardHint.title}
-          </Text>
-          <Text style={{ ...small, color: t.colors.text.secondary, fontFamily: t.typography.fontFamily.mono }} numberOfLines={1}>
-            {clipboardHint.text}
-          </Text>
-        </View>
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss clipboard suggestion"
-          hitSlop={8}
-          onPress={(e) => { e.stopPropagation?.(); setClipboardHint(null); }}
-        >
-          <Ionicons name="close" size={16} color={t.colors.text.tertiary} />
-        </TouchableOpacity>
-      </PressableScale>
-    )}
     {renderField()}
 
     {target ? (
@@ -891,7 +829,21 @@ export default function SendScreen({ navigation, route }: Props) {
 
     {target?.kind === 'rgb' && rgbChoices.length > 0 && <View style={{ gap: t.spacing[2], marginTop: t.spacing[3] }}>
       <Text style={caption}>Pay with</Text>
-      {rgbChoices.map(asset => <Button key={asset.id} title={`${asset.ticker}${asset.available === undefined ? '' : ` · ${formatSpend(asset.available, asset)} available`}${rgbAsset?.id === asset.id ? ' ✓' : ''}`} variant={rgbAsset?.id === asset.id ? 'secondary' : 'ghost'} onPress={() => { setRgbAsset(asset); setAssetAmount(''); }} />)}
+      {rgbChoices.map(asset => {
+        const picked = rgbAsset?.id === asset.id;
+        return <PressableScale key={asset.id} scaleTo={0.98} accessibilityRole="radio" accessibilityState={{ checked: picked }}
+          accessibilityLabel={`Pay with ${asset.ticker}${asset.available === undefined ? '' : `, ${formatSpend(asset.available, asset)} available`}`}
+          onPress={() => { feedback.select?.(); setRgbAsset(asset); setAssetAmount(''); }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[3], padding: t.spacing[3], borderRadius: t.borderRadius.lg, borderWidth: 1,
+            borderColor: picked ? t.colors.primary[500] : t.colors.border.light, backgroundColor: t.colors.surface.primary }}>
+          <AssetIcon ticker={asset.ticker} protocol="RGB" size={34} showBadge />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ ...text, fontWeight: '600' }}>{asset.ticker}</Text>
+            {asset.available !== undefined && <Text style={small}>{formatSpend(asset.available, asset)} available</Text>}
+          </View>
+          {picked && <Ionicons name="checkmark-circle" size={20} color={t.colors.primary[500]} />}
+        </PressableScale>;
+      })}
     </View>}
     {sparkAddressTarget && sparkTokenList.length > 0 && <View style={{ marginTop: t.spacing[4], gap: t.spacing[2] }}>
       <Text style={caption}>Pay in</Text>
@@ -945,7 +897,7 @@ export default function SendScreen({ navigation, route }: Props) {
         <AmountText style={{ ...text, fontSize: t.typography.fontSize['4xl'], fontWeight: '700', color: shownSat ? t.colors.text.primary : t.colors.text.tertiary }}>
           {shownSat ? formatBitcoinAmount(shownSat, bitcoinUnit) : '0'} <Text style={{ ...muted, fontSize: t.typography.fontSize.lg }}>{bitcoinUnit}</Text>
         </AmountText>
-        <Text style={{ ...small, color: t.colors.primary[500] }}>{shownSat ? `${usdOf(shownSat)} · tap to change` : 'Tap to enter an amount'}</Text>
+        <Text style={{ ...small, color: t.colors.primary[500] }}>{shownSat ? [usdOf(shownSat), 'tap to change'].filter(Boolean).join(' · ') : 'Tap to enter an amount'}</Text>
       </TouchableOpacity>
     ) : null}
       {/* What the user can pay with, visible from the moment the request is read. */}
@@ -959,8 +911,8 @@ export default function SendScreen({ navigation, route }: Props) {
           {(['SPARK', 'ARKADE', 'BARK', 'RGB'] as PayAccountId[]).filter(k => balancesSat[k] !== undefined && balancesSat[k]! > 0).map(k => (
             <View key={k} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[2] }}>
-                <NetworkIcon network={k === 'RGB' ? 'rgb' : k.toLowerCase()} size={16} />
-                <Text style={{ ...text, fontWeight: '600' }}>{k === 'RGB' ? 'RGB on-chain' : PAY_ACCOUNT_NAME[k]}</Text>
+                <NetworkIcon network={k === 'RGB' ? 'onchain' : k.toLowerCase()} size={16} />
+                <Text style={{ ...text, fontWeight: '600' }}>{k === 'RGB' ? 'On-chain' : PAY_ACCOUNT_NAME[k]}</Text>
               </View>
               <AmountText style={small}>{formatSats(balancesSat[k]!)}</AmountText>
             </View>

@@ -7,10 +7,10 @@ import {
   TouchableOpacity,
   Animated,
   StatusBar,
-  Alert,
   Platform,
   Vibration,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';

@@ -4,7 +4,8 @@
 // when it's paid, or give it back. Payments to it land in Spark, even with the
 // app closed. Same registry and signed messages as the Rate extension.
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, Share, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Share, Text, TextInput, View } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';

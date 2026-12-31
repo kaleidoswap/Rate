@@ -13,7 +13,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
-  Alert,
   Animated,
   Vibration,
   Linking,
@@ -22,6 +21,7 @@ import {
   Modal,
   Pressable,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import QVACService, { WORKLET_CRASHED_PREFIX, llmErrorDetail } from '../services/QVACService';
 import { KaleidoMindOnboarding, type MindAvailability } from '../components/mind/KaleidoMindOnboarding';

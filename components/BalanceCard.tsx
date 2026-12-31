@@ -327,6 +327,22 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                         />
                     </TouchableOpacity>
                 )}
+            </Animated.View>
+
+            {/* The actions stay under the balance: opening the details never pushes them off a small screen. */}
+            {footer !== undefined && footer !== null && (
+                <>
+                    <View style={styles.footerDivider} />
+                    {footer}
+                </>
+            )}
+
+            {/* Per-network breakdown — vertical row list, collapsed behind the
+                chevron above. Mirrors the extension's BITCOIN section. */}
+            {hasBreakdown && showBreakdown && (
+                <View style={styles.breakdownSection}>
+                    <View style={styles.breakdownHairline} />
+                    <View style={styles.detailLines}>
                 {/* Slow accounts are named in the details only. */}
                 {showBreakdown && syncing && slow && <Text accessibilityLiveRegion="polite" style={styles.subLine}>
                     Still syncing{pendingAccounts.length ? ` · ${pendingAccounts.join(', ')}` : ''}
@@ -347,13 +363,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                 {showBreakdown && !loading && !syncing && !!lastUpdatedAt && <Text style={styles.subLine}>
                     {`Updated · ${new Date(lastUpdatedAt).toLocaleString()}`}
                 </Text>}
-            </Animated.View>
-
-            {/* Per-network breakdown — vertical row list, collapsed behind the
-                chevron above. Mirrors the extension's BITCOIN section. */}
-            {hasBreakdown && showBreakdown && (
-                <View style={styles.breakdownSection}>
-                    <View style={styles.breakdownHairline} />
+                    </View>
                     {breakdownRows.length > 0 && <Text style={styles.breakdownEyebrow}>Bitcoin</Text>}
                     <AllocationBar hideAmounts={hideAmounts} items={breakdownRows.filter(row => !testOf(row.key)).map(row => ({ label: row.name, value: row.value, color: row.accent }))} />
                     <View style={styles.breakdownList}>
@@ -369,7 +379,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                                 <View style={styles.networkTextBlock}>
                                     <Text style={styles.networkName}>{row.name}</Text>
                                     <Text style={styles.networkSubtitle}>
-                                        {testOf(row.key) ? `${testOf(row.key)} · Test network` : row.subtitle}
+                                        {testOf(row.key) && !testOnly ? `${testOf(row.key)} · Test network` : row.subtitle}
                                     </Text>
                                 </View>
                                 <View style={styles.networkValueBlock}>
@@ -377,7 +387,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                                         {hideAmounts ? '••••' : `${formatSatoshis(row.value)} ${bitcoinUnit}`}
                                     </AmountText>
                                     <AmountText style={styles.networkValueSats}>
-                                        {hideAmounts ? '••••' : testOf(row.key) ? 'Test' : `$${formatUSD(row.value)}`}
+                                        {hideAmounts ? '••••' : testOf(row.key) ? testOnly ? '' : 'Test' : `$${formatUSD(row.value)}`}
                                     </AmountText>
                                 </View>
                             </View>
@@ -432,20 +442,12 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                 </View>
             )}
 
-            {/* Inset divider + footer (action buttons) — turns the balance + actions
-                into a single unified card, matching the extension. The divider sits
-                within the card's padding so it stops short of the card edges. */}
-            {footer !== undefined && footer !== null && (
-                <>
-                    <View style={styles.footerDivider} />
-                    {footer}
-                </>
-            )}
         </View>
     );
 };
 
 const makeStyles = (theme: typeof import('../theme').theme) => StyleSheet.create({
+    detailLines: { alignItems: 'stretch', marginBottom: theme.spacing[2] },
     container: {
         // Borderless hero balance breathing directly on the dark canvas.
         backgroundColor: 'transparent',

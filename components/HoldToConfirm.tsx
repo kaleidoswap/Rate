@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   Easing,

@@ -30,6 +30,7 @@ import { loadSwapAttemptActivity, PAYMENT_ATTEMPT_KIND } from '../services/kalei
 import { useActivityFeed } from '../hooks/useActivityFeed';
 import { ACTIVITY_STATUS_VISUAL } from '../utils/paymentStatus';
 import { isRgbPaymentInProgress } from '../utils/activity-layers';
+import { hasMarketValue } from '../utils/test-money';
 import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityShortTime, activityTypeLabel, activityToneColor, activitySwapNote } from '../utils/activity-presentation';
 import { rgbTransferProgressLabel } from '../utils/rgb-wallet';
 import { useFiatRates } from '../hooks/useFiatRates';
@@ -107,7 +108,7 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
             ? rgbTransferProgressLabel(item.rgbTransfer) : item.swap?.label ?? st.label;
         const hasAmount = item.amount !== '';
         const label = activityTypeLabel(item);
-        const fiat = hasAmount && item.rawSats != null && usdRate ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
+        const fiat = hasAmount && item.rawSats != null && usdRate && hasMarketValue(item.network) ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
 
         return (
             <TouchableOpacity

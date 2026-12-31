@@ -42,10 +42,11 @@ import QVACService from './services/QVACService';
 import { setCrashReporting } from './services/crashReporting';
 import { theme, createNavigationTheme } from './theme';
 import { AppThemeProvider, useAppTheme } from './theme/ThemeProvider';
+import { AppAlertHost } from './components/AppAlertHost';
 import { KaleidoThemeProvider } from '@kaleidorg/kaleido-ui/native';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
-import { kaleidoFonts } from '@kaleidorg/kaleido-ui/native/fonts';
+import { appFonts } from './theme/fonts';
 // Side effect: apply Satoshi to every <Text>/<TextInput> app-wide.
 import './theme/satoshiText';
 
@@ -366,7 +367,7 @@ export default function App() {
   const navigationTheme = createNavigationTheme();
   // Load the Satoshi brand typeface (shipped by kaleido-ui) before first paint
   // so the app-wide Text patch resolves real faces rather than the system fallback.
-  const [fontsLoaded, fontError] = useFonts(kaleidoFonts);
+  const [fontsLoaded, fontError] = useFonts(appFonts);
 
   React.useEffect(() => {
     // The background balance check and its task definition live outside Redux
@@ -422,6 +423,7 @@ export default function App() {
                     <NwcPaymentApprover />
                     <WebRgbApprover />
                     <PhoneWalletApprover />
+                    <AppAlertHost />
                     <AppLockGate />
                   </ThemeProvider>
                 </KaleidoThemeProvider>

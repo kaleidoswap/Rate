@@ -11,6 +11,7 @@ import { canCheckFlashnetSwap } from '../services/orchestra/flashnetSwapStatus';
 import { recheckFlashnetSwap } from './FlashnetSwapRecovery';
 import { Callout } from './Callout';
 import { formatBitcoinAmount, formatSatoshisToUSD } from '../utils/bitcoinUnits';
+import { hasMarketValue } from '../utils/test-money';
 import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityTypeLabel, activityToneColor, activitySwapNote } from '../utils/activity-presentation';
 import { useFiatRates } from '../hooks/useFiatRates';
 import {
@@ -22,8 +23,8 @@ import {
     ScrollView,
     Platform,
     Linking,
-    Alert,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { Ionicons } from '@expo/vector-icons';
 import { LAYER_LABEL, layerNetworkIcon } from '../utils/activity-layers';
 import { NetworkIcon } from './NetworkIcon';
@@ -279,7 +280,7 @@ export const ActivityDetailSheet: React.FC<Props> = ({ item, onClose, onRefresh 
                             <Text style={[styles.amount, { color: isIncoming ? theme.colors.tx.receive : theme.colors.text.primary }]}>
                                 {cancelled || item.status === 'failed' ? '' : amountPrefix(item)}{item.rawSats != null ? `${formatBitcoinAmount(item.rawSats, unit)} ${unit}` : `${item.amount} ${item.assetTicker}`}
                             </Text>
-                            {item.rawSats != null && !!usdRate && (
+                            {item.rawSats != null && !!usdRate && hasMarketValue(item.network) && (
                                 <Text style={styles.amountFiat}>≈ ${formatSatoshisToUSD(item.rawSats, usdRate)}</Text>
                             )}
                             {!!item.swap && item.status !== 'failed' && <Text style={styles.amountFiat}>{activitySwapNote(item)}</Text>}

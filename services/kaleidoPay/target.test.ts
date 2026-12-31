@@ -1,3 +1,4 @@
+import { bech32m } from '@scure/base';
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 const mockExpiry = jest.fn((_: string): number | null => null);
 jest.mock('../../components/payments/InvoiceExpiry', () => ({ invoiceExpiry: (i: string) => mockExpiry(i) }));
@@ -8,6 +9,16 @@ import { planRoutes, previewTarget, previewInput, registerKaleidoPayAccount } fr
 // BOLT11 spec example invoice (mainnet, no amount).
 const SPEC_INVOICE = 'lnbc1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaq9qrsgq357wnc5r2ueh7ck6q93dj32dlqnls087fxdwk8qakdyafkq3yap9us6v52vjjsrvywa6rt52cm9r9zqt8r2t7mlcwspyetp5h2tztugp9lfyql';
 const ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+
+const bech32mAddress = (prefix: string) => bech32m.encode(prefix, bech32m.toWords(new Uint8Array(65).fill(7)), false);
+
+test('refuses an Ark or Spark address that was cut or mistyped', () => {
+  for (const [prefix, name] of [['tark', 'Ark'], ['sp', 'Spark']]) {
+    const address = bech32mAddress(prefix);
+    expect(() => decodeTarget(address.slice(0, -4))).toThrow(`This ${name} address is incomplete or mistyped`);
+    expect(() => decodeTarget(address.slice(0, -1) + (address.endsWith('q') ? 'p' : 'q'))).toThrow('mistyped');
+  }
+});
 
 test('a payable Lightning invoice carries its expiry into review', () => {
   const invoiceExpiresAt = Date.now() + 60_000;
@@ -21,8 +32,8 @@ test('decodes every kind of request the wallet can pay', () => {
   expect(decodeTarget('satoshi@example.com')).toMatchObject({ kind: 'lnurl', lnurl: 'satoshi@example.com' });
   expect(decodeTarget(ADDRESS)).toMatchObject({ kind: 'bitcoin', address: ADDRESS, networks: ['mainnet'] });
   expect(decodeTarget('tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx')).toMatchObject({ kind: 'bitcoin', networks: ['signet', 'mutinynet', 'testnet'] });
-  expect(decodeTarget('sp1' + 'q'.repeat(40))).toMatchObject({ kind: 'spark', networks: ['mainnet'] });
-  expect(decodeTarget('tark1' + 'q'.repeat(40))).toMatchObject({ kind: 'ark', arkAddress: 'tark1' + 'q'.repeat(40) });
+  expect(decodeTarget(bech32mAddress('sp'))).toMatchObject({ kind: 'spark', networks: ['mainnet'] });
+  expect(decodeTarget(bech32mAddress('tark'))).toMatchObject({ kind: 'ark', arkAddress: bech32mAddress('tark') });
   expect(() => decodeTarget('lq1' + 'q'.repeat(40))).toThrow("Liquid addresses aren't supported");
   expect(decodeTarget('rgb:abc/def')).toMatchObject({ kind: 'rgb', rgbInvoice: 'rgb:abc/def' });
   const offer = encodeOffer([{ type: 10n, value: new TextEncoder().encode('Shop') }]);
@@ -70,5 +81,5 @@ test('a Lightning address is resolved for the amount and must return exactly tha
 test('expired invoices and token requests are refused up front', () => {
   mockExpiry.mockReturnValueOnce(Date.now() - 1000);
   expect(() => decodeTarget(SPEC_INVOICE)).toThrow('expired');
-  expect(() => decodeTarget(`bitcoin:?spark=sp1${'q'.repeat(40)}&assetid=USD&assetamount=10`)).toThrow('token');
+  expect(() => decodeTarget(`bitcoin:?spark=${bech32mAddress('sp')}&assetid=USD&assetamount=10`)).toThrow('token');
 });

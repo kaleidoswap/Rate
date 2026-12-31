@@ -14,8 +14,8 @@ import {
     RefreshControl,
     StatusBar,
     ActivityIndicator,
-    Alert,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { paymentRecordRemovable } from '../utils/payment-presentation';
 import { PressableScale } from '../components/PressableScale';
 import { feedback } from '../utils/feedback';
@@ -51,6 +51,7 @@ import {
 import { dismissPendingPayment, loadPendingPaymentActivity, loadSwapAttemptActivity, PAYMENT_ATTEMPT_KIND, paymentAttemptIdOf } from '../services/kaleidoPay/activity';
 import { confirmRemovePayment } from '../components/payments/confirmRemovePayment';
 import { ACTIVITY_STATUS_VISUAL } from '../utils/paymentStatus';
+import { hasMarketValue } from '../utils/test-money';
 import { activityAmountIsIncoming, activityAmountPrefix, activityIcon, activityShortTime, activityTypeLabel, activityToneColor, activitySwapNote } from '../utils/activity-presentation';
 import { rgbTransferProgressLabel } from '../utils/rgb-wallet';
 import { SearchField } from '../components/SearchField';
@@ -279,7 +280,7 @@ export default function HistoryScreen({ previewItems, previewPeriod }: { preview
             ? rgbTransferProgressLabel(item.rgbTransfer) : item.swap?.label ?? st.label;
         const chip = layerChipColors(item.layer, theme);
         const hasAmount = item.amount !== '';
-        const fiat = hasAmount && item.rawSats != null && usdRate ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
+        const fiat = hasAmount && item.rawSats != null && usdRate && hasMarketValue(item.network) ? `≈ $${formatSatoshisToUSD(item.rawSats, usdRate)}` : '';
         return (
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${typeLabel(item)}${item.contactName ? ` · ${item.contactName}` : ''}, ${item.swap ? item.assetName : `${item.amount} ${item.assetTicker}`}${fiat ? `, ${fiat}` : ''}, ${progressLabel}. ${pendingRgb ? 'View status' : 'Open details'}`} activeOpacity={0.7} style={styles.row} onPress={() => item.kind === PAYMENT_ATTEMPT_KIND ? navigation.navigate('Send', { resumePayment: true, paymentAttemptId: item.id.replace('payment-attempt-', '') }) : setSelectedItem(item)}
                 onLongPress={paymentAttemptIdOf(item) ? () => removePayment(item) : undefined}

@@ -5,7 +5,6 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Alert,
   Clipboard,
   Platform,
   Animated,
@@ -13,6 +12,7 @@ import {
   Pressable,
   Share,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { theme } from '../theme';

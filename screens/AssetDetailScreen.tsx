@@ -17,6 +17,7 @@ import { CopyButton } from '../components/CopyButton';
 import { AmountText } from '../components/AmountText';
 import { ActionButtons } from '../components/ActionButtons';
 import { AssetIcon } from '../components/AssetIcon';
+import { NetworkIcon, networkIconForLabel } from '../components/NetworkIcon';
 import { PressableScale } from '../components/PressableScale';
 import { RecentActivityWidget } from '../components/RecentActivityWidget';
 import { formatUsd } from '../utils/portfolio';
@@ -179,11 +180,15 @@ export default function AssetDetailScreen({ navigation, route }: Props) {
     ? scope ? asset.locations?.[0]?.label ?? btcNetworkLabel(scope, btc?.networkChains?.[scope]) : 'Bitcoin across your accounts'
     : `${NETWORK_LABEL[protocol]} asset`;
 
-  const btcLocations = Object.entries(btc?.networks ?? {}).filter(([key]) => !scope || scope === key)
-    .map(([key, amount]) => {
-      const network = key as BtcNetwork;
-      return { label: btcNetworkLabel(network, btc?.networkChains?.[network]), amount, unit: 'sats' };
-    });
+  // Empty accounts say nothing here, and a test chain they all share is named once, in the title.
+  const btcAccounts = Object.entries(btc?.networks ?? {}).filter(([key]) => !scope || scope === key);
+  const heldAccounts = btcAccounts.some(([, amount]) => Number(amount) > 0) ? btcAccounts.filter(([, amount]) => Number(amount) > 0) : btcAccounts;
+  const chains = heldAccounts.map(([key]) => btc?.networkChains?.[key as BtcNetwork]);
+  const sharedChain = isBTC && chains.length && chains.every(chain => chain && chain === chains[0]) ? chains[0] : undefined;
+  const btcLocations = heldAccounts.map(([key, amount], i) =>
+    ({ label: btcNetworkLabel(key as BtcNetwork, sharedChain ? undefined : chains[i]), amount: Number(amount), unit: 'sats' }));
+  const canMove = isBTC && heldAccounts.some(([, amount]) => Number(amount) > 0)
+    && btcAccounts.filter(([key]) => key === 'onchain' || key === 'arkade' || key === 'spark').length > 1;
   const locations = isBTC
     ? btcLocations.length ? btcLocations : asset.locations ?? []
     : asset.locations && asset.locations.length > 1 ? asset.locations
@@ -243,13 +248,25 @@ export default function AssetDetailScreen({ navigation, route }: Props) {
         </Animated.View>
 
         <View style={styles.group}>
-          <View style={styles.row}><Text style={styles.rowValue}>Where this asset is</Text></View>
+          <View style={styles.row}><Text style={styles.rowValue}>Where this asset is</Text>
+            {!!sharedChain && <Text style={styles.rowLabel}>{sharedChain} · Test network</Text>}</View>
           {locations.length ? <>
             <View style={{ paddingHorizontal: theme.spacing[4] }}><AllocationBar hideAmounts={isBTC && (btc?.summary?.test ?? 0) > 0} items={locations.map(l => ({ label: l.label, value: l.amount, color: protocolColor(l.label.toUpperCase()) }))} /></View>
             {locations.map((l, i) => <View key={`${l.label}-${i}`} style={[styles.row, styles.rowDivider]}>
-              <Text style={styles.rowLabel}>{l.label}</Text><AmountText style={styles.rowValue}>{l.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })} {l.unit || unit}</AmountText>
+              <View style={styles.account}>
+                {!!networkIconForLabel(l.label) && <NetworkIcon network={networkIconForLabel(l.label)!} size={18} />}
+                <Text style={styles.rowLabel}>{l.label}</Text>
+              </View><AmountText style={styles.rowValue}>{l.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })} {l.unit || unit}</AmountText>
             </View>)}
           </> : <View style={styles.row}><Text style={styles.rowLabel}>Account breakdown is not available yet.</Text></View>}
+          {canMove && <PressableScale accessibilityRole="button" accessibilityLabel="Move funds between your accounts" style={styles.row}
+            onPress={() => { feedback.select(); navigation.navigate('MoveFunds'); }}>
+            <View style={styles.account}>
+              <Ionicons name="swap-vertical" size={18} color={theme.colors.primary[500]} />
+              <Text style={styles.link}>Move funds</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={theme.colors.text.tertiary} />
+          </PressableScale>}
         </View>
 
         {!isBTC && locations.length > 1 && <Text style={styles.heroSub}>Receive and Send use {NETWORK_LABEL[protocol]}. Related holdings on other networks are shown above.</Text>}
@@ -317,6 +334,8 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => StyleSheet.creat
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing[3], minHeight: 44, paddingHorizontal: theme.spacing[4], paddingVertical: theme.spacing[2.5] },
   rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colors.border.light },
   rowLabel: { fontSize: theme.typography.fontSize.sm, color: theme.colors.text.secondary },
+  account: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2], flexShrink: 1 },
+  link: { fontSize: theme.typography.fontSize.sm, color: theme.colors.primary[500], fontWeight: '600' },
   rowRight: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing[2], flexShrink: 1 },
   rowValue: { fontSize: theme.typography.fontSize.sm, color: theme.colors.text.primary, fontWeight: '500', flexShrink: 1, textAlign: 'right' },
   mono: { fontFamily: theme.typography.fontFamily.mono },

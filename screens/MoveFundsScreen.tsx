@@ -284,13 +284,14 @@ export default function MoveFundsScreen({ navigation, route: screen }: { navigat
         })} />
 
       <Sheet visible={!!review} title="Review move" onClose={closeReview}>
-        <View style={{ gap: t.spacing[4] }}>
+        <View style={{ gap: t.spacing[4], flexShrink: 1 }}>
           {review?.error ? <>
             <Callout tone="warning" message={review.error} />
             <Button title="Check again" variant="secondary" fullWidth size="lg" onPress={() => { void openReview(); }} />
           </> : !quote || !quotedRoute ? (
             <View style={styles.checking}><ActivityIndicator color={t.colors.primary[500]} /><Text style={styles.label}>Checking the price…</Text></View>
           ) : <>
+            <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: t.spacing[4] }} showsVerticalScrollIndicator={false}>
             <View style={styles.card}>
               {([[quote.from, 'From', -quote.totalSat], [quote.to, 'To', quote.sats]] as const).map(([account, label, change], i) => (
                 <View key={account}>
@@ -316,6 +317,7 @@ export default function MoveFundsScreen({ navigation, route: screen }: { navigat
               <Ionicons name="shield-checkmark-outline" size={18} color={t.colors.primary[500]} />
               <Text style={[styles.small, styles.fill]}>If the move does not complete, your bitcoin comes back to {MOVE_ACCOUNT_NAME[quote.from]}.</Text>
             </View>}
+            </ScrollView>
             <HoldToConfirm label="Move" confirmationKey={`${quote.offer.id}:${quote.totalSat}:${quote.expiresAt}`} loading={sending} onConfirm={confirm} />
           </>}
         </View>

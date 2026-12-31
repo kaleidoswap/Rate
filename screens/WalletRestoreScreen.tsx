@@ -5,7 +5,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Alert,
   TouchableOpacity,
   Animated,
   StatusBar,
@@ -15,6 +14,7 @@ import {
   TextInput,
   Switch,
 } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { useDispatch } from 'react-redux';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';

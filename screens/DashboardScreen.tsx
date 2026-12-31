@@ -34,6 +34,7 @@ import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { RootState } from '../store';
 import { initializeProtocolServices } from '../services/initializeServices';
 import { protocolManager, rgbAccountAdapter } from '../services/protocols';
+import { rgbTransferCheck } from '../services/rgbWallet';
 import { setBtcBalance, setWalletPortfolio } from '../store/slices/walletSlice';
 import { setProtocolAssets } from '../store/slices/assetsSlice';
 import { loadNostrProfile } from '../store/slices/nostrSlice';
@@ -218,6 +219,7 @@ export default function DashboardScreen({ navigation }: Props) {
   const [isConnecting, setIsConnecting] = useState(true);
   const [balanceUpdatedAt, setBalanceUpdatedAt] = useState<number | undefined>();
   const [balanceWarning, setBalanceWarning] = useState<string | null>(null);
+  const [rgbChecking, setRgbChecking] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   // Accounts that failed to connect at startup; the banner names those still not connected.
   const [startupFailures, setStartupFailures] = useState<string[]>([]);
@@ -399,6 +401,8 @@ export default function DashboardScreen({ navigation }: Props) {
           try {
             btc = await boundedBalanceRead(`${protocol} balance`, () => adapter!.getBtcBalance(), 60_000);
           } catch (first) {
+            // RGB is busy checking a transfer: another minute of waiting would not help.
+            if (protocol === 'RGB' && rgbTransferCheck(rgbAdapter)) throw first;
             // One retry: a single slow Esplora or Spark read should not leave Home on a refresh error.
             console.warn('Balance fetch retry:', protocol, first);
             btc = await boundedBalanceRead(`${protocol} balance`, () => adapter!.getBtcBalance(), 60_000);
@@ -457,13 +461,19 @@ export default function DashboardScreen({ navigation }: Props) {
 
       const balanceFailures = balanceResults.filter(result => !result.btc).map(result => result.protocol);
       const assetFailures = assetResults.filter(result => result.failed).map(result => result.protocol);
+      // Slow is not broken: say what RGB is doing, and load again when it ends.
+      const rgbCheck = balanceFailures.includes('RGB') || assetFailures.includes('RGB') ? rgbTransferCheck(rgbAdapter) : null;
+      setRgbChecking(!!rgbCheck);
+      void rgbCheck?.then(() => { if (current()) void refreshRef.current(); });
+      const failedNames = (names: string[]) => names.filter(name => !(rgbCheck && name === 'RGB'));
       const channelsFailed = !!hasChannels && channelsList === undefined;
       const barkIncomplete = barkSyncFailed || barkRecovery === 'failed' || barkRecovery === 'incomplete';
       const complete = initDoneRef.current && connected.length > 0 && offlineBalances.length === 0
         && !balanceFailures.length && !assetFailures.length && !channelsFailed && !barkIncomplete;
       const warnings = [
-        balanceFailures.length ? `Could not refresh ${balanceFailures.join(', ')} balances.` : null,
-        assetFailures.length ? `Could not refresh ${assetFailures.join(', ')} assets.` : null,
+        rgbCheck ? 'Checking your RGB transfers. This can take a few minutes; keep the app open. RGB balances update after it.' : null,
+        failedNames(balanceFailures).length ? `Could not refresh ${failedNames(balanceFailures).join(', ')} balances.` : null,
+        failedNames(assetFailures).length ? `Could not refresh ${failedNames(assetFailures).join(', ')} assets.` : null,
         channelsFailed ? 'Could not refresh Lightning channels.' : null,
         barkIncomplete ? 'Bark recovery is incomplete, so its balance may omit funds.' : null,
         initDoneRef.current && offlineBalances.length ? 'Some accounts could not refresh. Your total may be incomplete.' : null,
@@ -776,6 +786,7 @@ export default function DashboardScreen({ navigation }: Props) {
     : null;
   const connectionNotice = offlineNames ? `Can't reach ${offlineNames}.` : 'Wallet connection unavailable.';
   const balanceNotice = connectionError ? connectionNotice : partialBalanceNotice ?? balanceWarning;
+  const showsRgbCheck = rgbChecking && balanceNotice === balanceWarning && !!balanceWarning?.startsWith('Checking');
   const showBtcAsset = displayingCurrentWallet && (balanceUpdatedAt !== undefined || Object.keys(protocolBalances ?? {}).length > 0
     || (!balanceRefreshing && !connectionError && !balanceWarning));
   const showAssets = showBtcAsset || tokens.length > 0;
@@ -1061,9 +1072,9 @@ export default function DashboardScreen({ navigation }: Props) {
             disabled={refreshing || isConnecting}
             onPress={() => void onRefresh()}
           >
-            <Ionicons name="cloud-offline-outline" size={20} color={theme.colors.warning[500]} />
+            <Ionicons name={showsRgbCheck ? 'hourglass-outline' : 'cloud-offline-outline'} size={20} color={showsRgbCheck ? theme.colors.text.secondary : theme.colors.warning[500]} />
             <Text style={[styles.noticeMessage, styles.inlineNoticeMessage]}>{balanceNotice}</Text>
-            <Text style={styles.retryText}>Retry</Text>
+            {!showsRgbCheck && <Text style={styles.retryText}>Retry</Text>}
           </TouchableOpacity>
         )}
         {activeWallet?.id != null && displayingCurrentWallet && (totalBalance > 0 || tokens.some(token => Number(token.balance) > 0)) &&

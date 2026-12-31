@@ -1,3 +1,4 @@
+import { bech32m } from '@scure/base';
 import React from 'react';
 import { render, fireEvent, act } from '@testing-library/react-native';
 import { Clipboard, Animated, AppState } from 'react-native';
@@ -76,7 +77,7 @@ test('a universal request with a Lightning invoice opens Send with both legs', a
   expect(navigation.replace).toHaveBeenCalledWith('Send', { prefilledAddress: 'bitcoin:?lightning=lnbc1000testinvoice' });
 });
 test('a Spark-only universal request opens Send with its address and amount', async () => {
-  const address = `spark1${'q'.repeat(32)}`;
+  const address = bech32m.encode('spark', bech32m.toWords(new Uint8Array(33).fill(7)), false);
   (Clipboard.getString as jest.Mock).mockResolvedValue(`bitcoin:?spark=${address}&amount=0.00001`);
   const navigation = { navigate: jest.fn(), replace: jest.fn(), goBack: jest.fn() };
   const screen = render(<QRScannerScreen navigation={navigation} />);

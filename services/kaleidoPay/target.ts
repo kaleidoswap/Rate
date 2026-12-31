@@ -136,13 +136,18 @@ function parseBip21(text: string): PayTarget {
     }
   }
   if (params.get('lno')) target.offer = params.get('lno');
-  if (params.get('spark') && SPARK_ADDRESS.test(params.get('spark')!)) target.sparkAddress = params.get('spark');
-  if (params.get('ark') && ARK_ADDRESS.test(params.get('ark')!)) target.arkAddress = params.get('ark');
+  if (params.get('spark') && SPARK_ADDRESS.test(params.get('spark')!) && intactAddress(params.get('spark')!)) target.sparkAddress = params.get('spark');
+  if (params.get('ark') && ARK_ADDRESS.test(params.get('ark')!) && intactAddress(params.get('ark')!)) target.arkAddress = params.get('ark');
   if (target.offer) target.kind = 'offer';
   if (!target.address && !target.invoice && !target.offer && !target.sparkAddress && !target.arkAddress) {
     throw new Error('This payment code has nothing to pay.');
   }
   return target;
+}
+
+/** Ark and Spark addresses end in a bech32m checksum: a cut or mistyped one fails it. */
+function intactAddress(address: string): boolean {
+  return bech32m.decodeUnsafe(address, false) !== undefined;
 }
 
 /** An offer's chain (BOLT12: no chains field means bitcoin mainnet). */
@@ -195,6 +200,9 @@ export function decodeTarget(text: string): PayTarget {
   if (lower.startsWith('lnurl1') || LIGHTNING_ADDRESS.test(code)) return { kind: 'lnurl', raw, lnurl: code };
   if (lower.startsWith('ln')) return fromInvoice(code, raw);
   if (lower.startsWith('rgb:') || lower.startsWith('rgb1')) return { kind: 'rgb', raw, rgbInvoice: code };
+  if ((ARK_ADDRESS.test(code) || SPARK_ADDRESS.test(code)) && !intactAddress(code)) {
+    throw new Error(`This ${ARK_ADDRESS.test(code) ? 'Ark' : 'Spark'} address is incomplete or mistyped. Copy it again.`);
+  }
   if (ARK_ADDRESS.test(code)) return { kind: 'ark', raw, arkAddress: code, networks: lower.startsWith('tark') ? [...TEST_NETWORKS, 'regtest'] : ['mainnet'] };
   if (SPARK_ADDRESS.test(code)) return { kind: 'spark', raw, sparkAddress: code, networks: sparkNetworks(code) };
   if (isLiquidAddress(code)) throw new Error("Liquid addresses aren't supported by this wallet.");

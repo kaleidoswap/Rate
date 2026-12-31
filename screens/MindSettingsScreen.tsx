@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, ScrollView, TextInput, Switch, Pressable, Alert, Share, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, TextInput, Switch, Pressable, Share, StyleSheet } from 'react-native';
+import { Alert } from '../utils/appAlert';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenHeader } from '../components';
 import { Card } from '../components/Card';
