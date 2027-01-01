@@ -9,10 +9,11 @@ jest.mock('../../store/hooks', () => ({ useAppSelector: (f: any) => f({ assets: 
 jest.mock('../../services/protocols', () => ({ rgbAccountAdapter: () => mockAdapter }));
 jest.mock('../../utils/feedback', () => ({ feedback: { select: jest.fn(), success: jest.fn() } }));
 let mockTransfers: any[] = [];
+let mockRates = { slow: 1, normal: 2, fast: 3, live: true };
 const mockCancel = jest.fn(async (_adapter: unknown, _batch: number) => undefined);
 jest.mock('../../services/rgbWallet', () => ({
   DEFAULT_RGB_FEE_RATES: { slow: 1, normal: 2, fast: 3, live: false },
-  rgbFeeRates: async () => ({ slow: 1, normal: 2, fast: 3, live: true }),
+  rgbFeeRates: async () => mockRates,
   listRgbTransfers: async () => mockTransfers,
   cancelRgbTransfer: (adapter: unknown, batch: number) => mockCancel(adapter, batch),
   createRgbUtxos: jest.fn(),
@@ -83,4 +84,16 @@ test('a node that does not share its slots says so', async () => {
   const screen = await show();
   expect(screen.getByText(/doesn’t share its slots/)).toBeTruthy();
   expect(screen.queryByText('Add slots')).toBeNull();
+});
+
+test('adding slots offers a speed only when it changes the fee', async () => {
+  const different = await show();
+  await act(async () => { fireEvent.press(different.getByText('Add slots')); });
+  expect(different.getByText(/^Fast · /)).toBeTruthy();
+  different.unmount();
+  mockRates = { slow: 1, normal: 1, fast: 1, live: true };
+  const same = await show();
+  await act(async () => { fireEvent.press(same.getByText('Add slots')); });
+  expect(same.queryByText(/^Fast · /)).toBeNull();
+  expect(same.getByText('Estimated network fee')).toBeTruthy();
 });

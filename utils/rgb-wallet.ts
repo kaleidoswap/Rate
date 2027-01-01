@@ -550,3 +550,6 @@ export function startPolling({ tick, intervalMs, initialDelayMs = 0 }: {
     if (timer) clearTimeout(timer);
   };
 }
+
+/** A speed is a choice only when it changes the price. */
+export const feesDiffer = (fees: number[]): boolean => new Set(fees).size > 1;

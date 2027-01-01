@@ -10,6 +10,15 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [Unreleased]
 
+### Changed
+- **Fewer choices that change nothing.** Fee speeds are hidden when they all
+  cost the same.
+- **Send is shorter.** After a first payment, the list of what can be paid
+  folds into one row.
+- **Creating a profile says what is public** before asking for a name.
+- **RGB receive options use plain words.** Standard and Private explain
+  themselves, without blinded, witness or UTXO.
+
 ## [0.22.0] — 2026-12-31
 
 Includes what 0.21.0 shipped without its own entry here.

@@ -13,7 +13,7 @@ beforeEach(() => { jest.clearAllMocks(); (require('react-native') as any).Keyboa
 async function open() { const ui = render(<OnboardingProfileScreen navigation={navigation} />); await act(async () => {}); fireEvent.changeText(ui.getByLabelText('Username'), 'Alice'); return ui; }
 test('uses one username and binds the claim to the Nostr public key', async () => {
   const ui = await open();
-  await act(async () => { fireEvent.press(ui.getByText('Create profile')); });
+  await act(async () => { fireEvent.press(ui.getByText('Create public profile')); });
   expect(mockClaim).toHaveBeenCalledWith(1, 'alice', { nostrPubkey: 'pub' });
   expect(mockDispatch).toHaveBeenCalledWith({ type: 'publish', payload: { name: 'alice', display_name: 'alice', lud16: 'alice@kaleidoswap.me' } });
   expect(navigation.replace).toHaveBeenCalledWith('Dashboard');
@@ -21,7 +21,7 @@ test('uses one username and binds the claim to the Nostr public key', async () =
 test('does not publish an unclaimed address when registration fails', async () => {
   mockClaim.mockRejectedValueOnce(new Error('Name taken'));
   const ui = await open();
-  await act(async () => { fireEvent.press(ui.getByText('Create profile')); });
+  await act(async () => { fireEvent.press(ui.getByText('Create public profile')); });
   expect(ui.getByText('Name taken')).toBeTruthy();
   expect(mockDispatch.mock.calls.some(([a]) => a.type === 'publish')).toBe(false);
   expect(navigation.replace).not.toHaveBeenCalled();
@@ -29,7 +29,14 @@ test('does not publish an unclaimed address when registration fails', async () =
 test('can create only the profile without a mainnet Spark account', async () => {
   const ui = await open();
   fireEvent(ui.getByLabelText('Get a Lightning address'), 'valueChange', false);
-  await act(async () => { fireEvent.press(ui.getByText('Create profile')); });
+  await act(async () => { fireEvent.press(ui.getByText('Create public profile')); });
   expect(mockClaim).not.toHaveBeenCalled();
   expect(mockDispatch).toHaveBeenCalledWith({ type: 'publish', payload: { name: 'alice', display_name: 'alice' } });
+});
+test('says what is public before asking for a name, and follows the address switch', async () => {
+  const ui = await open();
+  expect(ui.getByText('Anyone can see it on Nostr')).toBeTruthy();
+  expect(ui.getByText('Your username and Lightning address. Your balance is not part of it.')).toBeTruthy();
+  fireEvent(ui.getByLabelText('Get a Lightning address'), 'valueChange', false);
+  expect(ui.getByText('Your username. Your balance is not part of it.')).toBeTruthy();
 });

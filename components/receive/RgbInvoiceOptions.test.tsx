@@ -25,17 +25,16 @@ test('only loads slots when Private is selected', () => {
   expect(onLoad).toHaveBeenCalledTimes(1);
 });
 
-test('choosing blinded with no free UTXO warns and offers to create some', () => {
+test('Private with no free slot warns and offers to add some', () => {
   const onChange = jest.fn();
   const onCreate = jest.fn();
   const screen = render(<RgbInvoiceOptions onClose={onClose} support={all} options={{ ...DEFAULT_RGB_RECEIVE_OPTIONS, kind: 'blinded' }} onChange={onChange}
     requestExpirySeconds={3600} utxos={{ loading: false, list: [{ outpoint: 'aa:0', sats: 1000, colorable: true, allocations: 1, pending: 0, assets: [] }] }}
     onLoadUtxos={jest.fn()} onCreateUtxos={onCreate} />);
-  expect(screen.getByText('No free receive slot. Create some below, or switch to Standard.')).toBeTruthy();
-  expect(screen.getByText('0 free of 1 receive slot')).toBeTruthy();
+  expect(screen.getByText('No free receive slot')).toBeTruthy();
   fireEvent.press(screen.getByText('1 day'));
   expect(onChange).toHaveBeenCalledWith({ kind: 'blinded', durationSeconds: 86_400, minConfirmations: 1 });
-  fireEvent.press(screen.getByText('Create receive slots'));
+  fireEvent.press(screen.getByText('Add slots'));
   expect(onCreate).toHaveBeenCalled();
   expect(onClose).toHaveBeenCalled();
 });
@@ -46,7 +45,7 @@ test('the node over NWC offers invoice kind, expiry and confirmations without lo
   expect(screen.getByText('Invoice type')).toBeTruthy();
   expect(screen.getByText('Standard')).toBeTruthy();
   expect(screen.getByText('Private')).toBeTruthy();
-  expect(screen.queryByText('Receive slots')).toBeNull();
+  expect(screen.queryByText('Add slots')).toBeNull();
   expect(screen.getByText('Expires in')).toBeTruthy();
   expect(screen.getByText('10 min')).toBeTruthy();
   expect(screen.getByText('Confirmations')).toBeTruthy();
@@ -61,4 +60,25 @@ test('proxy v1 uses a 30 minute minimum in the inline picker', () => {
   expect(screen.getByLabelText('30 min').props.accessibilityState.selected).toBe(true);
   fireEvent.press(screen.getByLabelText('30 min'));
   expect(onChange).toHaveBeenCalledWith({ ...options, durationSeconds: 1800 });
+});
+
+test('both types explain themselves in plain words, and Private shows its free slots', () => {
+  const list = [0, 1].map(pending => ({ outpoint: `aa:${pending}`, sats: 1000, colorable: true, allocations: 0, pending, assets: [] }));
+  const props = { onClose, support: all, onChange: jest.fn(), requestExpirySeconds: 3600, onLoadUtxos: jest.fn(), onCreateUtxos: jest.fn() };
+  const screen = render(<RgbInvoiceOptions {...props} options={{ ...DEFAULT_RGB_RECEIVE_OPTIONS, kind: 'blinded' }} utxos={{ loading: false, list }} />);
+  expect(screen.getByText('Works right away. The sender sees the bitcoin address you receive on.')).toBeTruthy();
+  expect(screen.getByText('Hides that address from the sender. Uses a free receive slot.')).toBeTruthy();
+  expect(screen.getByText('1 free now.')).toBeTruthy();
+  expect(screen.queryByText('Add slots')).toBeNull();
+  expect(screen.queryByText(/blinded|witness|UTXO/i)).toBeNull();
+  expect(screen.getByLabelText('Private').props.accessibilityState.checked).toBe(true);
+});
+
+test('slots that cannot be read can be read again', () => {
+  const onLoadUtxos = jest.fn();
+  const screen = render(<RgbInvoiceOptions onClose={onClose} support={all} options={{ ...DEFAULT_RGB_RECEIVE_OPTIONS, kind: 'blinded' }} onChange={jest.fn()}
+    requestExpirySeconds={3600} utxos={{ loading: false, error: 'Could not read the slots.' }} onLoadUtxos={onLoadUtxos} />);
+  expect(screen.getByText('Could not read the slots.')).toBeTruthy();
+  fireEvent.press(screen.getByText('Try again'));
+  expect(onLoadUtxos).toHaveBeenCalledTimes(1);
 });

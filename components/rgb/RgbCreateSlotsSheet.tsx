@@ -8,7 +8,7 @@ import { Callout } from '../Callout';
 import { Button } from '../Button';
 import { SegmentedTabs } from '../SegmentedTabs';
 import { feedback } from '../../utils/feedback';
-import { RGB_UTXO_COUNTS, RGB_UTXO_SIZES, createUtxosEstimate, rgbWalletErrorMessage } from '../../utils/rgb-wallet';
+import { feesDiffer, RGB_UTXO_COUNTS, RGB_UTXO_SIZES, createUtxosEstimate, rgbWalletErrorMessage } from '../../utils/rgb-wallet';
 import { DEFAULT_RGB_FEE_RATES, createRgbUtxos, rgbFeeRates, type RgbFeeRates } from '../../services/rgbWallet';
 
 type Speed = 'slow' | 'normal' | 'fast';
@@ -142,12 +142,12 @@ export function RgbCreateSlotsSheet({ visible, onClose, adapter, bitcoinSats, on
         <SegmentedTabs<string> scrollable={false} fill value={String(num)} onChange={(k) => setNum(Number(k))}
           options={RGB_UTXO_COUNTS.map(n => ({ key: String(n), label: `${n}` }))} />
 
-        {caption('Network fee')}
-        <SegmentedTabs<Speed> scrollable={false} fill value={speed} onChange={setSpeed}
+        {feesDiffer([fees.slow, fees.normal, fees.fast]) && caption('Network fee')}
+        {feesDiffer([fees.slow, fees.normal, fees.fast]) && <SegmentedTabs<Speed> scrollable={false} fill value={speed} onChange={setSpeed}
           options={(['slow', 'normal', 'fast'] as Speed[]).map(s => ({
             key: s,
             label: `${SPEED_LABEL[s]} · ${sats(createUtxosEstimate({ num, size, feeRate: fees[s], bitcoinSats: bitcoinSats }).feeSats)}`,
-          }))} />
+          }))} />}
 
         <Button
           title={showSlotSize ? 'Hide slot size' : `Slot size: ${sats(size)}`}

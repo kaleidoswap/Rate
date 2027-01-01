@@ -11,7 +11,7 @@ import { CopyButton } from '../CopyButton';
 import { SegmentedTabs } from '../SegmentedTabs';
 import { feedback } from '../../utils/feedback';
 import { listRgbUtxos, summarizeUtxos } from '../../utils/rgb-receive';
-import { rgbWalletErrorMessage, validateDrainAddress } from '../../utils/rgb-wallet';
+import { feesDiffer, rgbWalletErrorMessage, validateDrainAddress } from '../../utils/rgb-wallet';
 import { bitcoinAddressNetworks } from '../../services/kaleidoPay/target';
 import { DEFAULT_RGB_FEE_RATES, drainRgbWallet, rgbAccountNetwork, rgbFeeRates, type RgbFeeRates } from '../../services/rgbWallet';
 import { rgbAccountAdapter } from '../../services/protocols';
@@ -105,8 +105,8 @@ export function DrainSheet({ visible, onClose, adapter: given, onDrained }: {
         </Text>
         <Input label="Bitcoin address" placeholder={network === 'mainnet' ? 'bc1…' : 'tb1…'} autoCapitalize="none" autoCorrect={false}
           value={address} onChangeText={setAddress} error={addressError ?? undefined} accessibilityLabel="Bitcoin address" />
-        <SegmentedTabs<Speed> scrollable={false} fill value={speed} onChange={setSpeed}
-          options={(['slow', 'normal', 'fast'] as Speed[]).map(s => ({ key: s, label: `${SPEED_LABEL[s]} · ${sats(fees[s] * 250)}` }))} />
+        {feesDiffer([fees.slow, fees.normal, fees.fast]) && <SegmentedTabs<Speed> scrollable={false} fill value={speed} onChange={setSpeed}
+          options={(['slow', 'normal', 'fast'] as Speed[]).map(s => ({ key: s, label: `${SPEED_LABEL[s]} · ${sats(fees[s] * 250)}` }))} />}
         <Text style={{ color: t.colors.text.tertiary, fontSize: t.typography.fontSize.xs }}>
           {`Network fee about ${sats(fees[speed] * 250)}${fees.live ? '' : ' (estimate)'}, taken from the amount sent.`}
         </Text>
