@@ -60,6 +60,7 @@ import type { PayTarget, Preview, PaymentOffer, RequestAsset } from '../services
 import { usePayAccounts, inspectRgbRequest, prepareRgbRequest, prepareSparkTokenRequest, sendableSparkTokens, receiveAccountChain } from '../services/kaleidoPay/connect';
 import type { SparkToken } from '../services/kaleidoPay/sparkPay';
 import type { RgbRequestAsset } from '../services/kaleidoPay/connect';
+import { feesDiffer } from '../utils/rgb-wallet';
 import { rgbL1FeeOptions, setRgbL1FeeSpeed, setRgbSlotApproval, type RgbFeeSpeed } from '../services/kaleidoPay/rgbL1Pay';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { loadPaymentAttempt, beginPaymentAttempt, savePaymentAttempt, updatePaymentAttempt, unresolvedAttempt, dismissPaymentAttempt } from '../services/kaleidoPay/attempts';
@@ -732,6 +733,7 @@ export default function SendScreen({ navigation, route }: Props) {
   };
   const selectedAccount = selected ? offerAccount(selected) : null;
   const feeOption = feeOptions?.find(o => o.speed === feeSpeed);
+  const speedMatters = !!feeOptions && feesDiffer(feeOptions.map(o => o.feeSat));
   const chooseSpeed = (next: RgbFeeSpeed) => {
     if (next === feeSpeed || busy || paying.current) return;
     feedback.select();
@@ -957,7 +959,7 @@ export default function SendScreen({ navigation, route }: Props) {
       </>}
     </View>}
 
-    {!target && !input.trim() && <View style={{ marginTop: t.spacing[5] }}><SendDestinationsHint /></View>}
+    {!target && !input.trim() && <View style={{ marginTop: t.spacing[5] }}><SendDestinationsHint walletId={walletId} /></View>}
   </>;
 
   const renderReview = () => {
@@ -1050,7 +1052,7 @@ export default function SendScreen({ navigation, route }: Props) {
         </View>
 
         {/* Clean 3-card fee speed selector (no awkward wrapping) */}
-        {feeOptions && (
+        {feeOptions && speedMatters && (
           <View style={{ gap: t.spacing[2] }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <Text style={caption}>Fee speed</Text>
@@ -1099,7 +1101,7 @@ export default function SendScreen({ navigation, route }: Props) {
           <Callout
             tone="warning"
             icon="warning-outline"
-            message={`${zeroRgbFeeBalance ? 'This RGB wallet has no bitcoin for fees.' : 'The estimated fee exceeds the bitcoin available in this RGB wallet.'} Add bitcoin to this RGB wallet on the network shown above.${!zeroRgbFeeBalance && feeOptions ? ' You can also try a lower fee.' : ''}`}
+            message={`${zeroRgbFeeBalance ? 'This RGB wallet has no bitcoin for fees.' : 'The estimated fee exceeds the bitcoin available in this RGB wallet.'} Add bitcoin to this RGB wallet on the network shown above.${!zeroRgbFeeBalance && speedMatters ? ' You can also try a lower fee.' : ''}`}
           />
         )}
         {expired && <Text style={[muted, { textAlign: 'center' }]}>Refresh the transfer details before sending.</Text>}
@@ -1179,9 +1181,9 @@ export default function SendScreen({ navigation, route }: Props) {
 
       {feeOptions && feeOption && <View style={{ marginTop: t.spacing[3], gap: t.spacing[2] }}>
         <Text style={caption}>Network fee</Text>
-        <SegmentedTabs<RgbFeeSpeed> scrollable={false} fill value={feeSpeed} onChange={chooseSpeed}
-          options={feeOptions.map(o => ({ key: o.speed, label: `${SPEED_LABEL[o.speed]} · ${formatSats(o.feeSat)}` }))} />
-        <Text style={small}>{`About ${formatSats(feeOption.feeSat)} network fee${feeOption.live ? '' : ' (estimate)'}. Slower costs less, faster confirms sooner.`}</Text>
+        {speedMatters && <SegmentedTabs<RgbFeeSpeed> scrollable={false} fill value={feeSpeed} onChange={chooseSpeed}
+          options={feeOptions.map(o => ({ key: o.speed, label: `${SPEED_LABEL[o.speed]} · ${formatSats(o.feeSat)}` }))} />}
+        <Text style={small}>{`About ${formatSats(feeOption.feeSat)} network fee${feeOption.live ? '' : ' (estimate)'}. ${speedMatters ? 'Slower costs less, faster confirms sooner.' : 'Every speed costs the same right now.'}`}</Text>
       </View>}
 
       <View style={{ gap: t.spacing[2], marginTop: t.spacing[3], alignItems: 'center' }}>

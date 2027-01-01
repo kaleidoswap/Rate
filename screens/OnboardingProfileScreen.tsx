@@ -5,6 +5,7 @@ import { useAppTheme } from '../theme/ThemeProvider';
 import { prismoText } from '../localization/prismo';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { Button } from '../components/Button';
+import { Callout } from '../components/Callout';
 import { Input } from '../components/Input';
 import { ProfileAvatar } from '../components/ProfileAvatar';
 import { ensureOnboardingIdentity } from '../services/onboardingIdentity';
@@ -71,11 +72,16 @@ export default function OnboardingProfileScreen({ navigation, route }: { navigat
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: t.spacing[6], gap: t.spacing[5] }}>
         {preview && <Text style={{ ...text, color: t.colors.warning[500] }}>PREVIEW · No profile published</Text>}
-        <View style={{ alignItems: 'center', gap: t.spacing[3], paddingTop: t.spacing[8] }}>
-          <ProfileAvatar name={name} uri={profile?.picture} size={80} />
-          <Text accessibilityRole="header" style={{ ...text, fontSize: t.typography.fontSize['2xl'], fontWeight: '700' }}>{prismoText('Your profile')}</Text>
-          <Text style={{ ...text, color: t.colors.text.secondary, textAlign: 'center' }}>{identity?.fromWallet ? 'One recovery phrase for your wallet and Nostr.' : identity ? 'Using your existing Nostr identity and its backup.' : 'Preparing your identity…'}</Text>
+        {/* Left-aligned, clear of the camera cutout in the middle. */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[3], paddingTop: t.spacing[4] }}>
+          <ProfileAvatar name={name} uri={profile?.picture} size={48} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text accessibilityRole="header" style={{ ...text, fontSize: t.typography.fontSize.xl, fontWeight: '700' }}>{prismoText('Create your public profile')}</Text>
+            <Text style={{ ...text, color: t.colors.text.secondary, fontSize: t.typography.fontSize.sm }}>{identity?.fromWallet ? 'One recovery phrase for your wallet and Nostr.' : identity ? 'Using your existing Nostr identity and its backup.' : 'Preparing your identity…'}</Text>
+          </View>
         </View>
+        <Callout tone="info" icon="globe-outline" title={prismoText('Anyone can see it on Nostr')}
+          message={prismoText(withAddress ? 'Your username and Lightning address. Your balance is not part of it.' : 'Your username. Your balance is not part of it.')} />
         <Input label="Username" accessibilityLabel="Username" value={name} onChangeText={setName} autoCapitalize="none" autoCorrect={false} placeholder="yourname" maxLength={32} editable={!busy} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing[3] }}>
           <View style={{ flex: 1 }}><Text style={text}>{prismoText('Get a Lightning address')}</Text><Text style={{ ...text, color: t.colors.text.secondary }}>{username || 'yourname'}@{KALEIDOSWAP_ME_DOMAIN}</Text></View>
@@ -84,8 +90,7 @@ export default function OnboardingProfileScreen({ navigation, route }: { navigat
         {!!availability && <Text accessibilityLiveRegion="polite" style={{ ...text, color: t.colors.text.secondary }}>{availability}</Text>}
         {previewDone && <Text style={text}>Profile preview ready · No name claimed</Text>}
         {!!error && <Text accessibilityLiveRegion="polite" style={{ ...text, color: t.colors.warning[500] }}>{error}</Text>}
-        <Text style={{ ...text, color: t.colors.text.secondary, fontSize: t.typography.fontSize.sm }}>Your profile is public on Nostr.</Text>
-        <Button title={busy ? 'Creating profile…' : 'Create profile'} onPress={save} loading={busy} disabled={busy || !username} />
+        <Button title={prismoText(busy ? 'Creating profile…' : 'Create public profile')} onPress={save} loading={busy} disabled={busy || !username} />
         <Button title={prismoText('Not now')} variant="ghost" disabled={busy} onPress={() => navigation.replace('Dashboard')} />
       </ScrollView>
     </KeyboardAvoidingView>

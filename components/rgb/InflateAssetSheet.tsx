@@ -10,7 +10,7 @@ import { Input } from '../Input';
 import { SegmentedTabs } from '../SegmentedTabs';
 import { feedback } from '../../utils/feedback';
 import { formatAssetAmount } from '../../utils/assetAmount';
-import { rgbWalletErrorMessage, validateRgbInflate } from '../../utils/rgb-wallet';
+import { feesDiffer, rgbWalletErrorMessage, validateRgbInflate } from '../../utils/rgb-wallet';
 import { DEFAULT_RGB_FEE_RATES, inflateRgbAsset, rgbFeeRates, type RgbFeeRates } from '../../services/rgbWallet';
 
 type Speed = 'slow' | 'normal' | 'fast';
@@ -82,8 +82,8 @@ export function InflateAssetSheet({ visible, onClose, adapter, asset, rights, on
       </View>}>
       <View style={{ gap: t.spacing[3] }}>
         <Input label="Amount" placeholder="0" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} error={shownError} accessibilityLabel="Amount to issue" />
-        <SegmentedTabs<Speed> scrollable={false} fill value={speed} onChange={setSpeed}
-          options={(['slow', 'normal', 'fast'] as Speed[]).map(s => ({ key: s, label: `${SPEED_LABEL[s]} · ${fees[s]}` }))} />
+        {feesDiffer([fees.slow, fees.normal, fees.fast]) && <SegmentedTabs<Speed> scrollable={false} fill value={speed} onChange={setSpeed}
+          options={(['slow', 'normal', 'fast'] as Speed[]).map(s => ({ key: s, label: `${SPEED_LABEL[s]} · ${fees[s]}` }))} />}
         <Text style={{ color: t.colors.text.secondary, fontSize: t.typography.fontSize.sm }}>
           {`Network fee rate ${fees[speed]} sat/vB${fees.live ? '' : ' (default rate)'}, paid from your plain bitcoin.`}
         </Text>

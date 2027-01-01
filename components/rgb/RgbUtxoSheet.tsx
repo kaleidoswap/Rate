@@ -114,8 +114,8 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                   tone="warning"
                   title="No free receive slots"
                   message={support.createUtxos
-                    ? 'Tap Prepare receive slots below to receive RGB assets with a blinded invoice.'
-                    : 'You can still receive with a witness invoice, or create slots on your node.'}
+                    ? 'Tap Prepare receive slots below to receive RGB assets with a private invoice.'
+                    : 'You can still receive with a standard invoice, or create slots on your node.'}
                 />
               )}
 
@@ -286,7 +286,7 @@ export function RgbUtxoSheet({ visible, onClose, assets = [], adapter: given, re
                     : category === 'asset'
                       ? 'RGB asset container'
                       : category === 'free'
-                        ? (utxo.pending ? 'Reserved for open invoice' : 'Ready for blinded invoice')
+                        ? (utxo.pending ? 'Reserved for open invoice' : 'Ready for a private invoice')
                         : 'Regular on-chain BTC · sends, fees & new slots';
                   const statusBadge = isPendingEmpty
                     ? 'Reserved'

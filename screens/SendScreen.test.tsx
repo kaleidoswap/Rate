@@ -26,7 +26,7 @@ jest.mock('../services/kaleidoPay/connect', () => ({
   usePayAccounts: () => {}, inspectRgbRequest: jest.fn(), prepareRgbRequest: jest.fn(),
   prepareSparkTokenRequest: jest.fn(), sendableSparkTokens: jest.fn(async () => [mockUsdb]),
 }));
-jest.mock('../services/kaleidoPay/attempts', () => ({ loadPaymentAttempt: jest.fn(async () => null), beginPaymentAttempt: jest.fn(), savePaymentAttempt: jest.fn(), updatePaymentAttempt: jest.fn(async () => true), dismissPaymentAttempt: jest.fn(async () => {}), unresolvedAttempt: (a: any) => !a?.dismissedAt && (a?.status === 'pending' || a?.status === 'unknown') }));
+jest.mock('../services/kaleidoPay/attempts', () => ({ loadPaymentAttempt: jest.fn(async () => null), loadPaymentAttempts: jest.fn(async () => []), beginPaymentAttempt: jest.fn(), savePaymentAttempt: jest.fn(), updatePaymentAttempt: jest.fn(async () => true), dismissPaymentAttempt: jest.fn(async () => {}), unresolvedAttempt: (a: any) => !a?.dismissedAt && (a?.status === 'pending' || a?.status === 'unknown') }));
 jest.mock('../services/contactHistory', () => ({ contactKeyFor: (d: string) => d.trim().toLowerCase(), recordContactEvent: jest.fn(async () => {}), updateContactEventStatus: jest.fn(async () => {}), removeContactEvent: jest.fn(async () => {}) }));
 jest.mock('../services/kaleidoPay', () => ({
   paymentAccountNetwork: jest.fn(() => undefined), PaymentNotSentError: jest.requireActual('../services/kaleidoPay/errors').PaymentNotSentError, KALEIDOPAY_DEMO: false, prepareKaleidoPay: async () => {}, railLabel: (r: string) => r,
@@ -484,6 +484,29 @@ test('an empty Send lists what it can send to, including other chains', async ()
   expect(screen.queryByText('Liquid')).toBeNull();
 });
 
+test('after a first payment the destinations fold into a row that opens on tap', async () => {
+  const { loadPaymentAttempts } = require('../services/kaleidoPay/attempts');
+  (loadPaymentAttempts as jest.Mock).mockResolvedValueOnce([{ id: 'a1' }]);
+  const screen = render(<SendScreen navigation={nav()} route={{ params: {} }} />);
+  await act(async () => {});
+  expect(loadPaymentAttempts).toHaveBeenCalledWith(1);
+  expect(screen.queryByText('You can send to')).toBeNull();
+  expect(screen.queryByText('Lightning invoice or address')).toBeNull();
+  fireEvent.press(screen.getByLabelText('What can I pay?'));
+  expect(screen.getByText('Lightning invoice or address')).toBeTruthy();
+  expect(screen.getByText('USDC / USDT to other chains')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('What can I pay?'));
+  expect(screen.queryByText('Lightning invoice or address')).toBeNull();
+});
+
+test('a payment history that cannot be read keeps the full list', async () => {
+  const { loadPaymentAttempts } = require('../services/kaleidoPay/attempts');
+  (loadPaymentAttempts as jest.Mock).mockRejectedValueOnce(new Error('unreadable'));
+  const screen = render(<SendScreen navigation={nav()} route={{ params: {} }} />);
+  await act(async () => {});
+  expect(screen.getByText('You can send to')).toBeTruthy();
+});
+
 test('an EVM address sends USDC from Spark after review, and the transfer is tracked', async () => {
   const { sendCrossChain } = require('../services/crosschainSend');
   (sendCrossChain as jest.Mock).mockResolvedValue({
@@ -527,6 +550,16 @@ test('paying from RGB on this phone offers Slow, Normal and Fast with their fee;
   expect(quotePaymentOffers).toHaveBeenCalledTimes(2);
   expect(screen.getByText(/About 3,600 sats network fee/)).toBeTruthy();
   expect(screen.queryByText('Review updated quote')).toBeNull(); // the user chose it: no second review
+  mockFeeOptions = null;
+});
+
+test('speeds that cost the same are not offered as a choice', async () => {
+  mockFeeOptions = (['slow', 'normal', 'fast'] as const).map(speed => ({ speed, rate: 1, feeSat: 300, live: true }));
+  const rgbOffer = { ...offer('rgb-btc', 1300), route: { kind: 'direct', sourceId: 'rgb-btc', from: 'btc:mainnet', to: 'btc:mainnet' } };
+  (quotePaymentOffers as jest.Mock).mockResolvedValue([rgbOffer]);
+  const screen = await reviewed();
+  expect(screen.getByText('About 300 sats network fee. Every speed costs the same right now.')).toBeTruthy();
+  expect(screen.queryByText(/^Fast/)).toBeNull();
   mockFeeOptions = null;
 });
 
@@ -621,6 +654,34 @@ test('an old RGB receipt keeps transfer guidance and refuses verification on ano
   expect(screen.getByText('Connect your RGB wallet on mutinynet to verify this payment.')).toBeTruthy();
   expect(checkPaymentStatus).not.toHaveBeenCalled();
   expect(executePaymentOffer).not.toHaveBeenCalled();
+});
+
+test('the RGB review offers a speed only when it changes the fee', async () => {
+  const { inspectRgbRequest, prepareRgbRequest } = require('../services/kaleidoPay/connect');
+  const asset = { id: 'rgb-usd', ticker: 'USD', precision: 2, available: 500 };
+  const review = async (fees: number[]) => {
+    mockFeeOptions = (['slow', 'normal', 'fast'] as const).map((speed, i) => ({ speed, rate: fees[i] / 300, feeSat: fees[i], live: true }));
+    inspectRgbRequest.mockResolvedValue({ asset, choices: [], bitcoinAvailable: 2500 });
+    prepareRgbRequest.mockResolvedValue(asset);
+    (previewInput as jest.Mock).mockResolvedValueOnce({ ...mockPreview, code: { kind: 'rgb', raw: 'rgb:any' }, request: { ...mockPreview.request, asset: { ...asset, amount: 100 } } });
+    (quotePaymentOffers as jest.Mock).mockResolvedValue([{ ...offer('rgb-asset', 100), route: { kind: 'direct', sourceId: 'rgb-asset', from: 'rgb', to: 'rgb' } }]);
+    const screen = render(<SendScreen navigation={nav()} route={{ params: { prefilledAddress: 'rgb:any' } }} />);
+    await act(async () => {});
+    fireEvent.press(screen.getByLabelText('Amount in USD'));
+    fireEvent.press(screen.getByLabelText('1'));
+    await act(async () => { fireEvent.press(screen.getByText('Set amount')); });
+    await act(async () => { await new Promise(r => setTimeout(r, 100)); });
+    return screen;
+  };
+  const same = await review([300, 300, 300]);
+  expect(same.getByText('Estimated network fee')).toBeTruthy();
+  expect(same.queryByText('Fee speed')).toBeNull();
+  expect(same.queryByText('Next block')).toBeNull();
+  same.unmount();
+  const different = await review([300, 600, 900]);
+  expect(different.getByText('Fee speed')).toBeTruthy();
+  expect(different.getByText('Next block')).toBeTruthy();
+  mockFeeOptions = null;
 });
 
 test('RGB has a visible balance and amount, accepts decimal comma and reviews a direct transfer', async () => {

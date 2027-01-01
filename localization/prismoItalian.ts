@@ -285,7 +285,11 @@ export const prismoItalian: Record<string, string> = {
   "Choose how to unlock it.": "Scegli come sbloccarlo.",
   "Your profile": "Il tuo profilo",
   "Get a Lightning address": "Ottieni un indirizzo Lightning",
-  "Create profile": "Crea profilo",
+  "Create public profile": "Crea profilo pubblico",
+  "Create your public profile": "Crea il tuo profilo pubblico",
+  "Anyone can see it on Nostr": "Chiunque può vederlo su Nostr",
+  "Your username and Lightning address. Your balance is not part of it.": "Nome utente e indirizzo Lightning. Il saldo non ne fa parte.",
+  "Your username. Your balance is not part of it.": "Nome utente. Il saldo non ne fa parte.",
   "Creating profile…": "Creazione profilo…",
   "Use a PIN": "Usa un PIN"
 };
