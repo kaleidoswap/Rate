@@ -270,6 +270,8 @@ describe('on-chain → Lightning', () => {
     w.state.status = 'invoice.failedToPay'; w.state.partialSig = false
     const [phase, swap] = await step(w, 'sub1')
     expect([phase, swap.lastError]).toEqual(['refund-wait', 'refused'])
+    const wait = (swap.timeoutHeight - w.state.tip) * (w.ctx.network === 'mutinynet' ? 30_000 : 600_000)
+    expect(Math.abs(swap.refundAt! - Date.now() - wait)).toBeLessThan(60_000)
     expect(w.rgb.abortHtlcSpend).toHaveBeenCalledWith('op')
     w.state.makerDown = true; w.state.tip = 1100
     expect((await step(w, 'sub1'))[0]).toBe('refunding')
