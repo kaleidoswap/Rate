@@ -32,6 +32,8 @@ export interface MakerSwap {
   arrives?: number
   address: string
   timeoutHeight: number
+  /** submarine: about when `timeoutHeight` comes, while a failed swap waits for it. */
+  refundAt?: number
   keyIndex: number
   /** The maker's create response, as `encodeResponse` writes it. */
   response: string

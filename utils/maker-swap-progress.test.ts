@@ -39,7 +39,7 @@ describe('on-chain to on-chain', () => {
     [lock({ lockConfirmations: 1 }), gain({ lockTxid: 'bb' }), 'Waiting for confirmations'],
     [lock({ lockConfirmations: 1 }), gain({ lockTxid: 'bb', settleTxid: 'cc' }), 'Arriving, waiting for the network'],
     [lock({ lockTakenAt: 1 }), gain({ settledAt: 1 }), 'Completed'],
-    [lock({ status: 'swap.expired' }), gain({ status: 'swap.expired' }), 'Not completed'],
+    [lock({ status: 'swap.expired' }), gain({ status: 'swap.expired' }), 'Waiting for your refund'],
     [lock({ settleTxid: 'dd' }), gain({ status: 'swap.expired' }), 'Refund on its way'],
     [lock({ settledAt: 1 }), gain({ status: 'swap.expired' }), 'Refunded'],
     [lock({ lockTxid: undefined, closedAt: 1 }), gain({ status: 'swap.expired' }), 'Not completed'],
@@ -57,6 +57,15 @@ describe('on-chain to on-chain', () => {
     // A refund is over too, but nothing was swapped.
     expect(row({ settledAt: 1 }, { status: 'swap.expired' })).toMatchObject({ tone: 'done', completed: false });
     expect(row({ settledAt: 1 }, { status: 'swap.expired' }).steps).toBeUndefined();
+  });
+
+  test('a swap the maker did not deliver says when the payment comes back, not why the refund is refused until then', () => {
+    const failed = (over: object, now: number) => makerSwapRows({ lightning: [], onchain: [lock({ status: 'swap.expired', lastError: 'HTTP 422', ...over }), gain({ status: 'swap.expired' })], network: 'mutinynet', now, lightningSatsOf: () => null })[0];
+    const refundAt = NOW + 3_600_000;
+    expect(failed({ refundAt }, NOW)).toMatchObject({ label: 'Waiting for your refund', error: undefined });
+    expect(failed({ refundAt }, NOW).detail).toMatch(/bitcoin comes back by itself around .*\d\d/);
+    expect(failed({ refundAt }, refundAt + 1)).toMatchObject({ error: 'HTTP 422', detail: expect.stringContaining('due back now') });
+    expect(failed({}, NOW).detail).toContain('from block 3,721,000');
   });
 
   test('is one entry, listed once it was paid', () => {

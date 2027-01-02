@@ -263,6 +263,8 @@ async function refund(ctx: SwapContext, swap: MakerSwap, lock: Lock, cooperative
   await send(ctx, swap, tx, lock)
 }
 
+const REFUND_DRIFT_MS = 5 * 60_000
+
 async function settleSubmarine(ctx: SwapContext, swap: MakerSwap, tip: number): Promise<void> {
   if (!swap.fundingStartedAt) return
   let { lockTxid } = swap
@@ -285,6 +287,8 @@ async function settleSubmarine(ctx: SwapContext, swap: MakerSwap, tip: number): 
   // The lock is still there. From the timeout it is this wallet's, whatever the maker says.
   if (tip >= swap.timeoutHeight) return refund(ctx, swap, lock, false)
   if (!MAKER_FAILED.has(swap.status)) return postLock(ctx, swap, lock)
+  const refundAt = Date.now() + (swap.timeoutHeight - tip) * (ctx.network === 'mutinynet' ? 30_000 : 600_000)
+  if (Math.abs(refundAt - (swap.refundAt ?? 0)) > REFUND_DRIFT_MS) swap = await updateSwap(ctx.walletId, swap.id, { refundAt })
   if (swap.rgb && !swap.rgb.cooperativeRefund) return
   // Refused: nothing was sent, and the timeout refund needs no maker.
   await refund(ctx, swap, lock, true)

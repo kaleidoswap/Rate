@@ -24,6 +24,29 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const sats = (n: number) => n.toLocaleString('en-US');
 const fromBlock = (what: string, height: number) => `Your ${what} comes back by itself from block ${sats(height)}. Open the app then.`;
 
+
+const clock = (at: number, now: number) => {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return date.toDateString() === new Date(now).toDateString() ? time : `${time} on ${date.toLocaleDateString([], { day: 'numeric', month: 'short' })}`;
+};
+
+/** The maker did not deliver, and what was paid waits on chain for its timeout. */
+function refundWait(what: string, swap: MakerSwap, now: number): MakerSwapProgress {
+  const label = 'Waiting for your refund';
+  if (!swap.refundAt) return { label, detail: fromBlock(what, swap.timeoutHeight), tone: 'attention' };
+  return {
+    label, tone: 'attention',
+    detail: swap.refundAt > now
+      ? `KaleidoSwap could not complete this swap. Your ${what} comes back by itself around ${clock(swap.refundAt, now)}. Open the app then.`
+      : `KaleidoSwap could not complete this swap. Your ${what} is due back now. Keep the app open.`,
+  };
+}
+
+/** An error from before the refund was possible says nothing the wait does not. */
+const shownError = (swap: MakerSwap, now: number) =>
+  (swapPhase(swap) === 'refund-wait' && (swap.refundAt ?? 0) > now ? undefined : swap.lastError);
+
 /**
  * Where a paid maker swap is, in plain words. `settledAt` is this wallet's own reading of the chain,
  * and only that completes a swap: its claim is confirmed, or the maker took the lock, which it can
@@ -53,7 +76,7 @@ export function makerSwapProgress(swap: MakerV2SwapRecord): MakerSwapProgress {
 }
 
 /** Where a paid on-chain to on-chain swap is: `into` holds what was paid, `out` what arrives. */
-export function makerPairProgress(into: MakerSwap, out: MakerSwap): MakerSwapProgress {
+export function makerPairProgress(into: MakerSwap, out: MakerSwap, now = Date.now()): MakerSwapProgress {
   const paid = into.asset === 'BTC' ? 'bitcoin' : 'USDT';
   const arrives = out.asset === 'BTC' ? 'bitcoin' : 'USDT';
   const receiving = swapPhase(out);
@@ -62,7 +85,7 @@ export function makerPairProgress(into: MakerSwap, out: MakerSwap): MakerSwapPro
   switch (swapPhase(into)) {
     case 'refunded': return { label: 'Refunded', detail: `The swap did not complete. Your ${paid} is back in this wallet${paid === 'bitcoin' ? ', less network fees' : ''}.`, tone: 'done' };
     case 'refunding': return { label: 'Refund on its way', tone: 'attention' };
-    case 'refund-wait': return { label: 'Not completed', detail: fromBlock(paid, into.timeoutHeight), tone: 'attention' };
+    case 'refund-wait': return refundWait(paid, into, now);
     case 'closed': return { label: 'Not completed', detail: 'Nothing left your wallet.', tone: 'attention' };
     case 'checking': return { label: 'Checking your payment', detail: 'Do not start it again: it may have been sent.', tone: 'attention' };
     case 'paid': if (receiving === 'closed') return { label: 'Not completed', tone: 'attention' };
@@ -90,7 +113,7 @@ function pairSteps(out: MakerSwap): { title: string; detail?: string }[] {
 }
 
 /** Where a paid swap between Arkade and USDT is. Only this wallet's own readings complete it. */
-export function arkadeSwapProgress(swap: MakerSwap): MakerSwapProgress & { step?: number; completed?: boolean } {
+export function arkadeSwapProgress(swap: MakerSwap, now = Date.now()): MakerSwapProgress & { step?: number; completed?: boolean } {
   const phase = swapPhase(swap);
   if (swap.kind === 'reverse') {
     switch (phase) {
@@ -108,7 +131,7 @@ export function arkadeSwapProgress(swap: MakerSwap): MakerSwapProgress & { step?
   switch (phase) {
     case 'refunded': return { label: 'Refunded', detail: 'The swap did not complete. Your USDT is back in this wallet.', tone: 'done' };
     case 'refunding': return { label: 'Refund on its way', tone: 'attention' };
-    case 'refund-wait': return { label: 'Not completed', detail: fromBlock('USDT', swap.timeoutHeight), tone: 'attention' };
+    case 'refund-wait': return refundWait('USDT', swap, now);
     case 'closed': return { label: 'Not completed', detail: 'Nothing left your wallet.', tone: 'attention' };
     case 'checking': return { label: 'Checking your payment', detail: 'Do not start it again: it may have been sent.', tone: 'attention' };
     default: return swap.lockConfirmations ? { label: 'KaleidoSwap is paying Arkade', tone: 'active', step: 2 } : { label: 'Sent, waiting for the network', tone: 'active', step: 1 };
@@ -173,7 +196,7 @@ export function makerSwapRows(
   for (const into of onchain) {
     const out = into.kind === 'submarine' && into.fundingStartedAt && into.network === network ? onchain.find(s => s.id === into.pairedWith) : undefined;
     if (!out) continue;
-    const progress = makerPairProgress(into, out);
+    const progress = makerPairProgress(into, out, now);
     if (now - into.createdAt >= DAY_MS && (progress.tone === 'done' || into.closedAt)) continue;
     const step = makerPairStep(into, out);
     const completed = swapPhase(out) === 'received';
@@ -183,13 +206,13 @@ export function makerSwapRows(
       ...(step === undefined ? {} : { step, steps: pairSteps(out), minutesLeft: makerMinutes(4 - step, network) }),
       costSat: into.costSat, tookMs: completed ? out.settledAt! - into.fundingStartedAt! : undefined,
       summary: `${formatSwapAmount(into.asset, into.amount)} → ${formatSwapAmount(out.asset, out.arrives ?? out.amount)}`,
-      txid: out.settleTxid ?? into.settleTxid ?? into.lockTxid, error: out.lastError ?? into.lastError,
+      txid: out.settleTxid ?? into.settleTxid ?? into.lockTxid, error: out.lastError ?? shownError(into, now),
     });
   }
   for (const swap of onchain) {
     const startedAt = swap.paidAt ?? swap.fundingStartedAt;
     if (!swap.arkade || swap.network !== network || !startedAt) continue;
-    const { step, ...progress } = arkadeSwapProgress(swap);
+    const { step, ...progress } = arkadeSwapProgress(swap, now);
     if (now - swap.createdAt >= DAY_MS && (progress.tone === 'done' || swap.closedAt)) continue;
     const sides = arkadeSwapSides(swap);
     const endedAt = swap.kind === 'reverse' ? swap.settledAt : swap.arkade.arrivedAt ?? swap.lockTakenAt;
@@ -197,7 +220,7 @@ export function makerSwapRows(
       ...progress, ...sides, id: swap.id, createdAt: swap.createdAt,
       ...(step === undefined ? {} : { step, steps: arkadeSteps(swap), minutesLeft: makerMinutes(3 - step, network) }),
       costSat: swap.costSat, tookMs: progress.completed && endedAt ? endedAt - startedAt : undefined,
-      summary: `${sides.pay.text} → ${sides.receive.text}`, txid: swap.settleTxid ?? (swap.kind === 'submarine' ? swap.lockTxid : undefined), error: swap.lastError,
+      summary: `${sides.pay.text} → ${sides.receive.text}`, txid: swap.settleTxid ?? (swap.kind === 'submarine' ? swap.lockTxid : undefined), error: shownError(swap, now),
     });
   }
   return rows.sort((a, b) => b.createdAt - a.createdAt);

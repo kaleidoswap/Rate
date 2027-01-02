@@ -10,6 +10,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [Unreleased]
 
+### Changed
+- **A swap that did not complete says when your money comes back**, as a time
+  instead of a block number.
+
 ## [0.22.0] — 2026-12-31
 
 Includes what 0.21.0 shipped without its own entry here.

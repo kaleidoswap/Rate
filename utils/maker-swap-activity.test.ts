@@ -79,7 +79,7 @@ describe('on-chain to on-chain', () => {
 
   test('follows the swap from payment to arrival', () => {
     expect(fold([lock], [into, out])).toMatchObject([{ status: 'pending', swap: { label: 'Sent, waiting for the network' } }]);
-    expect(fold([lock], [{ ...into, status: 'swap.expired' }, out])).toMatchObject([{ status: 'pending', swap: { label: 'Not completed' } }]);
+    expect(fold([lock], [{ ...into, status: 'swap.expired' }, out])).toMatchObject([{ status: 'pending', swap: { label: 'Waiting for your refund' } }]);
     expect(fold([], [{ ...into, lockTxid: undefined }, out])).toMatchObject([{ status: 'unknown', swap: { label: 'Checking your payment' } }]);
     expect(fold([lock], [into, { ...out, lockTxid: tx('3'), settleTxid: tx('4'), settledAt: T }])).toMatchObject([{ status: 'confirmed', swap: { costSat: 900 } }]);
   });
