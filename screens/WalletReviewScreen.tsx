@@ -36,7 +36,7 @@ export default function WalletReviewScreen({ navigation }: { navigation: any }) 
         <Text style={text}>Security & backup → RGB data backup lets you check the latest backup, retry or export a copy.</Text>
       </>}
       {page === 'balance' && <>
-        <BalanceCard totalBalance={250000} availableBtc={235000} pendingBtc={15000} stale={stale} lastUpdatedAt={1791649800000}
+        <BalanceCard totalBalance={250000} pendingBtc={15000} stale={stale} lastUpdatedAt={1791649800000}
           hideAmounts={hidden} primaryText={hidden ? '••••' : '250,000'} primaryUnitLabel="sats" secondaryText={hidden ? '••••' : '≈ $250.00'}
           bitcoinUnit="sats" refreshing={false}
           formatSatoshis={n => n.toLocaleString('en-US')} formatUSD={n => (n / 1000).toFixed(2)}

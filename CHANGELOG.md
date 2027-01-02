@@ -10,6 +10,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [Unreleased]
 
+### Changed
+- **The total says what it leaves out.** Assets without a known price are named
+  under the balance and marked in the list.
+- **One list of assets.** Details now shows only where the bitcoin is.
+- **A new wallet starts ready.** It shows its zero balance at once and offers to
+  receive a first payment. A restored one says it is looking for your funds.
+
 ## [0.22.0] — 2026-12-31
 
 Includes what 0.21.0 shipped without its own entry here.

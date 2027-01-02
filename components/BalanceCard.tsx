@@ -9,7 +9,6 @@ import { NetworkIcon } from './NetworkIcon';
 import { AmountText } from './AmountText';
 import { PressableScale } from './PressableScale';
 import { Skeleton } from './Skeleton';
-import { formatUsd, type BreakdownAssetRow } from '../utils/portfolio';
 import { useForegroundClock } from '../hooks/useForegroundClock';
 import { updatedLabel } from '../utils/updated-label';
 
@@ -25,7 +24,6 @@ interface BalanceCardProps {
     hideAmounts?: boolean;
     onTogglePrivacy?: () => void;
     pendingBtc?: number;
-    availableBtc?: number;
     stale?: boolean;
     lastUpdatedAt?: number;
     /** Sats on test networks: no value, never part of the total. */
@@ -34,8 +32,8 @@ interface BalanceCardProps {
     testOnly?: boolean;
     /** Accounts on a test network, with the network's name. */
     testNetworks?: Partial<Record<'RGB' | 'SPARK' | 'ARKADE' | 'BARK', string>>;
-    /** Other assets, listed under the bitcoin rows (see breakdownAssetRows). */
-    assetRows?: BreakdownAssetRow[];
+    /** Held assets without a price, e.g. "0.04 XAUT" (see assetsOutsideTotal). */
+    outsideTotal?: readonly string[];
     /** Showing the last known balance while the live one loads. */
     updating?: boolean;
     pendingAccounts?: string[];
@@ -46,8 +44,6 @@ interface BalanceCardProps {
     refreshing: boolean;
     formatSatoshis: (amount: number) => string;
     formatUSD: (amount: number) => string;
-    /** Formats an asset's dollar value in the user's currency. */
-    formatUsdValue?: (usd: number) => string;
     onChainBalance: number;
     lightningBalance: number;
     byProtocol?: {
@@ -85,25 +81,17 @@ const UpdatedLine: React.FC<{ at: number; style: any }> = ({ at, style }) => (
 
 const CONTROL_HIT_SLOP = { top: 7, bottom: 7, left: 7, right: 7 };
 
-const PROTOCOL_DISPLAY: Array<{ key: string; label: string; color: string }> = [
-    { key: 'RGB', label: 'Lightning', color: protocolColor('RGB') },
-    { key: 'SPARK', label: 'Spark', color: protocolColor('SPARK') },
-    { key: 'ARKADE', label: 'Arkade', color: protocolColor('ARKADE') },
-    { key: 'BARK', label: 'Bark', color: protocolColor('BARK') },
-];
-
 export const BalanceCard: React.FC<BalanceCardProps> = ({
     totalBalance,
     hideAmounts = false,
     onTogglePrivacy,
     pendingBtc = 0,
-    availableBtc,
     stale = false,
     lastUpdatedAt,
     testBtc = 0,
     testOnly = false,
     testNetworks = {},
-    assetRows = [],
+    outsideTotal = [],
     holdingBalance = false,
     updating = false,
     pendingAccounts = [],
@@ -113,7 +101,6 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     refreshing,
     formatSatoshis,
     formatUSD,
-    formatUsdValue = formatUsd,
     lightningBalance,
     byProtocol,
     loading,
@@ -160,31 +147,23 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     const testNames = Array.from(new Set(Object.entries(testNetworks)
         .filter(([account, name]) => !!name && (account === 'LN' || !!byProtocol?.[account as keyof typeof byProtocol]))
         .map(([, name]) => name))).join(', ');
-    // Filter to only protocols with balance data
-    const activeProtocols = byProtocol
-        ? PROTOCOL_DISPLAY.filter(p => byProtocol[p.key as keyof typeof byProtocol])
-        : [];
-    const hasBreakdown = activeProtocols.length > 0 || assetRows.length > 0 || availableBtc !== undefined || !!lastUpdatedAt
-        || pendingBtc > 0 || testBtc > 0 || stale;
     // Per-network balances are collapsed behind a chevron (extension parity).
     const [showBreakdown, setShowBreakdown] = useState(false);
     // The on-chain row belongs to the RGB node's wallet.
     const testOf = (key: string) => testNetworks[(key === 'BITCOIN' ? 'RGB' : key) as keyof typeof testNetworks];
 
     // Show on-chain funds only when the adapter reports them; the protocol legs
-    // (RLN / Spark / Arkade) appear only when that key exists in `byProtocol`,
-    // mirroring the `activeProtocols` presence logic as individual rows.
+    // (RLN / Spark / Arkade) appear only when that key exists in `byProtocol`.
     const breakdownRows: Array<{
         key: 'BITCOIN' | 'RGB' | 'SPARK' | 'ARKADE' | 'BARK';
         name: string;
-        subtitle: string;
+        subtitle?: string;
         accent: string;
         value: number;
     }> = rgbBalanceIsLightning || !byProtocol?.RGB ? [] : [
         {
             key: 'BITCOIN',
-            name: 'BTC on-chain',
-            subtitle: 'Standard Bitcoin balance',
+            name: 'On-chain',
             accent: theme.colors.networks.bitcoin,
             // On-chain = the RGB/RLN node's L1 balance (mirrors the extension's
             // `btcOnchain = onchainData.confirmedSat`). `onChainBalance` is the
@@ -195,7 +174,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     if (byProtocol && 'RGB' in byProtocol && (rgbBalanceIsLightning || showLightning)) {
         breakdownRows.push({
             key: 'RGB',
-            name: 'BTC on Lightning',
+            name: 'Lightning',
             subtitle: 'RGB Lightning node',
             accent: protocolColor('RGB'),
             // RLN = Lightning channel balance (extension's `btcLightning`).
@@ -205,8 +184,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     if (byProtocol && 'SPARK' in byProtocol) {
         breakdownRows.push({
             key: 'SPARK',
-            name: 'BTC on Spark',
-            subtitle: 'Spark balance',
+            name: 'Spark',
             accent: protocolColor('SPARK'),
             value: byProtocol?.SPARK?.total ?? 0,
         });
@@ -214,9 +192,9 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     if (byProtocol && 'ARKADE' in byProtocol) {
         breakdownRows.push({
             key: 'ARKADE',
-            name: 'BTC on Arkade',
+            name: 'Arkade',
             subtitle: (byProtocol?.ARKADE?.unconfirmed ?? 0) > 0 && !hideAmounts
-                ? `Available · ${formatSatoshis(byProtocol.ARKADE!.unconfirmed)} ${bitcoinUnit} unavailable` : 'Available on Arkade',
+                ? `${formatSatoshis(byProtocol.ARKADE!.unconfirmed)} ${bitcoinUnit} more not available yet` : undefined,
             accent: protocolColor('ARKADE'),
             value: byProtocol?.ARKADE?.confirmed ?? 0,
         });
@@ -224,15 +202,17 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     if (byProtocol && 'BARK' in byProtocol) {
         breakdownRows.push({
             key: 'BARK',
-            name: 'BTC on Bark',
+            name: 'Bark',
             // Pending covers rounds, boarding and in-flight Lightning (old Bark screen).
             subtitle: (byProtocol?.BARK?.unconfirmed ?? 0) > 0 && !hideAmounts
-                ? `Bark balance · ${formatSatoshis(byProtocol.BARK!.unconfirmed)} ${bitcoinUnit} pending`
-                : 'Bark balance',
+                ? `${formatSatoshis(byProtocol.BARK!.unconfirmed)} ${bitcoinUnit} pending`
+                : undefined,
             accent: protocolColor('BARK'),
             value: byProtocol?.BARK?.total ?? 0,
         });
     }
+
+    const hasBreakdown = breakdownRows.length > 0 || (syncing && slow) || (stale && !!lastUpdatedAt);
 
     return (
         <View style={styles.container}>
@@ -269,7 +249,8 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                     <>
                         <Skeleton width={180} height={44} radius={12} label="Balance loading" />
                         <Skeleton width={110} height={13} style={{ marginTop: theme.spacing[2], alignSelf: 'center' }} label="Balance equivalent loading" />
-                        <Text style={styles.balanceUsd}>Your balance will appear here</Text>
+                        <Text style={[styles.subLine, { color: theme.colors.text.primary, fontSize: theme.typography.fontSize.sm }]}>Looking for your funds</Text>
+                        {pendingAccounts.length > 0 && <Text style={styles.subLine}>{`Still checking ${pendingAccounts.join(', ')}`}</Text>}
                     </>
                 ) : useDenominated ? (
                     <>
@@ -309,6 +290,10 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                 </Text>}
                 {!loading && !testOnly && testBtc > 0 && <Text style={styles.subLine}>
                     {hideAmounts ? 'Test funds are not in the total' : `${formatSatoshis(testBtc)} ${bitcoinUnit} in test funds, not in the total`}
+                </Text>}
+                {!loading && outsideTotal.length > 0 && <Text style={[styles.subLine, { color: theme.colors.text.primary }]}>
+                    {hideAmounts ? 'Some assets are not in the total'
+                        : outsideTotal.length === 1 ? `+ ${outsideTotal[0]}, not in the total` : `+ ${outsideTotal.length} assets, not in the total`}
                 </Text>}
                 {!loading && !syncing && stale ? <Text accessibilityLiveRegion="polite" style={[styles.subLine, { color: theme.colors.warning[500] }]}>Balance may be incomplete</Text>
                     : !loading && !!lastUpdatedAt && <UpdatedLine at={lastUpdatedAt} style={styles.subLine} />}
@@ -350,27 +335,17 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                         {syncing && slow && <Text accessibilityLiveRegion="polite" style={styles.subLine}>
                             Still syncing{pendingAccounts.length ? ` · ${pendingAccounts.join(', ')}` : ''}
                         </Text>}
-                        {!loading && (availableBtc !== undefined || pendingBtc > 0) && (
-                            <View style={{ gap: theme.spacing[2], marginTop: theme.spacing[3] }}>
-                                {availableBtc !== undefined && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing[3] }}>
-                                    <Text style={styles.subLine}>{stale || updating ? 'Last known available BTC' : 'Available bitcoin'}</Text>
-                                    <AmountText style={[styles.subLine, { color: theme.colors.text.primary, fontWeight: '600' }]}>{hideAmounts ? '••••' : `${formatSatoshis(availableBtc)} ${bitcoinUnit}`}</AmountText>
-                                </View>}
-                                {pendingBtc > 0 && <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing[3] }}>
-                                    <Text style={styles.subLine}>Not yet available</Text>
-                                    <AmountText style={[styles.subLine, { color: theme.colors.text.primary, fontWeight: '600' }]}>{hideAmounts ? '••••' : `${formatSatoshis(pendingBtc)} ${bitcoinUnit}`}</AmountText>
-                                </View>}
-                                {pendingBtc > 0 && <Text style={styles.subLine}>Some funds are still confirming.</Text>}
-                            </View>
-                        )}
-                        {!loading && !syncing && !!lastUpdatedAt && <Text style={styles.subLine}>
+                        {/* A fresh balance says its age under the total. */}
+                        {!loading && !syncing && stale && !!lastUpdatedAt && <Text style={styles.subLine}>
                             {`Updated · ${new Date(lastUpdatedAt).toLocaleString()}`}
                         </Text>}
                     </View>
-                    {breakdownRows.length > 0 && <Text style={styles.breakdownEyebrow}>Bitcoin</Text>}
+                    {breakdownRows.length > 0 && <Text style={styles.breakdownEyebrow}>Where your bitcoin is</Text>}
                     <AllocationBar hideAmounts={hideAmounts} items={breakdownRows.filter(row => !testOf(row.key)).map(row => ({ label: row.name, value: row.value, color: row.accent }))} />
                     <View style={styles.breakdownList}>
-                        {breakdownRows.map((row) => (
+                        {breakdownRows.map((row) => {
+                            const subtitle = testOf(row.key) && !testOnly ? `${testOf(row.key)} · Test network` : row.subtitle;
+                            return (
                             <View
                                 key={row.key}
                                 style={[styles.networkRow, row.value === 0 && styles.networkRowDimmed]}
@@ -381,9 +356,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                                 </View>
                                 <View style={styles.networkTextBlock}>
                                     <Text style={styles.networkName}>{row.name}</Text>
-                                    <Text style={styles.networkSubtitle}>
-                                        {testOf(row.key) && !testOnly ? `${testOf(row.key)} · Test network` : row.subtitle}
-                                    </Text>
+                                    {!!subtitle && <Text style={styles.networkSubtitle}>{subtitle}</Text>}
                                 </View>
                                 <View style={styles.networkValueBlock}>
                                     <AmountText style={styles.networkValueFiat}>
@@ -394,53 +367,14 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
                                     </AmountText>
                                 </View>
                             </View>
-                        ))}
+                            );
+                        })}
                     </View>
                     {!!onMoveFunds && breakdownRows.length > 1 && (
                         <PressableScale scaleTo={0.98} style={styles.moveFunds} onPress={onMoveFunds} accessibilityRole="button" accessibilityLabel="Move funds between your accounts">
                             <Ionicons name="swap-vertical" size={18} color={theme.colors.primary[500]} />
                             <Text style={styles.moveFundsText}>Move funds</Text>
                         </PressableScale>
-                    )}
-                    {/* Other assets (extension parity): priced ones count in the
-                        total at their dollar value; unpriced ones show no fiat. */}
-                    {assetRows.length > 0 && (
-                        <>
-                            <Text style={[styles.breakdownEyebrow, breakdownRows.length > 0 && styles.breakdownEyebrowSpaced]}>Assets</Text>
-                            <View style={styles.breakdownList}>
-                                {assetRows.map((row) => {
-                                    const accent = row.network ? protocolColor(row.network.toUpperCase()) : theme.colors.success[500];
-                                    return (
-                                        <View key={row.key} style={styles.networkRow} accessibilityLabel={hideAmounts
-                                            ? `${row.ticker}${row.networkLabel ? ` on ${row.networkLabel}` : ''}`
-                                            : `${row.amount} ${row.ticker}${row.networkLabel ? ` on ${row.networkLabel}` : ''}${row.usdValue !== undefined ? `, about ${formatUsdValue(row.usdValue)}` : ''}`}>
-                                            <View style={[styles.networkAccentBar, { backgroundColor: accent }]} />
-                                            <View style={[styles.networkIconChip, { backgroundColor: accent + '22' }]}>
-                                                {row.network
-                                                    ? <NetworkIcon network={row.network} size={16} />
-                                                    : <Ionicons name="cash-outline" size={16} color={accent} />}
-                                            </View>
-                                            <View style={styles.networkTextBlock}>
-                                                <Text style={styles.networkName} numberOfLines={1}>{row.ticker}</Text>
-                                                <Text style={styles.networkSubtitle} numberOfLines={1}>
-                                                    {row.networkLabel ? `${row.name} · ${row.networkLabel}` : row.name}
-                                                </Text>
-                                            </View>
-                                            <View style={styles.networkValueBlock}>
-                                                {row.usdValue !== undefined && (
-                                                    <AmountText style={styles.networkValueFiat}>
-                                                        {hideAmounts ? '••••' : `≈ ${formatUsdValue(row.usdValue)}`}
-                                                    </AmountText>
-                                                )}
-                                                <AmountText style={row.usdValue !== undefined ? styles.networkValueSats : styles.networkValueFiat}>
-                                                    {hideAmounts ? '••••' : `${row.amount} ${row.ticker}`}
-                                                </AmountText>
-                                            </View>
-                                        </View>
-                                    );
-                                })}
-                            </View>
-                        </>
                     )}
                 </View>
             )}
@@ -570,9 +504,6 @@ const makeStyles = (theme: typeof import('../theme').theme) => StyleSheet.create
         textTransform: 'uppercase',
         color: theme.colors.text.muted,
         marginBottom: theme.spacing[2],
-    },
-    breakdownEyebrowSpaced: {
-        marginTop: theme.spacing[3],
     },
     breakdownList: {
         gap: theme.spacing[1.5],

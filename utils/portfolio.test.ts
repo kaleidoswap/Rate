@@ -1,4 +1,4 @@
-import { assetUsdValue, breakdownAssetRows, tokenUsdPrice, tokenValueSats, tokenValueUsd, usdToSats } from './portfolio';
+import { assetsOutsideTotal, assetUsdValue, tokenUsdPrice, tokenValueSats, tokenValueUsd, usdToSats } from './portfolio';
 import { LIQUID_USDT_ASSET_ID } from '@kaleidoswap/wallet-engine';
 import { USDB_TOKEN_ADDRESS } from './flashnet';
 
@@ -39,32 +39,15 @@ test('BTC rows and empty balances add nothing', () => {
   expect(tokenValueUsd([{ asset_id: 'BTC', ticker: 'USD', precision: 0, balance: 100 }, asset('USDC', 0)])).toBe(0);
 });
 
-describe('breakdownAssetRows', () => {
+test('names the held assets the total leaves out, not priced, empty or one-of-a-kind ones', () => {
   const assets = [
     { asset_id: 'BTC', ticker: 'BTC', precision: 0, balance: { spendable: 1000 } },
-    { asset_id: 'rgb:gold', ticker: 'XAUT', name: 'Gold', precision: 0, balance: { spendable: 3 } },
-    { asset_id: LIQUID_USDT_ASSET_ID, ticker: 'USDT', name: 'Tether USD', precision: 6, balance: { spendable: 12_500_000 }, protocol: 'LIQUID' },
-    { asset_id: USDB_TOKEN_ADDRESS.mainnet, ticker: 'USDB', name: 'USDB', precision: 6, balance: { spendable: 40_000_000 } },
+    { asset_id: 'rgb:gold', ticker: 'XAUT', precision: 6, balance: { spendable: 40_000 } },
+    { asset_id: USDB_TOKEN_ADDRESS.mainnet, ticker: 'USDB', precision: 6, protocol: 'SPARK', balance: { spendable: 40_000_000 } },
     { asset_id: 'rgb:empty', ticker: 'NIL', precision: 0, balance: { spendable: 0 } },
+    { asset_id: 'rgb:art', ticker: 'ART', precision: 0, issued_supply: 1, balance: { spendable: 1 } },
   ];
-
-  test('one row per held asset, priced first by value, with its network', () => {
-    const rows = breakdownAssetRows(assets);
-    expect(rows.map((r) => r.ticker)).toEqual(['USDB', 'USDT', 'XAUT']);
-    expect(rows[0]).toMatchObject({ network: 'spark', networkLabel: 'Spark', amount: '40', usdValue: 40 });
-    expect(rows[1]).toMatchObject({ network: 'liquid', networkLabel: 'Liquid', amount: '12.5', usdValue: 12.5, name: 'Tether USD' });
-    expect(rows[2]).toMatchObject({ amount: '3', usdValue: undefined });
-  });
-
-  test('rows add up to the token value counted in the total', () => {
-    const sum = breakdownAssetRows(assets).reduce((s, r) => s + (r.usdValue ?? 0), 0);
-    expect(sum).toBe(tokenValueUsd(assets));
-  });
-
-  test('Lite folds just the designated dollar holding', () => {
-    const rows = breakdownAssetRows(assets, { foldedUsdAssetIds: new Set([LIQUID_USDT_ASSET_ID]) });
-    expect(rows.map((r) => r.ticker)).toEqual(['USD', 'USDB', 'XAUT']);
-    expect(rows[0]).toMatchObject({ name: 'US Dollar', amount: '12.50', usdValue: 12.5 });
-    expect(rows[0].network).toBeUndefined();
-  });
+  expect(assetsOutsideTotal(assets)).toEqual(['0.04 XAUT']);
+  // On a test network the dollar token has no value either.
+  expect(assetsOutsideTotal(assets, new Set(['SPARK']))).toEqual(['0.04 XAUT', '40 USDB']);
 });

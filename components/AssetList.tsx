@@ -22,6 +22,8 @@ interface Props {
   hideBalances?: boolean;
   /** Formats a dollar value in the user's currency. */
   formatUsdValue?: (usd: number) => string;
+  /** Under a total: says which assets it leaves out. */
+  isOutsideTotal?: (item: AssetListItem) => boolean;
   emptyReason?: 'search' | 'network' | 'hidden';
   onOpenSettings?: () => void;
   onAssetPress: (item: AssetListItem) => void;
@@ -54,13 +56,13 @@ export function AssetListSettingsButton({ onPress, filtered = false }: { onPress
 }
 
 /** Group the portfolio rows within the owning screen's vertical scroll. */
-export function AssetList({ items, walletKey, bitcoinUnit, showNetworks, hideBalances = false, formatUsdValue = formatUsd, emptyReason, onOpenSettings, onAssetPress }: Props) {
+export function AssetList({ items, walletKey, bitcoinUnit, showNetworks, hideBalances = false, formatUsdValue = formatUsd, isOutsideTotal, emptyReason, onOpenSettings, onAssetPress }: Props) {
   const theme = useAppTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
   if (items.length) return (
     <View style={styles.group}>
       {items.map((item, index) => {
-        const row = { item, bitcoinUnit, showNetworks, hideBalances, formatUsdValue, divider: index < items.length - 1, onAssetPress, styles, theme };
+        const row = { item, bitcoinUnit, showNetworks, hideBalances, formatUsdValue, outsideTotal: !!isOutsideTotal?.(item), divider: index < items.length - 1, onAssetPress, styles, theme };
         return item.key === LITE_USD_KEY
           ? <LiteUsdRow key={`${item.key}:${walletKey ?? ''}`} {...row} />
           : <AssetRow key={item.key} {...row} />;
@@ -74,6 +76,7 @@ export function AssetList({ items, walletKey, bitcoinUnit, showNetworks, hideBal
 interface AssetRowProps extends Required<Pick<Props, 'bitcoinUnit' | 'showNetworks' | 'hideBalances' | 'formatUsdValue' | 'onAssetPress'>> {
   item: AssetListItem;
   divider: boolean;
+  outsideTotal?: boolean;
   styles: ReturnType<typeof makeStyles>;
   theme: ReturnType<typeof useAppTheme>;
   nested?: boolean;
@@ -96,7 +99,7 @@ function LiteUsdRow(props: AssetRowProps) {
   );
 }
 
-const AssetRow = memo(function AssetRow({ item, bitcoinUnit, showNetworks, hideBalances, formatUsdValue, onAssetPress, divider, styles, theme, nested, expanded }: AssetRowProps) {
+const AssetRow = memo(function AssetRow({ item, bitcoinUnit, showNetworks, hideBalances, formatUsdValue, onAssetPress, divider, outsideTotal, styles, theme, nested, expanded }: AssetRowProps) {
   const unit = item.isBtc ? bitcoinUnit : item.ticker;
   const amount = item.isBtc ? formatBitcoinAmount(item.amount, bitcoinUnit) : formatTokenAmount(item.amount, item.precision);
   const fiat = !hideBalances && item.usdValue !== undefined && item.usdValue > 0 ? formatUsdValue(item.usdValue) : null;
@@ -117,7 +120,7 @@ const AssetRow = memo(function AssetRow({ item, bitcoinUnit, showNetworks, hideB
       accessibilityRole="button"
       accessibilityLabel={hideBalances
         ? `${item.name}${location}, balance hidden${identifier}`
-        : `${item.name}, ${amount} ${unit}${fiat ? `, about ${fiat}` : ''}${location}${identifier}`}
+        : `${item.name}, ${amount} ${unit}${fiat ? `, about ${fiat}` : ''}${outsideTotal ? ', not in the total' : ''}${location}${identifier}`}
       accessibilityState={expanded === undefined ? undefined : { expanded }}
       style={[styles.row, nested && styles.nestedRow, divider && styles.rowDivider]}
     >
@@ -144,7 +147,8 @@ const AssetRow = memo(function AssetRow({ item, bitcoinUnit, showNetworks, hideB
         >
           {hideBalances ? HIDDEN : amount}{!hideBalances && <Text style={styles.unit}>{` ${unit}`}</Text>}
         </AmountText>
-        {fiat && <AmountText style={styles.fiat} numberOfLines={1}>{`≈ ${fiat}`}</AmountText>}
+        {fiat ? <AmountText style={styles.fiat} numberOfLines={1}>{`≈ ${fiat}`}</AmountText>
+          : outsideTotal && !hideBalances && <Text style={styles.fiat} numberOfLines={1}>Not in the total</Text>}
       </View>
       <Ionicons name={chevron} size={16} color={theme.colors.text.tertiary} />
     </PressableScale>

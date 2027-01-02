@@ -5,6 +5,7 @@ import { initializeProtocolServices } from '../services/initializeServices';
 import { protocolManager, rgbAccountAdapter } from '../services/protocols';
 import { loadBalanceSnapshot, saveBalanceSnapshot } from '../services/balanceSnapshot';
 import { requestBalanceRefresh } from '../services/balanceRefresh';
+import { isWalletNew, markWalletNew } from '../utils/newWallet';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const mockState: any = { wallet: { activeWallet: null, btcPriceUSD: 0 }, assets: { rgbAssets: [] }, node: {}, settings: { bitcoinUnit: 'sats' }, nostr: {} };
@@ -17,7 +18,7 @@ jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (fn: any) => require('react').useEffect(fn, [fn]),
 }));
 jest.mock('../components/BackupReminder', () => ({ BackupReminder: () => require('react').createElement(require('react-native').Text, {}, 'Backup reminder') }));
-jest.mock('../components/RecentActivityWidget', () => ({ RecentActivityWidget: () => null }));
+jest.mock('../components/RecentActivityWidget', () => ({ RecentActivityWidget: ({ onReceiveFirst }: any) => onReceiveFirst ? require('react').createElement(require('react-native').Text, { onPress: onReceiveFirst }, 'First payment') : null }));
 jest.mock('../components/mind/InsightCards', () => ({
   InsightCards: () => require('react').createElement(require('react-native').Text, {}, 'Insights'),
 }));
@@ -41,12 +42,12 @@ jest.mock('../utils/bitcoinUnits', () => ({
 }));
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('../components', () => ({
-  BalanceCard: ({ loading, updating, byProtocol, pendingAccounts }: any) => {
+  BalanceCard: ({ loading, updating, byProtocol, pendingAccounts, outsideTotal }: any) => {
     const { createElement: h, Fragment } = require('react');
     const { Text } = require('react-native');
     const accounts = Object.entries(byProtocol ?? {}).map(([k, b]: any) => `${k} ${b.total}`).join(', ');
     return h(Fragment, {}, h(Text, {}, loading ? 'Loading balance' : 'Balance ready'), updating ? h(Text, {}, 'Updating') : null,
-      h(Text, {}, `Accounts: ${accounts || 'none'}`), h(Text, {}, `Waiting: ${(pendingAccounts ?? []).join(', ')}`));
+      h(Text, {}, `Accounts: ${accounts || 'none'}`), h(Text, {}, `Waiting: ${(pendingAccounts ?? []).join(', ')}`), h(Text, {}, `Outside: ${(outsideTotal ?? []).join(', ')}`));
   },
   ActionButtons: () => null,
   AssetList: jest.requireActual('../components/AssetList').AssetList,
@@ -214,8 +215,8 @@ test('shows the cached portfolio inline and opens details on the selected accoun
   });
   const navigate = jest.fn();
   const screen = render(<DashboardScreen navigation={{ navigate, getParent: () => ({ navigate }) }} />);
-  await waitFor(() => expect(screen.getByLabelText(/^Tether USD, 30 USDT, on RGB/)).toBeTruthy());
-  expect(screen.getByLabelText(/^Tether USD, 10 USDT, on Spark/)).toBeTruthy();
+  await waitFor(() => expect(screen.getByLabelText(/^Tether USD, 30 USDT, not in the total, on RGB/)).toBeTruthy());
+  expect(screen.getByLabelText(/^Tether USD, 10 USDT, not in the total, on Spark/)).toBeTruthy();
   expect(screen.getAllByText(/^(Balance ready|Assets|Insights)$/).map(text => text.props.children))
     .toEqual(['Balance ready', 'Assets', 'Insights']);
   expect(screen.queryByLabelText('Search assets')).toBeNull();
@@ -254,7 +255,7 @@ test('a failed asset read preserves the displayed and saved row, while a success
   (initializeProtocolServices as jest.Mock).mockResolvedValue({ results: new Map([['SPARK', { success: true }]]) });
   const screen = render(<DashboardScreen navigation={{ navigate: jest.fn() }} />);
   await waitFor(() => expect(screen.getByText('Could not refresh SPARK assets.')).toBeTruthy());
-  expect(screen.getByLabelText(/^Saved token, 1,000 TOKEN, on Spark/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Saved token, 1,000 TOKEN, not in the total, on Spark/)).toBeTruthy();
   expect(await loadBalanceSnapshot(wallet)).toEqual(before);
   expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'portfolio', payload: expect.objectContaining({
     walletKey: '12:7', assets: before?.assets, status: 'partial', updatedAt: before?.savedAt,
@@ -317,4 +318,74 @@ test('a slow RGB check is named, not reported as a failure, and home reloads whe
   await waitFor(() => expect(rgb.listAssets.mock.calls.length).toBeGreaterThan(reads));
   screen.unmount();
   (rgbAccountAdapter as jest.Mock).mockReset();
+});
+
+describe('first start', () => {
+  const account = (sats: number, assets: any[] = []) => ({
+    isConnected: () => true, getNodeInfo: jest.fn().mockResolvedValue({}),
+    getBtcBalance: jest.fn().mockResolvedValue({ confirmed: sats, unconfirmed: 0, total: sats }),
+    listAssets: jest.fn().mockResolvedValue(assets),
+  });
+  const connect = (spark: any) => (protocolManager.getAdapterIfAvailable as jest.Mock).mockImplementation(p => p === 'SPARK' ? spark : undefined);
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    await AsyncStorage.clear();
+    (protocolManager.getAdapterIfAvailable as jest.Mock).mockReturnValue(undefined);
+    (initializeProtocolServices as jest.Mock).mockReturnValue(new Promise(() => {}));
+  });
+
+  it('a wallet created here shows its zero and asks for a payment before the accounts connect', async () => {
+    const wallet = { id: 51, created_at: 1, encrypted_mnemonic: 'test-only-seed' };
+    mockState.wallet.activeWallet = wallet;
+    await markWalletNew(wallet);
+    const navigate = jest.fn();
+    const screen = render(<DashboardScreen navigation={{ navigate: jest.fn(), getParent: () => ({ navigate }) }} />);
+    fireEvent.press(await screen.findByText('First payment'));
+    expect(navigate).toHaveBeenCalledWith('Receive');
+    expect(screen.queryByText('Loading balance')).toBeNull();
+    screen.unmount();
+  });
+
+  it('a restored wallet waits for the accounts, then is known to be empty', async () => {
+    mockState.wallet.activeWallet = { id: 52, created_at: 1, encrypted_mnemonic: 'test-only-seed' };
+    let connected = (_: any) => {};
+    (initializeProtocolServices as jest.Mock).mockReturnValue(new Promise(resolve => { connected = resolve; }));
+    const screen = render(<DashboardScreen navigation={{ navigate: jest.fn() }} />);
+    await act(async () => { await new Promise(r => setTimeout(r, 20)); });
+    expect(screen.getByText('Loading balance')).toBeTruthy();
+    expect(screen.queryByText('First payment')).toBeNull();
+    connect(account(0));
+    await act(async () => { connected({ results: new Map([['SPARK', { success: true }]]) }); });
+    expect(await screen.findByText('First payment')).toBeTruthy();
+    screen.unmount();
+  });
+
+  it('is no longer new once it held something', async () => {
+    const wallet = { id: 53, created_at: 1, encrypted_mnemonic: 'test-only-seed' };
+    mockState.wallet.activeWallet = wallet;
+    await markWalletNew(wallet);
+    connect(account(900));
+    (initializeProtocolServices as jest.Mock).mockResolvedValue({ results: new Map([['SPARK', { success: true }]]) });
+    const screen = render(<DashboardScreen navigation={{ navigate: jest.fn() }} />);
+    await screen.findByText('Accounts: SPARK 900');
+    await waitFor(async () => expect(await isWalletNew(wallet)).toBe(false));
+    expect(screen.queryByText('First payment')).toBeNull();
+    screen.unmount();
+  });
+});
+
+test('an asset without a price is named under the total and marked in the list', async () => {
+  const wallet = { id: 61, created_at: 1, encrypted_mnemonic: 'test-only-seed' };
+  mockState.wallet.activeWallet = wallet;
+  await saveBalanceSnapshot(wallet, {
+    byProtocol: { SPARK: { confirmed: 0, unconfirmed: 0, total: 0 } },
+    assets: [{ asset_id: 'rgb:gold', ticker: 'XAUT', name: 'Tether Gold', precision: 6, balance: 40_000, protocol: 'RGB' } as any],
+    channels: [], btcPriceUSD: 100_000, testNetworks: {},
+  });
+  (initializeProtocolServices as jest.Mock).mockReturnValue(new Promise(() => {}));
+  const screen = render(<DashboardScreen navigation={{ navigate: jest.fn() }} />);
+  expect(await screen.findByText('Outside: 0.04 XAUT')).toBeTruthy();
+  expect(screen.getByText('Not in the total')).toBeTruthy();
+  expect(screen.queryByText('First payment')).toBeNull();
+  screen.unmount();
 });

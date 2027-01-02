@@ -41,7 +41,7 @@ describe('balance disclosure', () => {
   it('lists Bark in the network breakdown like the other layers', () => {
     const screen = render(<BalanceCard {...props} byProtocol={{ ...props.byProtocol, BARK: { confirmed: 700, unconfirmed: 0, total: 700 } }} />);
     fireEvent.press(screen.getByLabelText('Show network balances'));
-    expect(screen.getByText('BTC on Bark')).toBeTruthy();
+    expect(screen.getByText('Bark')).toBeTruthy();
     expect(screen.getByText('700 sats')).toBeTruthy();
   });
 
@@ -56,56 +56,45 @@ describe('balance disclosure', () => {
     expect(screen.queryByLabelText('Refresh balance')).toBeNull(); // pull down to refresh
   });
 
-  const assetRows = [
-    { key: 'usdt', ticker: 'USDT', name: 'Tether USD', network: 'rgb', networkLabel: 'RGB', amount: '12.5', usdValue: 12.5 },
-    { key: 'xaut', ticker: 'XAUT', name: 'Gold', network: 'spark', networkLabel: 'Spark', amount: '3' },
-  ];
-
-  it('lists the other assets under bitcoin, with network, amount and dollar value', () => {
-    const screen = render(<BalanceCard {...props} assetRows={assetRows} />);
-    expect(screen.queryByText('USDT')).toBeNull();
-    fireEvent.press(screen.getByLabelText('Show network balances'));
-    expect(screen.getByText('Bitcoin')).toBeTruthy();
-    expect(screen.getByText('Assets')).toBeTruthy();
-    expect(screen.getByText('Tether USD · RGB')).toBeTruthy();
-    expect(screen.getByText('12.5 USDT')).toBeTruthy();
-    expect(screen.getByText('≈ $12.50')).toBeTruthy();
-    // Unpriced: amount only, no fiat.
-    expect(screen.getByText('Gold · Spark')).toBeTruthy();
-    expect(screen.getByText('3 XAUT')).toBeTruthy();
-    expect(screen.getByLabelText('3 XAUT on Spark')).toBeTruthy();
+  it('names an asset the total leaves out, and counts several', () => {
+    const screen = render(<BalanceCard {...props} outsideTotal={['0.04 XAUT']} />);
+    expect(screen.getByText('+ 0.04 XAUT, not in the total')).toBeTruthy();
+    screen.rerender(<BalanceCard {...props} outsideTotal={['0.04 XAUT', '3 GOLD']} />);
+    expect(screen.getByText('+ 2 assets, not in the total')).toBeTruthy();
+    screen.rerender(<BalanceCard {...props} hideAmounts primaryText="••••" outsideTotal={['0.04 XAUT']} />);
+    expect(screen.getByText('Some assets are not in the total')).toBeTruthy();
+    expect(screen.queryByText(/XAUT/)).toBeNull();
+    screen.rerender(<BalanceCard {...props} />);
+    expect(screen.queryByText(/not in the total/)).toBeNull();
   });
 
-  it('values the assets in the currency it is given', () => {
-    const screen = render(<BalanceCard {...props} assetRows={assetRows} formatUsdValue={(usd) => `€${(usd * 0.9).toFixed(2)}`} />);
+  it('keeps the details to where the bitcoin is, and offers none without an account', () => {
+    const screen = render(<BalanceCard {...props} outsideTotal={['0.04 XAUT']} lastUpdatedAt={Date.now()} />);
     fireEvent.press(screen.getByLabelText('Show network balances'));
-    expect(screen.getByText('≈ €11.25')).toBeTruthy();
-    expect(screen.getByLabelText('12.5 USDT on RGB, about €11.25')).toBeTruthy();
+    expect(screen.getByText('Where your bitcoin is')).toBeTruthy();
+    expect(screen.getByText('Spark')).toBeTruthy();
+    expect(screen.queryByText('Assets')).toBeNull();
+    expect(screen.queryByText('Available bitcoin')).toBeNull();
+    expect(screen.queryByText(/Updated ·/)).toBeNull();
+    screen.rerender(<BalanceCard {...props} byProtocol={undefined} />);
+    expect(screen.queryByText(/details/i)).toBeNull();
   });
 
-  it('hides asset amounts when balances are hidden', () => {
-    const screen = render(<BalanceCard {...props} hideAmounts primaryText="••••" primaryUnitLabel="" assetRows={assetRows} />);
-    fireEvent.press(screen.getByLabelText('Show network balances'));
-    expect(screen.getByText('USDT')).toBeTruthy();
-    expect(screen.queryByText('12.5 USDT')).toBeNull();
-    expect(screen.queryByText('≈ $12.50')).toBeNull();
-  });
-
-  it('opens the breakdown for assets alone, before any bitcoin account reports', () => {
-    const screen = render(<BalanceCard {...props} byProtocol={undefined} assetRows={[{ key: 'usd', ticker: 'USD', name: 'US Dollar', amount: '5.00', usdValue: 5 }]} />);
-    fireEvent.press(screen.getByLabelText('Show network balances'));
-    expect(screen.queryByText('Bitcoin')).toBeNull();
-    expect(screen.getByText('US Dollar')).toBeTruthy();
-    expect(screen.getByText('5.00 USD')).toBeTruthy();
+  it('says it is looking for funds, and where, until a balance is known', () => {
+    const screen = render(<BalanceCard {...props} loading />);
+    expect(screen.getByText('Looking for your funds')).toBeTruthy();
+    screen.rerender(<BalanceCard {...props} loading outsideTotal={['0.04 XAUT']} pendingAccounts={['Spark', 'RGB']} />);
+    expect(screen.getByText('Still checking Spark, RGB')).toBeTruthy();
+    expect(screen.queryByText(/not in the total/)).toBeNull();
   });
 });
 
 test('shows unavailable funds, test funds and a stale balance without opening the details', () => {
-  const ui = render(<BalanceCard {...props} availableBtc={1000} stale testBtc={200} />);
+  const ui = render(<BalanceCard {...props} stale testBtc={200} />);
   expect(ui.getByText('500 sats not available yet')).toBeTruthy();
   expect(ui.getByText('200 sats in test funds, not in the total')).toBeTruthy();
   expect(ui.getByText('Balance may be incomplete')).toBeTruthy();
-  ui.rerender(<BalanceCard {...props} pendingBtc={0} availableBtc={1500} />);
+  ui.rerender(<BalanceCard {...props} pendingBtc={0} />);
   expect(ui.queryByText(/not available yet|test funds|incomplete/)).toBeNull();
 });
 test('marks a wallet on test networks, naming only the accounts it has', () => {
@@ -125,35 +114,21 @@ test('shows the Lightning row only while a node is connected', () => {
   const rgb = { RGB: { confirmed: 300, unconfirmed: 0, total: 300 } };
   const off = render(<BalanceCard {...props} byProtocol={rgb} lightningBalance={900} showLightning={false} />);
   fireEvent.press(off.getByLabelText('Show network balances'));
-  expect(off.queryByText('BTC on Lightning')).toBeNull();
-  expect(off.getByText('BTC on-chain')).toBeTruthy();
+  expect(off.queryByText('Lightning')).toBeNull();
+  expect(off.getByText('On-chain')).toBeTruthy();
   const on = render(<BalanceCard {...props} byProtocol={rgb} lightningBalance={900} />);
   fireEvent.press(on.getByLabelText('Show network balances'));
-  expect(on.getByText('BTC on Lightning')).toBeTruthy();
+  expect(on.getByText('Lightning')).toBeTruthy();
 });
-test('distinguishes unavailable funds from incoming payments and flags old availability', () => {
-  const ui = render(<BalanceCard {...props} availableBtc={1000} stale />);
-  fireEvent.press(ui.getByLabelText('Show network balances'));
-  expect(ui.getByText('Last known available BTC')).toBeTruthy();
-  expect(ui.getByText('Not yet available')).toBeTruthy();
-  expect(ui.getByText('Balance may be incomplete')).toBeTruthy();
-  expect(ui.queryByText(/Incoming/)).toBeNull();
-});
-test('hides available and unavailable amounts, including accessibility text', () => {
-  const ui = render(<BalanceCard {...props} availableBtc={1000} hideAmounts primaryText="••••" />);
-  expect(ui.queryByText('1000 sats')).toBeNull();
-  expect(ui.queryByText('500 sats')).toBeNull();
-  expect(ui.queryByLabelText(/1000|500 sats/)).toBeNull();
-});
-
-test('says how old the balance is, with availability and the exact time in the details', () => {
-  const ui = render(<BalanceCard {...props} pendingBtc={0} availableBtc={1500} lastUpdatedAt={Date.now() - 125_000} />);
+test('says how old the balance is, and keeps the exact time for an incomplete one', () => {
+  const ui = render(<BalanceCard {...props} pendingBtc={0} lastUpdatedAt={Date.now() - 125_000} />);
   expect(ui.getByText('Updated 2 min ago')).toBeTruthy();
-  expect(ui.queryByText('Available bitcoin')).toBeNull();
-  expect(ui.queryByText(/Updated ·/)).toBeNull();
   fireEvent.press(ui.getByLabelText('Show network balances'));
-  expect(ui.getByText('Available bitcoin')).toBeTruthy();
+  expect(ui.queryByText(/Updated ·/)).toBeNull();
+  ui.rerender(<BalanceCard {...props} stale lastUpdatedAt={Date.now() - 125_000} />);
+  expect(ui.getByText('Balance may be incomplete')).toBeTruthy();
   expect(ui.getByText(/Updated ·/)).toBeTruthy();
+  expect(ui.queryByText(/Incoming/)).toBeNull();
 });
 
 it('keeps partial amounts visible and names slow accounts in the details only', () => {
