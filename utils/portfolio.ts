@@ -93,71 +93,19 @@ export function formatUsd(value: number): string {
   return formatFiat(value, 'USD');
 }
 
-export interface BreakdownAssetRow {
-  key: string;
-  ticker: string;
-  name: string;
-  /** NetworkIcon key ('rgb' | 'spark' | 'arkade'); absent for Lite's folded dollar row. */
-  network?: string;
-  /** "RGB", "Spark", "Arkade". */
-  networkLabel?: string;
-  /** Whole-token amount, e.g. "12.5". */
-  amount: string;
-  /** Dollar value, or undefined when the asset has no price. */
-  usdValue?: number;
+/** A one-of-a-kind item: nobody expects it in a money total. */
+function isCollectible(asset: PricedAsset & { issued_supply?: number | null; schema?: string | null }): boolean {
+  return !asset.precision && (asset.issued_supply === 1 || asset.schema?.toUpperCase() === 'UDA');
 }
 
-const NETWORK_LABEL: Record<string, string> = { RGB: 'RGB', SPARK: 'Spark', ARKADE: 'Arkade', LIQUID: 'Liquid' };
+/** Held, but without a known price, so the total can't count it. */
+export function isOutsideTotal(asset: PricedAsset, testProtocols?: ReadonlySet<string>): boolean {
+  return !!asset.asset_id && asset.asset_id !== 'BTC' && getAssetBaseUnitBalance(asset.balance) > 0
+    && !isCollectible(asset) && tokenUsdPrice(asset, testProtocols) === undefined;
+}
 
-/**
- * The non-bitcoin assets for the balance breakdown, one row each: priced ones
- * first (largest value first), then the unpriced ones, which carry no fiat value
- * and stay out of the total. Empty balances are left out. In Lite, the
- * designated holding folds into one "US Dollar" row, as in the asset list.
- */
-export function breakdownAssetRows(
-  assets: readonly PricedAsset[],
-  opts: { foldedUsdAssetIds?: ReadonlySet<string>; testProtocols?: ReadonlySet<string> } = {},
-): BreakdownAssetRow[] {
-  const rows: BreakdownAssetRow[] = [];
-  let dollars = 0;
-  let hasDollars = false;
-  for (const asset of assets) {
-    const id = String(asset.asset_id ?? '');
-    if (!id || id === 'BTC') continue;
-    const baseUnits = getAssetBaseUnitBalance(asset.balance);
-    if (!(baseUnits > 0)) continue;
-    const usdValue = assetUsdValue(asset, opts.testProtocols);
-    if (opts.foldedUsdAssetIds?.has(id) && usdValue !== undefined) {
-      dollars += usdValue;
-      hasDollars = true;
-      continue;
-    }
-    const family = asset.protocol?.toUpperCase() ?? getAssetFamily(id, asset.ticker);
-    const ticker = String(asset.ticker ?? '').trim() || String(asset.name ?? '').trim() || 'Asset';
-    rows.push({
-      key: `${family}:${id}`,
-      ticker,
-      name: String(asset.name ?? '').trim() || ticker,
-      network: family.toLowerCase(),
-      networkLabel: NETWORK_LABEL[family] ?? family,
-      amount: formatAssetAmount(baseUnits, asset.precision || 0),
-      usdValue,
-    });
-  }
-  rows.sort((a, b) => {
-    if ((a.usdValue === undefined) !== (b.usdValue === undefined)) return a.usdValue === undefined ? 1 : -1;
-    if (a.usdValue !== undefined && b.usdValue !== undefined && a.usdValue !== b.usdValue) return b.usdValue - a.usdValue;
-    return a.ticker.localeCompare(b.ticker);
-  });
-  if (hasDollars) {
-    rows.unshift({
-      key: 'usd',
-      ticker: 'USD',
-      name: 'US Dollar',
-      amount: dollars.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-      usdValue: dollars,
-    });
-  }
-  return rows;
+/** The held assets the total leaves out, as "0.04 XAUT". */
+export function assetsOutsideTotal(assets: readonly PricedAsset[], testProtocols?: ReadonlySet<string>): string[] {
+  return assets.filter(asset => isOutsideTotal(asset, testProtocols)).map(asset =>
+    `${formatAssetAmount(getAssetBaseUnitBalance(asset.balance), asset.precision || 0)} ${asset.ticker?.trim() || asset.name?.trim() || 'asset'}`);
 }

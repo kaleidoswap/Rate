@@ -18,6 +18,7 @@ import {
 import { Alert } from '../utils/appAlert';
 import { useAppDispatch } from '../store/hooks';
 import { markSeedBackedUp } from '../utils/seedBackup';
+import { markWalletNew } from '../utils/newWallet';
 import { BackupWordCheck, backupWordsMatch } from '../components/BackupWordCheck';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -212,6 +213,7 @@ export default function WalletSetupScreen({ navigation }: Props) {
         const wallet = resultAction.payload;
         if (wallet) {
           setCreatedWalletId(wallet.id || null);
+          await markWalletNew(wallet);
           if (wallet.id != null && backupConfirmed) {
             void markSeedBackedUp(wallet.id).catch(() => {});
           }

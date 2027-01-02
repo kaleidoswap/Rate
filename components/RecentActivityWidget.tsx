@@ -38,8 +38,10 @@ import { formatSatoshisToUSD } from '../utils/bitcoinUnits';
 
 interface Props {
     onViewAll?: () => void;
-    /** The dashboard's empty state action: receiving is the natural next step. */
-    emptyAction?: { label: string; onPress: () => void };
+    /** The wallet has never held anything: the empty state asks for a first payment. */
+    onReceiveFirst?: () => void;
+    /** Known to be empty: no placeholder rows while the accounts are checked. */
+    expectEmpty?: boolean;
     onOpenPaymentAttempt?: (id: string) => void;
     /** Only this asset's items (an asset id, or 'BTC'), newest first. */
     assetId?: string;
@@ -59,7 +61,7 @@ interface Props {
 
 const MAX_ITEMS = 4;
 
-export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPaymentAttempt, assetId, assetTicker, title = 'Activity', limit, style, refreshKey, emptyAction }) => {
+export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPaymentAttempt, assetId, assetTicker, title = 'Activity', limit, style, refreshKey, onReceiveFirst, expectEmpty = false }) => {
     const theme = useAppTheme();
     const styles = useMemo(() => createStyles(theme), [theme]);
     const usdRate = useFiatRates().usd;
@@ -93,12 +95,14 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
                 .sort((a, b) => Number(['pending', 'unknown'].includes(b.status)) - Number(['pending', 'unknown'].includes(a.status)));
         return list.slice(0, limit ?? (assetId ? 25 : MAX_ITEMS));
     }, [feed.items, assetId, assetTicker, limit]);
-    const loading = feed.updating && items.length === 0;
+    const loading = feed.updating && items.length === 0 && !expectEmpty;
 
     // A wallet with no activity yet keeps its place on the dashboard: the empty
     // state points at receiving instead of leaving a hole (asset pages say so
     // in their own words).
     const showEmptyState = !loading && items.length === 0 && !assetId;
+    // An account that did not answer may hold past payments.
+    const askFirst = expectEmpty || !feed.result?.failedSources ? onReceiveFirst : undefined;
 
     const renderRow = (item: ActivityItem) => {
         const v = activityIcon(item.type);
@@ -179,10 +183,10 @@ export const RecentActivityWidget: React.FC<Props> = ({ onViewAll, onOpenPayment
             ) : showEmptyState ? (
                 <EmptyState
                     icon="arrow-down"
-                    title="No payments yet"
-                    message="Receive your first payment and it will show up here."
-                    actionLabel={emptyAction ? emptyAction.label : undefined}
-                    onAction={emptyAction?.onPress}
+                    title={askFirst ? 'Receive your first payment' : 'No payments yet'}
+                    message={askFirst ? 'Share a QR code or an address. It will show up here.' : 'Payments you send or receive will show up here.'}
+                    actionLabel={askFirst ? 'Receive' : undefined}
+                    onAction={askFirst}
                 />
             ) : items.length === 0 ? (
                 <Text style={styles.empty}>No activity for this asset yet.</Text>

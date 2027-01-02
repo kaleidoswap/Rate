@@ -70,7 +70,8 @@ import {
   assetRecordFromUnified, buildAssetInventory, inventoryBtc, inventoryTokens, liteUsdAssetIds as liteUsdIdsOf, replaceProtocolAssets, withSnapshotFallback,
   type InventoryAsset, type InventoryRecord,
 } from '../utils/asset-inventory';
-import { breakdownAssetRows, tokenValueSats as priceTokensInSats } from '../utils/portfolio';
+import { assetsOutsideTotal, isOutsideTotal, tokenValueSats as priceTokensInSats } from '../utils/portfolio';
+import { forgetNewWallet, isWalletNew } from '../utils/newWallet';
 
 import { assetDetailForItem } from '../utils/asset-list-model';
 import { useAssetListView } from '../hooks/useAssetListView';
@@ -265,6 +266,8 @@ export default function DashboardScreen({ navigation }: Props) {
   const listedProtocolsRef = useRef(new Set<string>());
   const initDoneRef = useRef(false);
   const [isUpdating, setIsUpdating] = useState(false);
+  /** Created here and never funded: zero is its real balance, no need to wait for the accounts. */
+  const [newWallet, setNewWallet] = useState(false);
   const refreshFlight = useRef<{ wallet: typeof activeWallet; work: Promise<BalanceRefreshResult> } | undefined>(undefined);
   // Last known balances (per wallet) shown at launch until the live ones land.
   const [showingSnapshot, setShowingSnapshot] = useState(false);
@@ -614,6 +617,7 @@ export default function DashboardScreen({ navigation }: Props) {
     lastRgbIsLightning.current = undefined;
     snapshotTestNetworks.current = {};
     setShowingSnapshot(false);
+    setNewWallet(false);
     lastCompleteAt.current = undefined;
     setBalanceUpdatedAt(undefined);
     snapshotReady.current = Promise.resolve();
@@ -622,7 +626,11 @@ export default function DashboardScreen({ navigation }: Props) {
 
     let cancelled = false;
     snapshotReady.current = takeBalanceSnapshot(walletAtStart).then(async stored => {
-      if (!stored) return;
+      if (!stored) {
+        const isNew = await isWalletNew(walletAtStart);
+        if (!cancelled && isNew) setNewWallet(true);
+        return;
+      }
       const snap = await qualifySnapshotNetworks(walletAtStart, stored);
       if (cancelled || snapshotWalletKey(activeWalletRef.current) !== walletKey
         || (!Object.keys(snap.byProtocol).length && !snap.assets.length && !snap.channels.length)) return;
@@ -789,6 +797,15 @@ export default function DashboardScreen({ navigation }: Props) {
   const connectionNotice = offlineNames ? `Can't reach ${offlineNames}.` : 'Wallet connection unavailable.';
   const balanceNotice = connectionError ? connectionNotice : partialBalanceNotice ?? balanceWarning;
   const showsRgbCheck = rgbChecking && !!balanceWarning && balanceNotice === balanceWarning;
+  const holdsAnything = totalBalance > 0 || pendingBtc > 0 || bitcoinSummary.test > 0 || tokens.some(token => assetTotalBaseUnits(token) > 0);
+  useEffect(() => {
+    if (!newWallet || !displayingCurrentWallet || !holdsAnything) return;
+    setNewWallet(false);
+    void forgetNewWallet(activeWalletRef.current);
+  }, [newWallet, displayingCurrentWallet, holdsAnything]);
+  // A partial read can't tell an empty wallet from one whose funds did not load.
+  const knownEmpty = displayingCurrentWallet && !holdsAnything && !balanceNotice
+    && (newWallet || (balanceUpdatedAt !== undefined && !balanceRefreshing && !showingSnapshot));
   const showBtcAsset = displayingCurrentWallet && (balanceUpdatedAt !== undefined || Object.keys(protocolBalances ?? {}).length > 0
     || (!balanceRefreshing && !connectionError && !balanceWarning));
   const showAssets = showBtcAsset || tokens.length > 0;
@@ -1107,19 +1124,17 @@ export default function DashboardScreen({ navigation }: Props) {
             totalBalance={totalBalance}
             holdingBalance={holdingBalance}
             pendingBtc={pendingBtc}
-            availableBtc={availableBtc}
             stale={!!connectionError || !!balanceWarning || offlineAccounts.length > 0 || showingSnapshot}
             lastUpdatedAt={balanceUpdatedAt}
             testBtc={bitcoinSummary.test}
             testOnly={testOnly}
             testNetworks={testNetworks}
-            assetRows={breakdownAssetRows(tokens, { foldedUsdAssetIds: isLite ? liteUsdAssetIds : undefined, testProtocols })}
+            outsideTotal={assetsOutsideTotal(tokens, testProtocols)}
             rgbBalanceIsLightning={rgbBalanceIsLightning}
             showLightning={hasChannelCapableNode}
             bitcoinUnit={bitcoinUnit}
             refreshing={refreshing}
             formatSatoshis={formatSatoshis}
-            formatUsdValue={formatUsdValue}
             formatUSD={formatUSD}
             hideAmounts={denominatedTotal.hidden}
             onTogglePrivacy={() => {
@@ -1136,7 +1151,7 @@ export default function DashboardScreen({ navigation }: Props) {
             // the chevron so it doesn't clutter lite mode.
             byProtocol={protocolBalances}
             // Show a dash while first connecting, before any balance is available.
-            loading={!displayingCurrentWallet || ((isConnecting || loading) && totalBalance === 0 && !refreshing && !showingSnapshot)}
+            loading={!displayingCurrentWallet || ((isConnecting || loading) && totalBalance === 0 && !refreshing && !showingSnapshot && !newWallet)}
             updating={isConnecting || isUpdating || loading}
             pendingAccounts={pendingBalanceAccounts.map(p => ({ RGB: 'RGB', LN: 'Lightning', SPARK: 'Spark', ARKADE: 'Arkade', BARK: 'Bark' }[p] ?? p))}
             onMoveFunds={() => navigation.getParent()?.navigate('MoveFunds')}
@@ -1165,6 +1180,7 @@ export default function DashboardScreen({ navigation }: Props) {
               bitcoinUnit={bitcoinUnit}
               hideBalances={denominatedTotal.hidden}
               formatUsdValue={formatUsdValue}
+              isOutsideTotal={item => item.holdings.some(holding => !!holding.token && isOutsideTotal(holding.token, testProtocols))}
               onAssetPress={(item) => {
                 const asset = assetDetailForItem(item, bitcoinUnit);
                 if (asset) navigation.getParent()?.navigate('AssetDetail', { asset });
@@ -1175,6 +1191,8 @@ export default function DashboardScreen({ navigation }: Props) {
         <RecentActivityWidget
           style={styles.activitySection}
           limit={4}
+          expectEmpty={newWallet}
+          onReceiveFirst={knownEmpty ? () => navigation.getParent()?.navigate('Receive') : undefined}
           onViewAll={() => navigation.navigate('Activity')}
         />
         <InsightCards
